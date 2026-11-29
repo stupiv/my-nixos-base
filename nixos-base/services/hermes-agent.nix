@@ -185,13 +185,13 @@ in {
                     host = mkDefault "::1";
                     mode = mkDefault "serve";
                   };
-                  addToSystemPackages = mkDefault false;
+                  addToSystemPackages = true;
                   settings = {
                     display.busy_input_mode = "steer";
-                    # tools.disabled_functions = [
-                    #   "drive_preview"
-                    #   "desktop_preview"
-                    # ];
+                    tools.disabled_functions = [
+                      "drive_preview"
+                      "desktop_preview"
+                    ];
                   };
                 }
               ];
