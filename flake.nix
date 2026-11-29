@@ -5,7 +5,7 @@
     nixpkgs-2611.url = "github:nixos/nixpkgs/f4a03c008967841f2a0b3cb7c436fc6fc31671f6"; # See https://channels.nixos.org/nixos-unstable/git-revision
     # nixpkgs-2611.follows = "hermes-agent/nixpkgs";
     hermes-agent = {
-      url = "github:NousResearch/hermes-agent/v0.23.1"; # See https://github.com/NousResearch/hermes-agent/tags
+      url = "github:NousResearch/hermes-agent/v0.23.5"; # See https://github.com/NousResearch/hermes-agent/tags
       # No inputs.nixpkgs.follows for hermes-agent.cachix.org to work
     };
     cloakbrowser = {
