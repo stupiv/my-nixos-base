@@ -30,6 +30,10 @@ in {
             default = {};
             type = types.anything;
           };
+          mariadb = mkOption {
+            default = {};
+            type = types.anything;
+          };
         };
         proxy-compose-id = mkOption {
           type = types.anything;
@@ -171,28 +175,16 @@ in {
             # DB_PASSWORD=
           };
         };
-        mariadb = {
-          image = mkOption {
-            type = types.singleLineStr;
-            example = "docker.io/mariadb:11.8.8";
-          };
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/${name}/mariadb";
-          };
-          envFile-key = mkOption {
-            type = types.singleLineStr;
-            # MARIADB_ROOT_PASSWORD=
-          };
-          containerName = mkOption {
+        nixos-container = {
+          name = mkOption {
             type = types.singleLineStr;
             default = "${name}-mariadb";
           };
-          socket-folder = mkOption {
-            type = types.singleLineStr;
-            default = "/run/${name}/mariadb";
-            readOnly = true;
-          };
+        };
+        mariadb-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.mariadb.${cfg.nixos-container.name};
+          readOnly = true;
         };
         valkey = {
           image = mkOption {
