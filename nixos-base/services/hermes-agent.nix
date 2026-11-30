@@ -19,6 +19,11 @@ in {
           type = types.bool;
           default = true;
         };
+        workaround = {
+          fix-schedules = mkOption {
+            type = types.bool;
+          };
+        };
         modules = {
           services.hermes-agent = mkOption {
             default = {};
@@ -137,6 +142,7 @@ in {
         ${cfg.container.name} = mkMerge [
           cfg.modules.containers
           {
+            autoStart = mkIf (cfg.workaround.fix-schedules) (mkForce true);
             extraFlags = [
               "--bind=${cfg.stateDir}:${cfg.stateDir}:idmap"
               "--bind-ro=${cfg.sops.envFile.path}:${cfg.sops.envFile.path}:rootidmap"
@@ -213,7 +219,8 @@ in {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
           set-cgroup-parent = {
-            nixos-containers = [cfg.container.name];
+            # nixos-containers = [cfg.container.name];
+            nixos-containers = optional (!cfg.workaround.fix-schedules) cfg.container.name;
           };
         };
       })

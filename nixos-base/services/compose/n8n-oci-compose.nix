@@ -20,6 +20,11 @@ in {
           type = types.bool;
           default = true;
         };
+        workaround = {
+          fix-schedules = mkOption {
+            type = types.bool;
+          };
+        };
         modules = {
           proxy-compose = mkOption {
             type = types.anything;
@@ -92,7 +97,8 @@ in {
               health-check.path = "/healthz/readiness";
               endpoints.default.origin = {inherit (cfg) host port;};
               set-cgroup-parent.systemd-services = [];
-              set-cgroup-parent.oci-containers = [cfg.oci-container.name];
+              # set-cgroup-parent.oci-containers = [cfg.oci-container.name];
+              set-cgroup-parent.oci-containers = optional (!cfg.workaround.fix-schedules) cfg.oci-container.name;
               set-cgroup-parent.nixos-containers = [];
             };
           }
@@ -109,7 +115,8 @@ in {
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.oci-container.name} = {
           inherit (cfg.modules.virtualisation.oci-containers.containers) image;
-          autoStart = false;
+          # autoStart = false;
+          autoStart = cfg.workaround.fix-schedules;
           environmentFiles = [
             outerCfg.sops.secrets.${cfg.sops.envFile.key}.path
           ];
