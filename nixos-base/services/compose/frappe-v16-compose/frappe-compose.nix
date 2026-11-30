@@ -96,7 +96,7 @@ in {
           }
         ];
       })
-      enabled);
+      (filterAttrs (_: cfg: cfg.squid.enable) enabled));
 
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
