@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   config = mkIf (enabled != {}) {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
@@ -17,6 +17,6 @@ in {
           }
         ];
       })
-      (filterAttrs (_: cfg: cfg.squid.enable) enabled));
+      (filterAttrs (name: cfg: cfg.squid.enable) enabled));
   };
 }

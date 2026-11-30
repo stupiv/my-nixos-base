@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.mariadb;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.mariadb;
 in {
   options.myOpt.mariadb = mkOption {
     default = {};

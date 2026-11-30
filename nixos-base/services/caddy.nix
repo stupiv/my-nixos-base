@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.caddy;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.caddy;
   to-caddy-ip-socket = ip-socket: (
     if (hasPrefix "/" ip-socket)
     then "unix/${ip-socket}"
@@ -123,7 +123,7 @@ in {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${builtins.dirOf cfg.local.unix.socket}' 0711 caddy caddy - -"
       ])
-      (filterAttrs (_: cfg: cfg.local.unix.enable) enabled));
+      (filterAttrs (name: cfg: cfg.local.unix.enable) enabled));
 
     services.caddy = mkMerge ([
         {
@@ -131,7 +131,7 @@ in {
         }
       ]
       ++ (mapAttrsToList (
-          _: cfg: let
+          name: cfg: let
             inherit (cfg) local hostname add-handle-reverse-proxy add-encode request_body reverse-proxy-extraConfig caddy-origin-socket;
             extraConfig = ''
               ${cfg.extraConfig}

@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.systemd-socket-proxyd;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.systemd-socket-proxyd;
   inherit (pkgs.myLib) mkEndpointOpt;
 in {
   imports = [
@@ -48,14 +48,14 @@ in {
     }));
   };
   config = mkIf (enabled != {}) {
-    systemd.sockets = mkMerge (mapAttrsToList (_: cfg: {
+    systemd.sockets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.proxy.serviceName} = {
           wantedBy = ["sockets.target"];
           listenStreams = [cfg.proxy.ip-socket];
         };
       })
       enabled);
-    systemd.services = mkMerge (mapAttrsToList (_: cfg: let
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: let
         originUnit = "${cfg.origin.serviceName}.service";
         socketUnit = "${cfg.proxy.serviceName}.socket";
         systemd-socket-proxyd = "${outerCfg.systemd.package}/lib/systemd/systemd-socket-proxyd";

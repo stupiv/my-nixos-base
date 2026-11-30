@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.keycloak;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.keycloak;
 in {
   options.myOpt.keycloak = mkOption {
     default = {};
@@ -121,13 +121,13 @@ in {
           nixos-containers = [cfg.container.name];
         };
       })
-      (filterAttrs (_: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           nixos-containers = [cfg.container.name];
         };
       })
-      (filterAttrs (_: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
   };
 }

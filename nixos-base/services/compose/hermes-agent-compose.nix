@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.hermes-agent-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.hermes-agent-compose;
 in {
   options.myOpt.hermes-agent-compose = mkOption {
     default = {};

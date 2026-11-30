@@ -5,7 +5,7 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (_: cfg: cfg.enable) config.myOpt.plausible-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.plausible-compose;
 in {
   options.myOpt.plausible-compose = mkOption {
     default = {};

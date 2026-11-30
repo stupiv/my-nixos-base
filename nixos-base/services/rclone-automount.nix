@@ -5,7 +5,7 @@
   ...
 }:
 with lib; let
-  enabled-rclone-automount = filterAttrs (_: cfg: cfg.enable) config.myOpt.rclone.automount;
+  enabled-rclone-automount = filterAttrs (name: cfg: cfg.enable) config.myOpt.rclone.automount;
   outerCfg = config;
 in {
   options.myOpt.rclone.automount = mkOption {
@@ -61,7 +61,7 @@ in {
     environment.systemPackages = [pkgs.rclone];
     fileSystems =
       mapAttrs' (
-        _: cfg:
+        name: cfg:
           nameValuePair cfg.mountPoint {
             device = "${cfg.remoteName}:${cfg.remotePath}";
             fsType = "rclone";

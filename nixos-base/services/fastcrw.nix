@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.fastcrw;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.fastcrw;
 in {
   options.myOpt.fastcrw = mkOption {
     default = {};
@@ -71,7 +71,7 @@ in {
     }));
   };
   config = mkIf (enabled != {}) {
-    sops.secrets = mkMerge (mapAttrsToList (_: cfg: {
+    sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sops.envFile.key} = {
           inherit (cfg.sops.envFile) sopsFile;
         };
@@ -129,7 +129,7 @@ in {
           };
         }
       ]
-      ++ mapAttrsToList (_: cfg: {
+      ++ mapAttrsToList (name: cfg: {
         ${cfg.serviceName} = mkMerge [
           cfg.modules.systemd.services
           {

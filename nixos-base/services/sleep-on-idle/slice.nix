@@ -8,7 +8,7 @@ with lib; let
 in {
   config = mkIf (enabled != {}) {
     systemd.slices =
-      mapAttrs' (_: cfg: (nameValuePair cfg.sliceName {}))
+      mapAttrs' (name: cfg: (nameValuePair cfg.sliceName {}))
       enabled;
   };
 }

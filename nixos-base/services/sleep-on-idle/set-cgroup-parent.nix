@@ -5,10 +5,10 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.sleep-on-idle;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.sleep-on-idle;
 in {
   config = mkIf (enabled != {}) {
-    systemd.services = mkMerge (mapAttrsToList (_: cfg: (genAttrs (
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: (genAttrs (
         (cfg.set-cgroup-parent.systemd-services)
         ++ (map (oci-con: outerCfg.virtualisation.oci-containers.containers.${oci-con}.serviceName) cfg.set-cgroup-parent.oci-containers)
         ++ (map (nixos-con: "container@${nixos-con}") cfg.set-cgroup-parent.nixos-containers)
@@ -24,7 +24,7 @@ in {
         };
       })))
     enabled);
-    virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (_: cfg: (genAttrs cfg.set-cgroup-parent.oci-containers (_: {
+    virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (name: cfg: (genAttrs cfg.set-cgroup-parent.oci-containers (_: {
         extraOptions = ["--cgroup-parent=${cfg.sliceUnit}"];
       })))
       enabled);

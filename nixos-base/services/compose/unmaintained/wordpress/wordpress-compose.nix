@@ -5,7 +5,7 @@
   ...
 }:
 with lib; let
-  enabled-wordpress-compose = filterAttrs (_: cfg: cfg.enable) config.myOpt.wordpress-compose;
+  enabled-wordpress-compose = filterAttrs (name: cfg: cfg.enable) config.myOpt.wordpress-compose;
 in {
   options.myLib = {
     wpFetch = mkOption {
@@ -161,7 +161,7 @@ in {
   };
 
   config.myOpt.proxy-compose = mkMerge (mapAttrsToList (
-      _: cfg: (let
+      name: cfg: (let
         containerCfg = config.containers.${cfg.container.name}.config;
       in {
         ${cfg.serviceName} = mkMerge [
@@ -227,7 +227,7 @@ in {
     enabled-wordpress-compose);
 
   config.containers = mkMerge (mapAttrsToList (
-      _: cfg: (let
+      name: cfg: (let
         containerCfg = config.containers.${cfg.container.name}.config;
       in {
         ${cfg.container.name} = {
@@ -346,7 +346,7 @@ in {
     enabled-wordpress-compose);
 
   config.systemd.tmpfiles.rules = flatten (
-    mapAttrsToList (_: cfg: ([
+    mapAttrsToList (name: cfg: ([
         "d '${cfg.wordpress.fontsDir}' - - - - -"
         "d '${cfg.wordpress.uploadsDir}' - - - - -"
         "d '${cfg.mariadb.stateDir}' - - - - -"

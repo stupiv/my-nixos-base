@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.postgresql;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.postgresql;
 in {
   options.myOpt.postgresql = mkOption {
     default = {};
@@ -68,7 +68,7 @@ in {
       ])
       enabled);
 
-    containers = mkMerge (mapAttrsToList (_: cfg: {
+    containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
           extraFlags = [
             "--bind=${cfg.stateDir}:${cfg.stateDir}:idmap"
@@ -95,13 +95,13 @@ in {
           nixos-containers = [cfg.container.name];
         };
       })
-      (filterAttrs (_: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           nixos-containers = [cfg.container.name];
         };
       })
-      (filterAttrs (_: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
   };
 }

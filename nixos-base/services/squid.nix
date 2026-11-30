@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.squid;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.squid;
   configFiles = mapAttrs (name: cfg: let
     text = ''
       cache_log stdio:/var/log/squid-${name}/cache.log
@@ -206,18 +206,18 @@ in {
           };
         };
       }) enabled
-      ++ mapAttrsToList (_: cfg: (genAttrs cfg.set-env-vars.systemd-services (_: {
+      ++ mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.systemd-services (_: {
           inherit (cfg) environment;
         })))
         enabled);
     virtualisation.oci-containers.containers = mkMerge (
-      mapAttrsToList (_: cfg: (genAttrs cfg.set-env-vars.oci-containers (_: {
+      mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.oci-containers (_: {
         inherit (cfg) environment;
       })))
       enabled
     );
     containers = mkMerge (
-      mapAttrsToList (_: cfg: (genAttrs cfg.set-env-vars.nixos-containers (_: {
+      mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.nixos-containers (_: {
         config.environment.variables = cfg.environment;
       })))
       enabled

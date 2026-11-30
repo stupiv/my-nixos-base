@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.camofox-browser-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser-compose;
 in {
   options.myOpt.camofox-browser-compose = mkOption {
     default = {};

@@ -6,10 +6,10 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   config = mkIf (enabled != {}) {
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.valkey.queue.stateDir}' 0700 root root - -"
         "Z '${cfg.valkey.queue.stateDir}' - root root - -"
         "d '${builtins.dirOf cfg.valkey.cache.socket-path}' 0711 root root - -"
@@ -17,7 +17,7 @@ in {
       ])
       enabled);
 
-    systemd.services = mkMerge (mapAttrsToList (_: cfg: let
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: let
         configuratorServiceName = outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName;
         valkeyUnit = "container@${cfg.nixos-container.name}.service";
       in {
@@ -28,7 +28,7 @@ in {
       })
       enabled);
 
-    containers = mkMerge (mapAttrsToList (_: cfg: {
+    containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.nixos-container.name} = {
           ephemeral = true;
           autoStart = false;
