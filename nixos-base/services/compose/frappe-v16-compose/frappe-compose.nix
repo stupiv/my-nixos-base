@@ -10,37 +10,15 @@ with lib; let
 
   in-container-bench-dir = "/home/frappe/frappe-bench";
   assets-path = "/sites/assets";
-  in-container-mariadb-data-dir = "/var/lib/mysql";
   in-container-frappe-socket-folder = "/run/frappe";
   in-container-mariadb-socket-folder = "/run/mysqld";
   in-container-valkey-cache-socket-folder = "/run/valkey-cache";
   in-container-valkey-queue-socket-folder = "/run/valkey-queue";
-  mariadb-socket-name = "mysqld.sock";
   frappe-socket-name = "gunicorn.sock";
   socketio_port = "9000";
-  mk-container-names = cfg:
-    with cfg; [
-      mariadb.containerName
-      frappe.frontend.containerName
-      frappe.configurator.containerName
-      frappe.create-site.containerName
-      frappe.migrate.containerName
-      frappe.queue-long.containerName
-      frappe.queue-short.containerName
-      frappe.scheduler.containerName
-      frappe.backend.containerName
-      frappe.websocket.containerName
-    ];
   in-container-sites-dir = "${in-container-bench-dir}/sites";
   in-container-logs-dir = "${in-container-bench-dir}/logs";
-  mariadb-socket = "${in-container-mariadb-socket-folder}/${mariadb-socket-name}";
   frappe-socket = "${in-container-frappe-socket-folder}/${frappe-socket-name}";
-
-  mkAppsJson = name: cfg: let
-    enabledApps = filterAttrs (_: a: a.enable) cfg.frappe.apps;
-    appsList = mapAttrsToList (_: a: {inherit (a) url branch;}) enabledApps;
-  in
-    pkgs.writeText "apps-${name}.json" (builtins.toJSON appsList);
 
   frappe-bench-store = getExe (pkgs.writeShellApplication {
     name = "frappe-bench-store";
@@ -66,73 +44,17 @@ in {
       ])
       enabled);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id} = mkMerge [
-          cfg.modules.netns
-          {
-            enable = true;
-            set-network-namespace = {
-              oci-containers = mk-container-names cfg;
-              systemd-services = [];
-              nixos-containers = [];
-            };
-          }
-        ];
-      })
-      enabled);
-
-    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${name} = mkMerge [
-          cfg.modules.squid
-          {
-            enable = true;
-            inherit (cfg) netns-id sleep-on-idle-id;
-          }
-        ];
-      })
-      enabled);
-
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.frappe.envFile-key} = {inherit (cfg) sopsFile;};
-          ${cfg.mariadb.envFile-key} = {inherit (cfg) sopsFile;};
         }
       )
       enabled);
-
-    myOpt.proxy-compose =
-      mapAttrs' (name: cfg: (nameValuePair cfg.proxy-compose-id (mkMerge [
-        cfg.modules.proxy-compose
-        {
-          enable = true;
-          inherit (cfg) sleep-on-idle-id;
-          modules = {
-            sleep-on-idle = {
-              health-check.path = "/api/method/ping";
-              endpoints.default = {
-                origin = {
-                  host = "127.0.0.1";
-                  port = 8080;
-                };
-                proxy = {inherit (cfg) netns-id;};
-              };
-              set-cgroup-parent.systemd-services = with cfg.frappe; [
-                build.serviceName
-              ];
-              set-cgroup-parent.oci-containers = mk-container-names cfg;
-              set-cgroup-parent.nixos-containers = [];
-            };
-          };
-        }
-      ])))
-      enabled;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.logsDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
-        "d '${cfg.mariadb.stateDir}' 0700 999 999 - -"
-        "d '${cfg.mariadb.socket-folder}' 0750 999 0 - -"
       ])
       enabled);
 
@@ -147,7 +69,7 @@ in {
           before = [configuratorUnit];
           environment = {
             GCROOT = cfg.frappe.benchDir;
-            APPS_JSON = toString (mkAppsJson name cfg);
+            APPS_JSON = cfg.appsJson;
             FRAPPE_BRANCH = cfg.frappe.branch;
             BUILD_IMAGE_TAG = cfg.frappe.build.tag;
             BENCH_INIT_SCRIPT = toString bench-init-script;
@@ -156,6 +78,7 @@ in {
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
+            LimitCORE = 0;
             ExecStart =
               if cfg.frappe.readOnlyMode
               then (getExe (pkgs.writeShellScript "frappe-bench-store-readonly" (builtins.readFile ./bench-readonly.sh)))
@@ -166,20 +89,14 @@ in {
       enabled);
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
+          mariadb-socket = "${in-container-mariadb-socket-folder}/${cfg.mariadb-cfg.socket-name}";
           valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
           valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
           oci-base = [
             {
               autoStart = false;
               extraOptions = [
-                # "--cap-drop=ALL"
-                # "--security-opt=no-new-privileges"
-                # "--image-volume=ignore"
-                # "--ipc=private"
-                # "--pid=private"
-                # "--uts=private"
-                # "--cgroupns=private"
-                # "--ulimit=core=0:0"
+                "--security-opt=no-new-privileges"
               ];
             }
           ];
@@ -214,35 +131,10 @@ in {
           ];
           frappe-db-and-valkey-socket-volumes =
             [
-              "${cfg.mariadb.socket-folder}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
+              "${cfg.mariadb-cfg.shared-dir}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
             ]
             ++ frappe-valkey-socket-volumes;
         in {
-          ${cfg.mariadb.containerName} = mkMerge (oci-base
-            ++ [
-              {
-                inherit (cfg.mariadb) image;
-                user = "999:999";
-                environmentFiles = [config.sops.secrets.${cfg.mariadb.envFile-key}.path];
-                environment.MARIADB_AUTO_UPGRADE = "1";
-                extraOptions = [
-                  "--pids-limit=512"
-                  "--umask=0027"
-                ];
-                cmd = [
-                  "--skip-networking"
-                  "--socket=${mariadb-socket}"
-                  "--character-set-server=utf8mb4"
-                  "--collation-server=utf8mb4_unicode_ci"
-                  "--skip-character-set-client-handshake"
-                ];
-                volumes = [
-                  "${cfg.mariadb.stateDir}:${in-container-mariadb-data-dir}:rw,noexec,nosuid,nodev"
-                  "${cfg.mariadb.socket-folder}:${in-container-mariadb-socket-folder}:rw,noexec,nosuid,nodev"
-                ];
-              }
-            ]);
-
           ${cfg.frappe.create-site.containerName} = mkMerge (frappe-base
             ++ [
               {
@@ -306,9 +198,6 @@ in {
           ${cfg.frappe.configurator.containerName} = mkMerge (frappe-base
             ++ [
               {
-                dependsOn = [
-                  cfg.mariadb.containerName
-                ];
                 entrypoint = "bash";
                 environment = {
                   MARIADB_SERVICE = "localhost";

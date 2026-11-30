@@ -30,14 +30,19 @@ in {
             default = {};
             type = types.anything;
           };
+          mariadb = mkOption {
+            default = {};
+            type = types.anything;
+          };
           valkey = mkOption {
             default = {};
             type = types.anything;
           };
         };
-        nixos-container.name = mkOption {
-          type = types.singleLineStr;
-          default = name;
+        squid = {
+          enable = mkOption {
+            type = types.bool;
+          };
         };
         proxy-compose-id = mkOption {
           type = types.anything;
@@ -53,7 +58,30 @@ in {
         };
         sopsFile = mkOption {
           type = types.anything;
-          default = name;
+        };
+        appsJson = mkOption {
+          type = types.singleLineStr;
+          default = let
+            apps = filterAttrs (_: app: app.enable) cfg.frappe.apps;
+            appsList = mapAttrsToList (_: app: {inherit (app) url branch;}) apps;
+          in
+            toString (pkgs.writeText "apps-${name}.json" (builtins.toJSON appsList));
+          readOnly = true;
+        };
+        containerNames = mkOption {
+          type = types.listOf types.singleLineStr;
+          default = with cfg; [
+            frappe.frontend.containerName
+            frappe.configurator.containerName
+            frappe.create-site.containerName
+            frappe.migrate.containerName
+            frappe.queue-long.containerName
+            frappe.queue-short.containerName
+            frappe.scheduler.containerName
+            frappe.backend.containerName
+            frappe.websocket.containerName
+          ];
+          readOnly = true;
         };
         frappe = {
           readOnlyMode = mkOption {
@@ -179,28 +207,16 @@ in {
             # DB_PASSWORD=
           };
         };
-        mariadb = {
-          image = mkOption {
+        nixos-container = {
+          name = mkOption {
             type = types.singleLineStr;
-            example = "docker.io/mariadb:11.8.8";
+            default = name;
           };
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/${name}/mariadb";
-          };
-          envFile-key = mkOption {
-            type = types.singleLineStr;
-            # MARIADB_ROOT_PASSWORD=
-          };
-          containerName = mkOption {
-            type = types.singleLineStr;
-            default = "${name}-mariadb";
-          };
-          socket-folder = mkOption {
-            type = types.singleLineStr;
-            default = "/run/${name}/mariadb";
-            readOnly = true;
-          };
+        };
+        mariadb-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.mariadb.${cfg.nixos-container.name};
+          readOnly = true;
         };
         valkey = {
           stateDir = mkOption {
