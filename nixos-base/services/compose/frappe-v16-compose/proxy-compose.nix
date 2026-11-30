@@ -27,7 +27,7 @@ in {
               set-cgroup-parent.systemd-services = with cfg.frappe; [
                 build.serviceName
               ];
-              set-cgroup-parent.oci-containers = cfg.containerNames;
+              set-cgroup-parent.oci-containers = cfg.oci-containers;
               set-cgroup-parent.nixos-containers = [];
             };
           };

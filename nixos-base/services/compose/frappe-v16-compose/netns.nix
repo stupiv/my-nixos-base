@@ -14,7 +14,7 @@ in {
           {
             enable = true;
             set-network-namespace = {
-              oci-containers = cfg.containerNames;
+              oci-containers = cfg.oci-containers;
               systemd-services = [];
               nixos-containers = [];
             };
