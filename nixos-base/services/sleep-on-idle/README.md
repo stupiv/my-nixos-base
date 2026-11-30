@@ -47,7 +47,7 @@
         1. `proxy-compose.nix` creates an instance for each published application.
         2. Squid groups its service and proxy units into a slice.
         3. Compose modules use the mechanism for Plausible, Keycloak, Frappe, Hermes, n8n, and parked Chatwoot.
-        4. Frappe reads `endpoints.default.proxy.name` when assigning proxy units to its namespace.
+        4. Frappe sets `endpoints.default.proxy.netns-id`, which moves the generated proxy unit into the workload namespace.
         5. Defining only differently named endpoints breaks consumers expecting `endpoints.default`.
     8. Namespace and freeze boundaries require deliberate review.
         1. Probes run in the proxy unit's namespace, which remains the host namespace unless explicitly reassigned.

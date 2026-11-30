@@ -42,6 +42,37 @@
         14. The MariaDB secret contains only the root password.
             1. The container imports it as the credential named by `root-password-credential-name`.
             2. `mariadb-create-root-password` grants `root@localhost` both `unix_socket` and password authentication.
+    3. Files separate options, orchestration, module wiring, and lifecycle scripts.
+        1. `default.nix` imports `options.nix`, `frappe-compose.nix`, `netns.nix`, `proxy-compose.nix`, and `squid.nix`.
+        2. `options.nix` declares the large option tree without implementation configuration.
+        3. `frappe-compose.nix` creates containers, units, and directories, and declares assertions and sops secrets.
+        4. `netns.nix` attaches the workload containers to the instance network namespace.
+        5. `proxy-compose.nix` wires the instance proxy and its sleep-on-idle front door.
+        6. `squid.nix` wires the instance Squid egress proxy when `squid.enable` is set.
+        7. `frappe-bench-store.sh` builds, captures, gcroots, and hashes the bench specification.
+        8. `bench-init.sh` initializes apps, strips Git metadata and logs, and seeds empty common-site configuration.
+        9. `bench-readonly.sh` checks for an existing bench without rebuilding it.
+        10. `configurator.sh` writes database sockets, Valkey sockets, Socket.IO settings, maintenance flags, and hostname configuration.
+        11. `create-site.sh` waits for prerequisites, creates a site, and writes `.site-created`.
+        12. `migrate.sh` waits for the marker, installs missing apps, and migrates the site.
+        13. The [unmaintained README](unmaintained/README.md) describes the previous implementation.
+    4. Each `myOpt.frappe-v16-compose.<name>` instance exposes deployment options.
+        1. `enable` defaults to `true`.
+        2. `proxy-compose-id` and `netns-id` default to the instance name.
+        3. `sleep-on-idle-id` also defaults to the instance name.
+        4. `sopsFile` must be set explicitly.
+        5. Read-only `containerNames` lists the twelve workload containers for namespace and cgroup wiring.
+        6. Read-only `appsJson` stores the generated apps specification consumed by the build unit.
+        7. `frappe.readOnlyMode` defaults to `false`.
+        8. Frappe storage options include `stateDir`, `sitesPath`, `logsPath`, `benchDir`, and `siteName`.
+        9. `frappe.apps.<app>` selects enabled repositories and branches.
+        10. `frappe.base.tag` selects `docker.io/frappe/base:<tag>`.
+        11. `frappe.build.tag` defaults to the ERPNext branch.
+        12. MariaDB options select its image, state directory, and environment-secret key.
+        13. Valkey options select images, persistent state, container names, and cache or queue socket folders.
+        14. `squid.enable` must be set explicitly, and `modules.proxy-compose` and `modules.squid` pass host configuration through.
+        15. The Frappe env file must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWORD` under `<name>/frappe_envfile`.
+        16. The MariaDB env file must provide `MARIADB_ROOT_PASSWORD` under `<name>/mariadb_envfile`.
     5. Assertions and dependencies enforce deployment ordering.
         1. An enabled ERPNext declaration requires its branch to match `frappe.build.tag`.
         2. Declaring Helpdesk requires Telephony.
@@ -80,7 +111,16 @@
         12. Namespace wiring requires a sleep-on-idle instance with `endpoints.default`.
         13. Containers default to `autoStart = false`.
         14. Hostname changes require rerunning the configurator because `HOST_NAME` embeds `https://<hostname>`.
-    9. Upgrade the stack deliberately.
+    9. Container hardening stays deliberately low-risk.
+        1. Every runtime container sets `--security-opt=no-new-privileges`, which blocks setuid or file-capability escalation.
+        2. Valkey and Frappe keep `--umask=0007`, while MariaDB keeps `--umask=0027`.
+        3. Per-tier `--pids-limit` values (`256` for Valkey, `512` for MariaDB and Frappe) cap fork bombs.
+        4. MariaDB, Valkey, and Frappe keep fixed non-root users, and Frappe keeps `--group-add=0`.
+        5. The build unit sets `LimitCORE = 0`, matching the repository-wide coredump policy.
+        6. High-risk flags stay out of this module: capability drops, read-only roots, private IPC/PID/UTS/cgroup namespaces, and `NoNewPrivileges` on the build unit.
+        7. Removing the build unit's `NoNewPrivileges` keeps rootless Podman able to start `newuidmap` helpers.
+        8. Filesystem mount flags such as `noexec`, `nosuid`, and `nodev` remain in the per-role bind mounts rather than in `extraOptions`.
+    10. Upgrade the stack deliberately.
         1. Select compatible base-image tags, builder tags, and app branches while satisfying the ERPNext assertion.
         2. Update `pkgs.mariadb` and the Valkey images from the [shared package scope](../../../common/myPkgs.nix).
         3. Replace `mariadb.image`, `mariadb.stateDir`, `mariadb.envFile-key`, and `mariadb.containerName` with `modules.mariadb` and `nixos-container.name`.
@@ -88,6 +128,11 @@
         5. Re-enable read-only mode after verification.
         6. Read create-site's recovery guidance before touching partial-site markers or using destructive `bench drop-site` commands.
     10. Read the related READMEs for shared infrastructure.
+        2. Update MariaDB and Valkey images from the [shared package scope](../../../common/myPkgs.nix).
+        3. Disable read-only mode and watch build, configurator, create-site, and migrate complete.
+        4. Re-enable read-only mode after verification.
+        5. Read create-site's recovery guidance before touching partial-site markers or using destructive `bench drop-site` commands.
+    11. Read the related READMEs for shared infrastructure.
         1. The [compose README](../README.md) compares container runtimes and persistence.
         2. The [sleep-on-idle README](../../sleep-on-idle/README.md) describes the freeze and thaw front door.
         3. The [services README](../../README.md) describes namespaces and Squid egress.

@@ -35,6 +35,11 @@ in {
             type = types.anything;
           };
         };
+        squid = {
+          enable = mkOption {
+            type = types.bool;
+          };
+        };
         proxy-compose-id = mkOption {
           type = types.anything;
           default = name;
@@ -49,7 +54,33 @@ in {
         };
         sopsFile = mkOption {
           type = types.anything;
-          default = name;
+        };
+        appsJson = mkOption {
+          type = types.singleLineStr;
+          default = let
+            apps = filterAttrs (_: app: app.enable) cfg.frappe.apps;
+            appsList = mapAttrsToList (_: app: {inherit (app) url branch;}) apps;
+          in
+            toString (pkgs.writeText "apps-${name}.json" (builtins.toJSON appsList));
+          readOnly = true;
+        };
+        containerNames = mkOption {
+          type = types.listOf types.singleLineStr;
+          default = with cfg; [
+            mariadb.containerName
+            valkey.cache.containerName
+            valkey.queue.containerName
+            frappe.frontend.containerName
+            frappe.configurator.containerName
+            frappe.create-site.containerName
+            frappe.migrate.containerName
+            frappe.queue-long.containerName
+            frappe.queue-short.containerName
+            frappe.scheduler.containerName
+            frappe.backend.containerName
+            frappe.websocket.containerName
+          ];
+          readOnly = true;
         };
         frappe = {
           readOnlyMode = mkOption {

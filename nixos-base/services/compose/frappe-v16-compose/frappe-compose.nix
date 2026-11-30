@@ -18,31 +18,11 @@ with lib; let
   valkey-socket-name = "valkey.sock";
   frappe-socket-name = "gunicorn.sock";
   socketio_port = "9000";
-  mk-container-names = cfg:
-    with cfg; [
-      valkey.cache.containerName
-      valkey.queue.containerName
-      frappe.frontend.containerName
-      frappe.configurator.containerName
-      frappe.create-site.containerName
-      frappe.migrate.containerName
-      frappe.queue-long.containerName
-      frappe.queue-short.containerName
-      frappe.scheduler.containerName
-      frappe.backend.containerName
-      frappe.websocket.containerName
-    ];
   in-container-sites-dir = "${in-container-bench-dir}/sites";
   in-container-logs-dir = "${in-container-bench-dir}/logs";
   valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${valkey-socket-name}";
   valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${valkey-socket-name}";
   frappe-socket = "${in-container-frappe-socket-folder}/${frappe-socket-name}";
-
-  mkAppsJson = name: cfg: let
-    enabledApps = filterAttrs (_: a: a.enable) cfg.frappe.apps;
-    appsList = mapAttrsToList (_: a: {inherit (a) url branch;}) enabledApps;
-  in
-    pkgs.writeText "apps-${name}.json" (builtins.toJSON appsList);
 
   frappe-bench-store = getExe (pkgs.writeShellApplication {
     name = "frappe-bench-store";
@@ -68,64 +48,12 @@ in {
       ])
       enabled);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id} = mkMerge [
-          cfg.modules.netns
-          {
-            enable = true;
-            set-network-namespace = {
-              oci-containers = mk-container-names cfg;
-              systemd-services = [];
-              nixos-containers = [];
-            };
-          }
-        ];
-      })
-      enabled);
-
-    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${name} = mkMerge [
-          cfg.modules.squid
-          {
-            enable = true;
-            inherit (cfg) netns-id sleep-on-idle-id;
-          }
-        ];
-      })
-      enabled);
-
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.frappe.envFile-key} = {inherit (cfg) sopsFile;};
         }
       )
       enabled);
-
-    myOpt.proxy-compose =
-      mapAttrs' (name: cfg: (nameValuePair cfg.proxy-compose-id (mkMerge [
-        cfg.modules.proxy-compose
-        {
-          enable = true;
-          inherit (cfg) sleep-on-idle-id;
-          modules = {
-            sleep-on-idle = {
-              health-check.path = "/api/method/ping";
-              endpoints.default = {
-                origin = {
-                  host = "127.0.0.1";
-                  port = 8080;
-                };
-                proxy = {inherit (cfg) netns-id;};
-              };
-              set-cgroup-parent.systemd-services = with cfg.frappe; [
-                build.serviceName
-              ];
-              set-cgroup-parent.oci-containers = mk-container-names cfg;
-            };
-          };
-        }
-      ])))
-      enabled;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
@@ -150,7 +78,7 @@ in {
           before = [configuratorUnit];
           environment = {
             GCROOT = cfg.frappe.benchDir;
-            APPS_JSON = toString (mkAppsJson name cfg);
+            APPS_JSON = cfg.appsJson;
             FRAPPE_BRANCH = cfg.frappe.branch;
             BUILD_IMAGE_TAG = cfg.frappe.build.tag;
             BENCH_INIT_SCRIPT = toString bench-init-script;
@@ -159,6 +87,7 @@ in {
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
+            LimitCORE = 0;
             ExecStart =
               if cfg.frappe.readOnlyMode
               then (getExe (pkgs.writeShellScript "frappe-bench-store-readonly" (builtins.readFile ./bench-readonly.sh)))
@@ -174,14 +103,7 @@ in {
             {
               autoStart = false;
               extraOptions = [
-                # "--cap-drop=ALL"
-                # "--security-opt=no-new-privileges"
-                # "--image-volume=ignore"
-                # "--ipc=private"
-                # "--pid=private"
-                # "--uts=private"
-                # "--cgroupns=private"
-                # "--ulimit=core=0:0"
+                "--security-opt=no-new-privileges"
               ];
             }
           ];
