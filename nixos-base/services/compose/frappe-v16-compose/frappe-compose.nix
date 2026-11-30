@@ -10,18 +10,14 @@ with lib; let
 
   in-container-bench-dir = "/home/frappe/frappe-bench";
   assets-path = "/sites/assets";
-  in-container-valkey-data-dir = "/data";
   in-container-frappe-socket-folder = "/run/frappe";
   in-container-mariadb-socket-folder = "/run/mysqld";
   in-container-valkey-cache-socket-folder = "/run/valkey-cache";
   in-container-valkey-queue-socket-folder = "/run/valkey-queue";
-  valkey-socket-name = "valkey.sock";
   frappe-socket-name = "gunicorn.sock";
   socketio_port = "9000";
   in-container-sites-dir = "${in-container-bench-dir}/sites";
   in-container-logs-dir = "${in-container-bench-dir}/logs";
-  valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${valkey-socket-name}";
-  valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${valkey-socket-name}";
   frappe-socket = "${in-container-frappe-socket-folder}/${frappe-socket-name}";
 
   frappe-bench-store = getExe (pkgs.writeShellApplication {
@@ -59,11 +55,6 @@ in {
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.logsDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
-        "d '${cfg.valkey.stateDir}' 0750 999 0 - -"
-        "d '${cfg.valkey.queue.stateDir}' 0700 999 0 - -"
-        "Z '${cfg.valkey.queue.stateDir}' - 999 0 - -"
-        "d '${cfg.valkey.cache.socket-folder}' 0750 999 0 - -"
-        "d '${cfg.valkey.queue.socket-folder}' 0750 999 0 - -"
       ])
       enabled);
 
@@ -99,6 +90,8 @@ in {
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
           mariadb-socket = "${in-container-mariadb-socket-folder}/${cfg.mariadb-cfg.socket-name}";
+          valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
+          valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
           oci-base = [
             {
               autoStart = false;
@@ -107,18 +100,6 @@ in {
               ];
             }
           ];
-          valkey-base =
-            oci-base
-            ++ [
-              {
-                inherit (cfg.valkey) image;
-                user = "999:0";
-                extraOptions = [
-                  "--pids-limit=256"
-                  "--umask=0007"
-                ];
-              }
-            ];
           frappe-base =
             oci-base
             ++ [
@@ -145,8 +126,8 @@ in {
             "${cfg.frappe.sitesDir}:${in-container-sites-dir}:ro,noexec,nosuid,nodev"
           ];
           frappe-valkey-socket-volumes = [
-            "${cfg.valkey.cache.socket-folder}:${in-container-valkey-cache-socket-folder}:ro,noexec,nosuid,nodev"
-            "${cfg.valkey.queue.socket-folder}:${in-container-valkey-queue-socket-folder}:ro,noexec,nosuid,nodev"
+            "${builtins.dirOf cfg.valkey.cache.socket-path}:${in-container-valkey-cache-socket-folder}:ro,noexec,nosuid,nodev"
+            "${builtins.dirOf cfg.valkey.queue.socket-path}:${in-container-valkey-queue-socket-folder}:ro,noexec,nosuid,nodev"
           ];
           frappe-db-and-valkey-socket-volumes =
             [
@@ -154,35 +135,6 @@ in {
             ]
             ++ frappe-valkey-socket-volumes;
         in {
-          ${cfg.valkey.cache.containerName} = mkMerge (valkey-base
-            ++ [
-              {
-                entrypoint = "sh";
-                cmd = [
-                  "-c"
-                  "exec redis-server --port 0 --unixsocket ${valkey-cache-socket} --unixsocketperm 770 --save ''"
-                ];
-                volumes = [
-                  "${cfg.valkey.cache.socket-folder}:${in-container-valkey-cache-socket-folder}:rw,noexec,nosuid,nodev"
-                ];
-              }
-            ]);
-
-          ${cfg.valkey.queue.containerName} = mkMerge (valkey-base
-            ++ [
-              {
-                entrypoint = "sh";
-                cmd = [
-                  "-c"
-                  "exec redis-server --port 0 --unixsocket ${valkey-queue-socket} --unixsocketperm 770 --dir ${in-container-valkey-data-dir}"
-                ];
-                volumes = [
-                  "${cfg.valkey.queue.stateDir}:${in-container-valkey-data-dir}:rw,noexec,nosuid,nodev"
-                  "${cfg.valkey.queue.socket-folder}:${in-container-valkey-queue-socket-folder}:rw,noexec,nosuid,nodev"
-                ];
-              }
-            ]);
-
           ${cfg.frappe.create-site.containerName} = mkMerge (frappe-base
             ++ [
               {
@@ -246,10 +198,6 @@ in {
           ${cfg.frappe.configurator.containerName} = mkMerge (frappe-base
             ++ [
               {
-                dependsOn = [
-                  cfg.valkey.cache.containerName
-                  cfg.valkey.queue.containerName
-                ];
                 entrypoint = "bash";
                 environment = {
                   MARIADB_SERVICE = "localhost";

@@ -1,11 +1,11 @@
 {
   config,
   lib,
-  pkgs,
   ...
 }:
 with lib; let
-  enabled = filterAttrs (_: cfg: cfg.enable) config.myOpt.valkey;
+  outerCfg = config;
+  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.valkey;
 in {
   options.myOpt.valkey = mkOption {
     default = {};
@@ -23,26 +23,71 @@ in {
           type = types.anything;
           default = {};
         };
-        container = mkOption {
-          type = types.anything;
-          default = {};
+        container.name = mkOption {
+          type = types.singleLineStr;
+        };
+        shared-dir = mkOption {
+          type = types.singleLineStr;
+        };
+        sleep-on-idle-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+        };
+        netns-id = mkOption {
+          type = types.nullOr types.singleLineStr;
         };
       };
     }));
   };
 
   config = mkIf (enabled != {}) {
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
+        "d '${cfg.shared-dir}' 0711 root root - -"
+      ])
+      enabled);
+
     containers = mkMerge (mapAttrsToList (_: cfg: {
-        ${cfg.container.name}.config = {...}: {
-          services.redis = mkMerge [
-            cfg.modules.services.redis
-            {
-              enable = true;
-              package = mkDefault cfg.modules.services.redis.package;
-            }
+        ${cfg.container.name} = {
+          extraFlags = [
+            "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
           ];
+          config = {config, ...}: let
+            innerCfg = config;
+          in {
+            services.redis = mkMerge [
+              cfg.modules.services.redis
+              {
+                package = mkDefault cfg.modules.services.redis.package;
+                vmOverCommit = false;
+              }
+            ];
+            systemd.services = mkMerge (mapAttrsToList (serverName: _: {
+                ${if serverName == "" then "redis" else "redis-${serverName}"}.serviceConfig = {
+                  PrivateUsers = mkForce false;
+                  ReadWritePaths = [cfg.shared-dir];
+                };
+              })
+              (filterAttrs (_: conf: conf.enable) innerCfg.services.redis.servers));
+          };
         };
       })
       enabled);
+
+    myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
+        ${cfg.netns-id} = {
+          set-network-namespace = {
+            nixos-containers = [cfg.container.name];
+          };
+        };
+      })
+      (filterAttrs (_: cfg: cfg.netns-id != null) enabled));
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (_: cfg: {
+        ${cfg.sleep-on-idle-id} = {
+          set-cgroup-parent = {
+            nixos-containers = [cfg.container.name];
+          };
+        };
+      })
+      (filterAttrs (_: cfg: cfg.sleep-on-idle-id != null) enabled));
   };
 }

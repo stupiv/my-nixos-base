@@ -28,6 +28,7 @@ in {
                 build.serviceName
               ];
               set-cgroup-parent.oci-containers = cfg.containerNames;
+              set-cgroup-parent.nixos-containers = [];
             };
           };
         }
