@@ -28,7 +28,7 @@
         1. `enable` defaults to `true`.
         2. `proxy-compose-id` and `netns-id` default to the instance name.
         3. Read-only `sleep-on-idle-id` derives from proxy-compose.
-        4. `sopsFile` defaults to the instance name.
+        4. `sopsFile` must be set explicitly.
         5. `frappe.readOnlyMode` defaults to `false`.
         6. Frappe storage options include `stateDir`, `sitesPath`, `logsPath`, `benchDir`, and `siteName`.
         7. `frappe.apps.<app>` selects enabled repositories and branches.
@@ -36,7 +36,7 @@
         9. `frappe.build.tag` defaults to the ERPNext branch.
         10. MariaDB options select its image, state directory, and environment-secret key.
         11. Valkey options select images, persistent state, container names, and cache or queue socket folders.
-        12. `modules.proxy-compose` and `modules.squid` pass host configuration through.
+        12. `squid.enable` must be set explicitly, and `modules.proxy-compose` and `modules.squid` pass host configuration through.
         13. The Frappe env file must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWORD` under `<name>/frappe_envfile`.
         14. The MariaDB env file must provide `MARIADB_ROOT_PASSWORD` under `<name>/mariadb_envfile`.
     5. Assertions and dependencies enforce deployment ordering.

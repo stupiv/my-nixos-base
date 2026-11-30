@@ -31,6 +31,11 @@ in {
             type = types.anything;
           };
         };
+        squid = {
+          enable = mkOption {
+            type = types.bool;
+          };
+        };
         proxy-compose-id = mkOption {
           type = types.anything;
           default = name;
@@ -45,7 +50,6 @@ in {
         };
         sopsFile = mkOption {
           type = types.anything;
-          default = name;
         };
         frappe = {
           readOnlyMode = mkOption {
