@@ -47,13 +47,6 @@ else
   USERNS_ARGS=("--userns=keep-id")
 fi
 
-# HARDEN_ARGS=(
-#   --cap-drop=ALL
-#   --security-opt=no-new-privileges
-#   --pids-limit=2048
-# )
-
-  # "${HARDEN_ARGS[@]}" \
 podman run --rm \
   --name "frappe-bench-store-${SPEC_HASH}" \
   -v "$work":/home/frappe/frappe-bench \

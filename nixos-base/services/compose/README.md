@@ -52,6 +52,10 @@
         11. SearXNG creation remains commented out while optional consumers expect unsupported `.url` and `.serviceName` fields.
     8. Frappe is the largest OCI stack in the repository.
         1. Its [dedicated README](frappe-v16-compose/README.md) covers bench capture, unix sockets, deployment safety, and storage.
+        2. The module splits options, containers, namespace, proxy, and Squid wiring into `options.nix`, `frappe-compose.nix`, `netns.nix`, `proxy-compose.nix`, and `squid.nix`.
+        3. Shared container-name and apps-specification data reach those files through read-only `containerNames` and `appsJson` options rather than `cfg` helper functions.
+        4. Container hardening stays low-risk: `--security-opt=no-new-privileges`, per-tier `--pids-limit`, and fixed umasks, with no capability drops or read-only roots.
+        5. The build unit sets `LimitCORE = 0` and deliberately omits `NoNewPrivileges` so rootless Podman can start its `newuidmap` helpers.
     9. Container boundaries require explicit persistence and naming.
         1. NixOS containers use `container@<name>.service`, while OCI unit names come from their declared `serviceName`.
         2. Copy the existing runtime-specific unit mapping when extending namespace or cgroup targets.
