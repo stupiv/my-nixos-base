@@ -57,7 +57,6 @@ in {
               cfg.modules.services.redis
               {
                 package = mkDefault cfg.modules.services.redis.package;
-                vmOverCommit = false;
               }
             ];
             systemd.services = mkMerge (mapAttrsToList (serverName: _: {
