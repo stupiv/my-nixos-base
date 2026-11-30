@@ -51,6 +51,24 @@ in {
         sopsFile = mkOption {
           type = types.anything;
         };
+        containerNames = mkOption {
+          type = types.listOf types.singleLineStr;
+          default = with cfg; [
+            mariadb.containerName
+            valkey.cache.containerName
+            valkey.queue.containerName
+            frappe.frontend.containerName
+            frappe.configurator.containerName
+            frappe.create-site.containerName
+            frappe.migrate.containerName
+            frappe.queue-long.containerName
+            frappe.queue-short.containerName
+            frappe.scheduler.containerName
+            frappe.backend.containerName
+            frappe.websocket.containerName
+          ];
+          readOnly = true;
+        };
         frappe = {
           readOnlyMode = mkOption {
             type = types.bool;

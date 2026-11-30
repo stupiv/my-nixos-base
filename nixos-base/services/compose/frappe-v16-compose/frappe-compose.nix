@@ -20,21 +20,6 @@ with lib; let
   valkey-socket-name = "valkey.sock";
   frappe-socket-name = "gunicorn.sock";
   socketio_port = "9000";
-  mk-container-names = cfg:
-    with cfg; [
-      mariadb.containerName
-      valkey.cache.containerName
-      valkey.queue.containerName
-      frappe.frontend.containerName
-      frappe.configurator.containerName
-      frappe.create-site.containerName
-      frappe.migrate.containerName
-      frappe.queue-long.containerName
-      frappe.queue-short.containerName
-      frappe.scheduler.containerName
-      frappe.backend.containerName
-      frappe.websocket.containerName
-    ];
   in-container-sites-dir = "${in-container-bench-dir}/sites";
   in-container-logs-dir = "${in-container-bench-dir}/logs";
   mariadb-socket = "${in-container-mariadb-socket-folder}/${mariadb-socket-name}";
@@ -72,32 +57,6 @@ in {
       ])
       enabled);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id} = mkMerge [
-          cfg.modules.netns
-          {
-            enable = true;
-            set-network-namespace = {
-              oci-containers = mk-container-names cfg;
-              systemd-services = [];
-              nixos-containers = [];
-            };
-          }
-        ];
-      })
-      enabled);
-
-    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${name} = mkMerge [
-          cfg.modules.squid
-          {
-            enable = true;
-            inherit (cfg) netns-id sleep-on-idle-id;
-          }
-        ];
-      })
-      (filterAttrs (_: cfg: cfg.squid.enable) enabled));
-
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.frappe.envFile-key} = {inherit (cfg) sopsFile;};
@@ -105,32 +64,6 @@ in {
         }
       )
       enabled);
-
-    myOpt.proxy-compose =
-      mapAttrs' (name: cfg: (nameValuePair cfg.proxy-compose-id (mkMerge [
-        cfg.modules.proxy-compose
-        {
-          enable = true;
-          inherit (cfg) sleep-on-idle-id;
-          modules = {
-            sleep-on-idle = {
-              health-check.path = "/api/method/ping";
-              endpoints.default = {
-                origin = {
-                  host = "127.0.0.1";
-                  port = 8080;
-                };
-                proxy = {inherit (cfg) netns-id;};
-              };
-              set-cgroup-parent.systemd-services = with cfg.frappe; [
-                build.serviceName
-              ];
-              set-cgroup-parent.oci-containers = mk-container-names cfg;
-            };
-          };
-        }
-      ])))
-      enabled;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
