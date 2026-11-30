@@ -55,7 +55,7 @@
         5. `keycloak.nix` runs Keycloak inside a NixOS container behind a unix-socket bridge.
             1. It forces `http-host = ::1`, `http-port = 25546`, and `proxy-headers = xforwarded`.
             2. Database type, host, and local-creation settings pass through from configuration.
-        6. `valkey.nix` enables `services.redis` with a Valkey package inside the named container.
+        6. `valkey.nix` configures `services.redis` inside a named NixOS container using a `rootidmap` shared-directory bind mount, `PrivateUsers = false`, `ReadWritePaths = [shared-dir]`, and optional `netns` and `sleep-on-idle` wiring.
         7. `mariadb.nix` enables `services.mysql` with state under `<container.stateDir>/mariadb`.
         8. `postgresql.nix` enables PostgreSQL and creates its state directory with mode `0700` and PostgreSQL ownership.
         9. `searxng.nix` configures `services.searx` inside a NixOS container.

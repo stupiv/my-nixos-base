@@ -14,20 +14,21 @@
         6. Only frontend nginx listens on `127.0.0.1:8080` inside the workload namespace.
         7. Caddy or Cloudflared reaches the application through proxy-compose and sleep-on-idle.
     3. Files separate options, orchestration, and lifecycle scripts.
-        1. `default.nix` imports `options.nix` and `frappe-compose.nix`.
+        1. `default.nix` imports `frappe-compose.nix`, `options.nix`, and `valkey.nix`.
         2. `options.nix` declares the large option tree without implementation configuration.
         3. `frappe-compose.nix` creates containers, units, directories, namespaces, and proxy wiring.
-        4. `frappe-bench-store.sh` builds, captures, gcroots, and hashes the bench specification.
-        5. `bench-init.sh` initializes apps, strips Git metadata and logs, and seeds empty common-site configuration.
-        6. `bench-readonly.sh` checks for an existing bench without rebuilding it.
-        7. `configurator.sh` writes database sockets, Valkey sockets, Socket.IO settings, maintenance flags, and hostname configuration.
-        8. `create-site.sh` waits for prerequisites, creates a site, and writes `.site-created`.
-        9. `migrate.sh` waits for the marker, installs missing apps, and migrates the site.
-        10. The [unmaintained README](unmaintained/README.md) describes the previous implementation.
+        4. `valkey.nix` configures the Valkey NixOS container, `myOpt.valkey` instance, tmpfiles, and configurator unit dependencies.
+        5. `frappe-bench-store.sh` builds, captures, gcroots, and hashes the bench specification.
+        6. `bench-init.sh` initializes apps, strips Git metadata and logs, and seeds empty common-site configuration.
+        7. `bench-readonly.sh` checks for an existing bench without rebuilding it.
+        8. `configurator.sh` writes database sockets, Valkey sockets, Socket.IO settings, maintenance flags, and hostname configuration.
+        9. `create-site.sh` waits for prerequisites, creates a site, and writes `.site-created`.
+        10. `migrate.sh` waits for the marker, installs missing apps, and migrates the site.
+        11. The [unmaintained README](unmaintained/README.md) describes the previous implementation.
     4. Each `myOpt.frappe-v16-compose.<name>` instance exposes deployment options.
         1. `enable` defaults to `true`.
-        2. `proxy-compose-id` and `netns-id` default to the instance name.
-        3. Read-only `sleep-on-idle-id` derives from proxy-compose.
+        2. `nixos-container.name`, `proxy-compose-id`, and `netns-id` default to the instance name.
+        3. `sleep-on-idle-id` defaults to the instance name.
         4. `sopsFile` defaults to the instance name.
         5. `frappe.readOnlyMode` defaults to `false`.
         6. Frappe storage options include `stateDir`, `sitesPath`, `logsPath`, `benchDir`, and `siteName`.
@@ -35,8 +36,8 @@
         8. `frappe.base.tag` selects `docker.io/frappe/base:<tag>`.
         9. `frappe.build.tag` defaults to the ERPNext branch.
         10. MariaDB options select its image, state directory, and environment-secret key.
-        11. Valkey options select images, persistent state, container names, and cache or queue socket folders.
-        12. `modules.proxy-compose` and `modules.squid` pass host configuration through.
+        11. Valkey options select persistent `stateDir`, read-only `queue.stateDir`, and overridable `cache.socket-path` and `queue.socket-path` values ending in `.sock`.
+        12. `modules.proxy-compose`, `modules.squid`, `modules.netns`, and `modules.valkey` pass host configuration through.
         13. The Frappe env file must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWORD` under `<name>/frappe_envfile`.
         14. The MariaDB env file must provide `MARIADB_ROOT_PASSWORD` under `<name>/mariadb_envfile`.
     5. Assertions and dependencies enforce deployment ordering.
@@ -58,8 +59,8 @@
         2. The backend socket directory uses mode `0750` with ownership `1000:0`.
         3. MariaDB state uses mode `0700` with ownership `999:999`.
         4. MariaDB socket directories use mode `0750` with ownership `999:0`.
-        5. Valkey state and socket directories use mode `0750` with ownership `999:0`.
-        6. Valkey queue state uses mode `0700` with ownership `999:0` and recursive ownership correction.
+        5. Valkey shared state and socket directories use mode `0711` with ownership `root:root`.
+        6. Valkey queue state uses mode `0700` with ownership `root:root` and recursive ownership correction.
         7. Incorrect ownership prevents database startup or socket creation.
     8. Store capture and mounts impose operational constraints.
         1. Store insertion and gcroot creation require root or an appropriately trusted Nix user.
@@ -78,7 +79,7 @@
         14. Hostname changes require rerunning the configurator because `HOST_NAME` embeds `https://<hostname>`.
     9. Upgrade the stack deliberately.
         1. Select compatible base-image tags, builder tags, and app branches while satisfying the ERPNext assertion.
-        2. Update MariaDB and Valkey images from the [shared package scope](../../../common/myPkgs.nix).
+        2. Update the MariaDB image and Valkey package as needed.
         3. Disable read-only mode and watch build, configurator, create-site, and migrate complete.
         4. Re-enable read-only mode after verification.
         5. Read create-site's recovery guidance before touching partial-site markers or using destructive `bench drop-site` commands.

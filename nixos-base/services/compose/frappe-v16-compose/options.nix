@@ -30,6 +30,14 @@ in {
             default = {};
             type = types.anything;
           };
+          valkey = mkOption {
+            default = {};
+            type = types.anything;
+          };
+        };
+        nixos-container.name = mkOption {
+          type = types.singleLineStr;
+          default = name;
         };
         proxy-compose-id = mkOption {
           type = types.anything;
@@ -195,23 +203,14 @@ in {
           };
         };
         valkey = {
-          image = mkOption {
-            type = types.singleLineStr;
-            example = "docker.io/valkey/valkey:8.1.8-alpine";
-          };
           stateDir = mkOption {
             type = types.singleLineStr;
             example = "/var/lib/${name}/valkey";
           };
           cache = {
-            containerName = mkOption {
-              type = types.singleLineStr;
-              default = "${name}-valkey-cache";
-            };
-            socket-folder = mkOption {
-              type = types.singleLineStr;
-              default = "/run/${name}/valkey-cache";
-              readOnly = true;
+            socket-path = mkOption {
+              type = types.strMatching "^/.+/[^/]+\.sock$";
+              default = "${cfg.valkey.stateDir}/cache_socket/${name}-valkey-cache.sock";
             };
           };
           queue = {
@@ -220,14 +219,9 @@ in {
               default = "${cfg.valkey.stateDir}/queue_data";
               readOnly = true;
             };
-            containerName = mkOption {
-              type = types.singleLineStr;
-              default = "${name}-valkey-queue";
-            };
-            socket-folder = mkOption {
-              type = types.singleLineStr;
-              default = "/run/${name}/valkey-queue";
-              readOnly = true;
+            socket-path = mkOption {
+              type = types.strMatching "^/.+/[^/]+\.sock$";
+              default = "${cfg.valkey.stateDir}/queue_socket/${name}-valkey-queue.sock";
             };
           };
         };
