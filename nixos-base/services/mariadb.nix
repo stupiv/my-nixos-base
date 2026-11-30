@@ -1,14 +1,18 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
-  enabled = filterAttrs (_: cfg: cfg.enable) config.myOpt.mariadb;
+  outerCfg = config;
+  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.mariadb;
 in {
   options.myOpt.mariadb = mkOption {
     default = {};
-    type = types.attrsOf (types.submodule ({config, ...}: {
+    type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
+      cfg = innerArgs.config;
+    in {
       options = {
         enable = mkOption {
           type = types.bool;
@@ -22,25 +26,103 @@ in {
           type = types.anything;
           default = {};
         };
-        stateDir = mkOption {
-          type = types.singleLineStr;
-          default = "${config.container.stateDir}/mariadb";
+        shared-dir = mkOption {
+          type = types.strMatching "^/.+[^/]$";
+        };
+        data-dir-name = mkOption {
+          type = types.strMatching "^[^/]+$";
+        };
+        socket-name = mkOption {
+          type = types.strMatching "^[^/]+\\.sock$";
+        };
+        root-password-credential-name = mkOption {
+          type = types.strMatching "^[^/:]+$";
+        };
+        sops = {
+          sopsFile = mkOption {
+            type = types.anything;
+          };
+          rootPassword-key = mkOption {
+            type = types.singleLineStr;
+          };
         };
       };
     }));
   };
 
   config = mkIf (enabled != {}) {
-    containers = mkMerge (mapAttrsToList (_: cfg: {
-        ${cfg.container.name}.config = {...}: {
-          services.mysql = mkMerge [
-            cfg.modules.services.mysql
-            {
-              enable = true;
-              package = mkDefault cfg.modules.services.mysql.package;
-              dataDir = cfg.stateDir;
-            }
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
+        "d '${cfg.shared-dir}' 0711 - - - -"
+      ])
+      enabled);
+
+    sops.secrets = mapAttrs' (name: cfg: nameValuePair cfg.sops.rootPassword-key {inherit (cfg.sops) sopsFile;}) enabled;
+
+    containers = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.container.name} = {
+          extraFlags = [
+            "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
+            "--load-credential=${cfg.root-password-credential-name}:${outerCfg.sops.secrets.${cfg.sops.rootPassword-key}.path}"
           ];
+          config = {config, ...} @ containerArgs: let
+            containerCfg = containerArgs.config;
+          in {
+            systemd.tmpfiles.rules = [
+              "d '${cfg.shared-dir}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+              "d '${cfg.shared-dir}/${cfg.data-dir-name}' 0700 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+            ];
+            services.mysql = mkMerge [
+              cfg.modules.services.mysql
+              {
+                enable = true;
+                package = mkDefault (cfg.modules.services.mysql.package or pkgs.mariadb);
+                dataDir = "${cfg.shared-dir}/${cfg.data-dir-name}";
+                settings.mysqld.socket = mkDefault "${cfg.shared-dir}/${cfg.socket-name}";
+              }
+            ];
+            systemd.services.mysql.serviceConfig.ReadWritePaths = [cfg.shared-dir];
+            systemd.services.mariadb-create-root-password = {
+              wantedBy = ["multi-user.target"];
+              after = ["mysql.service"];
+              wants = ["mysql.service"];
+              path = [pkgs.coreutils];
+              serviceConfig = {
+                Type = "oneshot";
+                RemainAfterExit = true;
+                ImportCredential = cfg.root-password-credential-name;
+                CapabilityBoundingSet = "";
+                DevicePolicy = "closed";
+                LockPersonality = true;
+                NoNewPrivileges = true;
+                PrivateDevices = true;
+                PrivateTmp = true;
+                ProtectClock = true;
+                ProtectControlGroups = true;
+                ProtectHome = true;
+                ProtectHostname = true;
+                ProtectKernelLogs = true;
+                ProtectKernelModules = true;
+                ProtectKernelTunables = true;
+                ProtectSystem = "strict";
+                RestrictAddressFamilies = ["AF_UNIX"];
+                RestrictRealtime = true;
+                RestrictSUIDSGID = true;
+                SystemCallArchitectures = "native";
+              };
+              script = ''
+                socket=${containerCfg.services.mysql.settings.mysqld.socket}
+                for ((i = 0; i < 60; i++)); do
+                  [ -S "$socket" ] && break
+                  sleep 1
+                done
+                [ -S "$socket" ] || exit 1
+                rootPassword="$(< "$CREDENTIALS_DIRECTORY/${cfg.root-password-credential-name}")"
+                printf "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('%s');\n" \
+                  "$rootPassword" \
+                  | ${containerCfg.services.mysql.package}/bin/mysql --socket="$socket" -u root -N
+              '';
+            };
+          };
         };
       })
       enabled);

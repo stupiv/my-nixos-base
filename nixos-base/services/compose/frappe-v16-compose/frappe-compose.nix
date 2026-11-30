@@ -10,19 +10,16 @@ with lib; let
 
   in-container-bench-dir = "/home/frappe/frappe-bench";
   assets-path = "/sites/assets";
-  in-container-mariadb-data-dir = "/var/lib/mysql";
   in-container-valkey-data-dir = "/data";
   in-container-frappe-socket-folder = "/run/frappe";
   in-container-mariadb-socket-folder = "/run/mysqld";
   in-container-valkey-cache-socket-folder = "/run/valkey-cache";
   in-container-valkey-queue-socket-folder = "/run/valkey-queue";
-  mariadb-socket-name = "mysqld.sock";
   valkey-socket-name = "valkey.sock";
   frappe-socket-name = "gunicorn.sock";
   socketio_port = "9000";
   in-container-sites-dir = "${in-container-bench-dir}/sites";
   in-container-logs-dir = "${in-container-bench-dir}/logs";
-  mariadb-socket = "${in-container-mariadb-socket-folder}/${mariadb-socket-name}";
   valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${valkey-socket-name}";
   valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${valkey-socket-name}";
   frappe-socket = "${in-container-frappe-socket-folder}/${frappe-socket-name}";
@@ -54,7 +51,6 @@ in {
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.frappe.envFile-key} = {inherit (cfg) sopsFile;};
-          ${cfg.mariadb.envFile-key} = {inherit (cfg) sopsFile;};
         }
       )
       enabled);
@@ -63,8 +59,6 @@ in {
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.logsDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
-        "d '${cfg.mariadb.stateDir}' 0700 999 999 - -"
-        "d '${cfg.mariadb.socket-folder}' 0750 999 0 - -"
         "d '${cfg.valkey.stateDir}' 0750 999 0 - -"
         "d '${cfg.valkey.queue.stateDir}' 0700 999 0 - -"
         "Z '${cfg.valkey.queue.stateDir}' - 999 0 - -"
@@ -104,6 +98,7 @@ in {
       enabled);
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
+          mariadb-socket = "${in-container-mariadb-socket-folder}/${cfg.mariadb-cfg.socket-name}";
           oci-base = [
             {
               autoStart = false;
@@ -155,35 +150,10 @@ in {
           ];
           frappe-db-and-valkey-socket-volumes =
             [
-              "${cfg.mariadb.socket-folder}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
+              "${cfg.mariadb-cfg.shared-dir}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
             ]
             ++ frappe-valkey-socket-volumes;
         in {
-          ${cfg.mariadb.containerName} = mkMerge (oci-base
-            ++ [
-              {
-                inherit (cfg.mariadb) image;
-                user = "999:999";
-                environmentFiles = [config.sops.secrets.${cfg.mariadb.envFile-key}.path];
-                environment.MARIADB_AUTO_UPGRADE = "1";
-                extraOptions = [
-                  "--pids-limit=512"
-                  "--umask=0027"
-                ];
-                cmd = [
-                  "--skip-networking"
-                  "--socket=${mariadb-socket}"
-                  "--character-set-server=utf8mb4"
-                  "--collation-server=utf8mb4_unicode_ci"
-                  "--skip-character-set-client-handshake"
-                ];
-                volumes = [
-                  "${cfg.mariadb.stateDir}:${in-container-mariadb-data-dir}:rw,noexec,nosuid,nodev"
-                  "${cfg.mariadb.socket-folder}:${in-container-mariadb-socket-folder}:rw,noexec,nosuid,nodev"
-                ];
-              }
-            ]);
-
           ${cfg.valkey.cache.containerName} = mkMerge (valkey-base
             ++ [
               {
@@ -277,7 +247,6 @@ in {
             ++ [
               {
                 dependsOn = [
-                  cfg.mariadb.containerName
                   cfg.valkey.cache.containerName
                   cfg.valkey.queue.containerName
                 ];
