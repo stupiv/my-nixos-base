@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Values injected as container environment variables (see Nix module):
-#   SITE                 (required) the Frappe site name
-#   MARIADB_SOCKET       (required) in-container MariaDB socket path
-#   VALKEY_CACHE_SOCKET  (required) in-container valkey cache socket path
-#   VALKEY_QUEUE_SOCKET  (required) in-container valkey queue socket path
-#   READONLY             (required) "1" when read-only mode is enabled, else "0"
-# Conditional (only for `bench new-site`):
-#   INIT_ADMIN_PASSWORD, DB_PASSWORD  (from the sops envfile)
-
 : "${SITE:?SITE is required}"
 : "${MARIADB_SOCKET:?MARIADB_SOCKET is required}"
 : "${VALKEY_CACHE_SOCKET:?VALKEY_CACHE_SOCKET is required}"

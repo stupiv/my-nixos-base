@@ -10,8 +10,6 @@ set -euo pipefail
 : "${ALLOW_READS_DURING_MAINTENANCE:?ALLOW_READS_DURING_MAINTENANCE is required}"
 : "${HOST_NAME:?HOST_NAME is required}"
 
-# This only writes local configuration. create-site and migrate probe DB/Valkey
-# readiness before running operations that depend on those services.
 if [ ! -f sites/common_site_config.json ]; then
   echo "{}" > sites/common_site_config.json
 fi
@@ -28,3 +26,5 @@ bench set-config -gp socketio_port "$SOCKETIO_PORT"
 bench set-config -gp maintenance_mode "$MAINTENANCE_MODE"
 bench set-config -gp allow_reads_during_maintenance "$ALLOW_READS_DURING_MAINTENANCE"
 bench set-config -g host_name "$HOST_NAME"
+
+touch sites/.configured

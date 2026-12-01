@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Values injected as container environment variables (see Nix module):
-#   SITE                      (required) the Frappe site name
-#   APPS                      (required) space-separated list of enabled apps (install loop)
-#   READONLY                  (required) "1" when read-only mode is enabled, else "0"
-#   MARIADB_SOCKET            (required for writable migrations)
-#   VALKEY_CACHE_SOCKET       (required for writable migrations)
-#   VALKEY_QUEUE_SOCKET       (required for writable migrations)
-#   LOGIN_WITH_EMAIL_LINK     (required for writable migrations; "1" or "0")
-#   DISABLE_USER_PASS_LOGIN   (required for writable migrations; "1" or "0")
-
 : "${SITE:?SITE is required}"
 : "${APPS:?APPS is required}"
 : "${READONLY:?READONLY is required}"
