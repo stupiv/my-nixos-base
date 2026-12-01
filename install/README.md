@@ -1,39 +1,57 @@
-# install/
+# Installation modules
 
-> Lazy mode: update this README only when inconsistencies are discovered, with no active search.
+The files in `install/` are optional host-preparation modules. Neither exported flake module imports them, so include this directory explicitly from the consuming host only after reviewing the settings below.
 
-1. `install/` prepares individual machines and must be imported by the downstream host.
-    1. These notes describe the unbuilt 2026-11-07 snapshot documented in the [root README](../README.md).
-    2. `default.nix` imports five preparation modules.
-        1. Keep the commented `# ./defaut.nix` self-import marker.
-        2. `disko-config.nix` defines partitioning and requires `myOpt.disk.id` and `myOpt.disk.device`.
-        3. `hardware-configuration.nix` requires a generated `facter.json` report.
-        4. `nixos-hardware.nix` deliberately throws until hardware modules are selected.
-        5. `reminders.nix` deliberately throws until the sops age key is provisioned.
-        6. `stateVersion.nix` leaves `system.stateVersion` commented out.
-    3. Disk options are required single-line strings.
-        1. `myOpt.disk.id` selects the `disko.devices.disk` attribute.
-        2. `myOpt.disk.device` selects a block device such as `/dev/nvme0n1`.
-    4. The GPT layout supports BIOS and removable EFI boot.
-        1. The BIOS boot partition uses 1 MiB and type `EF02`.
-        2. The 500 MiB `EF00` ESP mounts at `/boot` as vfat with `umask=0077,noatime`.
-        3. Remaining space becomes btrfs with an `@root` subvolume mounted at `/` using `compress=zstd,lazytime`.
-        4. The `@nix` subvolume mounts at `/nix` using `compress=zstd,noatime`.
-        5. EFI variable writes are disabled and GRUB installs as removable media without firmware registration.
-        6. Shared bootloader configuration uses `device = "nodev"` and `efiSupport = true`.
-    5. Complete the installation tripwires per machine.
-        1. Generate `facter.json` with `nixos-anywhere --generate-hardware-config nixos-facter ./facter.json`.
-        2. Treat `facter.json` as machine-specific generated data rather than a shared hardware report.
-        3. Select hardware modules through `inputs.nixos-hardware.nixosModules.<model>`.
-        4. Inspect `/sys/class/dmi/id/product_version` and `/sys/class/dmi/id/product_name` to identify hardware.
-        5. Provision `/var/lib/sops-nix/key.txt` before removing `./reminders.nix` from the import list.
-        6. Set `system.stateVersion` explicitly and retain that initial value across upgrades.
-        7. The commented state-version example is `26.05`.
-        8. Supply disk options and the root README's mandatory host values before deployment.
-    6. Review destructive changes and conflicting hardware declarations carefully.
-        1. Removing the legacy BIOS partition changes the disko layout destructively.
-        2. Avoid combining this facter-based hardware module with conflicting `nixos-generate-config` filesystem declarations.
-        3. Neither exported flake module imports this installation layer automatically.
-    7. Read the related READMEs before provisioning.
-        1. The [root README](../README.md) covers deployment and **G2**.
-        2. The [shared-system README](../nixos-base/README.md) covers GRUB and sops.
+## Current state
+
+The import list in `default.nix` includes preparation checks as well as configuration:
+
+- `disko-config.nix` defines a disk layout and requires `myOpt.disk.id` and `myOpt.disk.device`.
+- `hardware-configuration.nix` reads `install/facter.json` and throws during evaluation if the report is missing.
+- `nixos-hardware.nix` currently throws until a hardware-specific module is selected.
+- `reminders.nix` currently throws until the SOPS age key is provisioned at `/var/lib/sops-nix/key.txt`.
+- `stateVersion.nix` is only a placeholder; set `system.stateVersion` in the host configuration.
+
+Before using this directory, generate the hardware report, select the appropriate hardware modules, provision the key, and update the import list to remove or replace the completed tripwires. Do not remove a check until its requirement has actually been satisfied.
+
+## Disk layout
+
+`disko-config.nix` creates a GPT disk with:
+
+- A 1 MiB BIOS boot partition (`EF02`).
+- A 500 MiB EFI system partition (`EF00`) mounted at `/boot` as VFAT.
+- A Btrfs partition using the remaining space, with `/root` mounted at `/` and `/nix` mounted at `/nix`.
+
+GRUB is configured for removable EFI media and the module disables EFI variable writes. The partitioning module is destructive: verify `myOpt.disk.device` and back up the target before applying it. The required disk options are:
+
+```nix
+myOpt.disk = {
+  id = "main";
+  device = "/dev/disk/by-id/<your-disk>";
+};
+```
+
+Use a stable device path appropriate to the machine; do not copy the example device name without checking it.
+
+## Hardware and secrets
+
+From this directory, generate the Facter report with the `nixos-anywhere` hardware-config command:
+
+```sh
+nixos-anywhere --generate-hardware-config nixos-facter ./facter.json
+```
+
+Keep the resulting report with the host configuration it describes. Select the correct module from `inputs.nixos-hardware.nixosModules` in `nixos-hardware.nix`, then verify that it does not conflict with generated filesystem or boot declarations.
+
+The shared NixOS layer uses the SOPS age key at `/var/lib/sops-nix/key.txt`. Install and verify that key before removing the reminder import. The host must also define its initial `system.stateVersion` and all required values listed in the [root README](../README.md).
+
+## Deployment checklist
+
+1. Confirm the target device, firmware mode, and backups.
+2. Generate and review the machine's `facter.json`.
+3. Select the machine's hardware module and reconcile filesystem declarations.
+4. Provision the SOPS age key and host secrets.
+5. Set `system.stateVersion` and required host options.
+6. Evaluate the host before applying the disko configuration.
+
+Read the [shared system guide](../nixos-base/README.md) for the GRUB, SOPS, and host-option conventions.

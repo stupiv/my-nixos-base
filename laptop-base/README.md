@@ -1,50 +1,32 @@
-# laptop-base/
+# Laptop profile
 
-> Lazy mode: update this README only when inconsistencies are discovered, with no active search.
+`laptop-base/` is exported as `nixosModules.laptop-base`. It imports [`nixos-base/`](../nixos-base/README.md), laptop-specific system modules, and a Home Manager profile for the administrator. Hardware configuration and machine identity still belong to the consuming host.
 
-1. `laptop-base/` exports the workstation flavour as `flake.nixosModules.laptop-base`.
-    1. These notes describe the unbuilt 2026-11-07 snapshot documented in the [root README](../README.md).
-    2. `default.nix` combines the shared system with desktop and hardware modules.
-        1. `../nixos-base` supplies the shared system and service layer.
-        2. [`common/`](common/README.md) supplies shared overlays and cache settings.
-        3. [`home-manager/`](home-manager/README.md) supplies the user profile through `home-manager.nix`.
-        4. [`unmaintained/`](unmaintained/README.md) remains outside the import graph.
-        5. Keep the commented `# ./home-manager` marker because the directory contains home-manager modules rather than NixOS modules.
-    3. Desktop selection requires coordinated toggles.
-        1. `de.nix` sets `myOpt.cosmic.enable = true`.
-        2. `cosmic.nix` enables COSMIC and its greeter while excluding its editor, player, screenshot tool, and terminal.
-        3. COSMIC sets `COSMIC_DATA_CONTROL_ENABLED = 1`.
-        4. `plasma6.nix` optionally enables Plasma 6 and Wayland SDDM with a default-disabled toggle.
-        5. No assertion prevents both desktops and conflicting greeters from being enabled.
-        6. Switching to Plasma requires disabling COSMIC and ensuring exactly one display-manager provider.
-    4. Hardware and desktop plumbing live in small modules.
-        1. `appimage.nix` enables AppImage execution and binfmt using the shared `nix-ld` support.
-        2. `bluetooth.nix` enables Bluetooth with firmware supplied by the shared layer.
-        3. `firewall.nix` disables Caddy firewall opening for tunnel-based or local publication.
-        4. `ipv6.nix` satisfies the shared required option with `myOpt.ipv6.public-address = null`.
-        5. `naturalScrolling.nix` enables natural scrolling for all touchpads.
-        6. `nixos_ozone_wl.nix` sets `NIXOS_OZONE_WL = 1` for Chromium and Electron Wayland support.
-        7. `sound.nix` enables PipeWire, Pulse compatibility, and dconf for EasyEffects.
-        8. `tlp.nix` enables shared TLP policy with 75/80 percent charging thresholds.
-        9. Enabled TLP force-disables `power-profiles-daemon`, `thermald`, and `powertop`.
-        10. `tmpfs.nix` places `/tmp` in RAM.
-        11. `vi-ime.nix` enables fcitx5-bamboo with a Wayland frontend for Vietnamese Telex/VNI input.
-        12. Disabling the IME overrides `mkDefault true`, while replacing its plain `fcitx5` type may require `mkForce`.
-    5. Home-manager manages one admin user.
-        1. `home-manager.nix` imports `inputs.home-manager.nixosModules.default` and the profile directory.
-        2. The username and home directory come from `myOpt.admin`.
-        3. `extraSpecialArgs = { inherit inputs; }` exposes flake inputs to profile modules.
-        4. `backupFileExtension = "backup"` preserves replaced dotfiles as `*.backup`.
-        5. `home.stateVersion = config.system.nixos.release` advances with the system pin rather than remaining fixed.
-        6. Configure the admin options before evaluating the profile.
-    6. Hosts must still supply machine configuration.
-        1. Provide hardware configuration, hostname, platform, and `system.stateVersion` downstream.
-        2. Import the [installation layer](../install/README.md) when using disko and facter.
-        3. Keep the mandatory IPv6 override even on laptops without static IPv6.
-        4. Account for RAM-backed `/tmp`, 400 percent zram, and forced empty disk swap when testing memory pressure and hibernation.
-        5. Resolve **G4** because the unconditionally imported ActivityWatch module requires undefined `pkgs.pkgs-2611`.
-    7. Extend the user and desktop layers in their intended contexts.
-        1. Prefer [`home-manager/packages.nix`](home-manager/packages.nix) for GUI packages.
-        2. Retain Wayland compatibility for Ozone and the Vietnamese input frontend.
-        3. The [shared-system README](../nixos-base/README.md) covers TLP assertions and common services.
-        4. The [root README](../README.md) covers mandatory values and global issues.
+## Desktop and hardware features
+
+The laptop module enables a selection of desktop and device features:
+
+- COSMIC is selected by `de.nix`; Plasma 6 is available through `myOpt.plasma6.enable` and defaults to `false`. The modules do not prevent both desktops from being enabled, so choose a display manager and desktop combination deliberately.
+- PipeWire, PulseAudio compatibility, dconf, Bluetooth, Steam, AppImage support, and a Wayland-oriented Chromium/Electron setting are configured in separate modules.
+- Fcitx5 with the Bamboo Vietnamese input method is enabled by default, and touchpads use natural scrolling.
+- TLP is configured with battery charge thresholds of 75% and 80%; conflicting power-management services are disabled and checked with an assertion.
+- `/tmp` is configured as a tmpfs. The shared layer also enables 400% zram and disables disk swap by default, which can affect memory pressure and hibernation.
+- Caddy's firewall opening is disabled by the laptop layer; review firewall rules if a service should be publicly reachable.
+
+The laptop module sets `myOpt.ipv6.public-address = null`, so the shared layer does not configure a static IPv6 address for this profile.
+
+## Home Manager
+
+`home-manager.nix` attaches the profile in [`home-manager/`](home-manager/README.md) to `myOpt.admin.username`. Configure the administrator options before evaluating the laptop profile. Home Manager saves replaced files with the `.backup` extension.
+
+The parked modules in [`unmaintained/`](unmaintained/README.md) and `home-manager/unmaintained/` are not imported.
+
+## Important package-set requirement
+
+The active Home Manager `activitywatch.nix` module uses `pkgs.pkgs-2611.awatcher`, but this repository does not define a `pkgs-2611` package scope. The laptop profile therefore needs the host to provide that scope or the module to be adjusted before it can evaluate. Enabling EasyEffects also requires `pkgs.pkgs-2605.easyeffects`; that scope is not configured here either. See [`common/`](common/README.md) for details.
+
+## Host integration
+
+The consuming host still supplies hardware configuration, hostname, platform, `system.stateVersion`, and the required shared options. Import [`install/`](../install/README.md) separately if using its disk and hardware preparation modules, and review its deliberate evaluation checks first.
+
+For the shared services and system policy, see [`nixos-base/`](../nixos-base/README.md). For the user profile's applications and defaults, see [`home-manager/`](home-manager/README.md).

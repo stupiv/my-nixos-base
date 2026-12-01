@@ -1,56 +1,39 @@
-# nixos-base/
+# Shared NixOS system layer
 
-> Lazy mode: update this README only when inconsistencies are discovered, with no active search.
+`nixos-base/` provides the common system configuration imported by both exported flake modules. It brings in shared helpers, DNSCrypt, service modules, terminal tools, and system-wide policy. The inactive [`unmaintained/`](unmaintained/README.md) subtree is not part of the import graph.
 
-1. `nixos-base/` provides the shared system layer for both flake outputs.
-    1. These notes describe the unbuilt 2026-11-07 snapshot documented in the [root README](../README.md).
-    2. `default.nix` defines the active module inventory.
-        1. It imports the `myLib` and `myPkgs` sibling scopes.
-        2. It imports [`dnscrypt/`](dnscrypt/README.md), [`services/`](services/README.md), and [`terminal/`](terminal/README.md).
-        3. [`unmaintained/`](unmaintained/README.md) has no entry point and remains excluded.
-    3. Identity configuration determines administrative access.
-        1. `admin.nix` declares `myOpt.admin.{username,hashedPassword,authorizedKeys,homeDirectory,uid,gid}`.
-        2. It creates a normal user, a matching group, and wheel membership.
-        3. The UID defaults to 1000 and the GID follows the UID.
-        4. Non-null `authorizedKeys` defaults `myOpt.openssh.enable` to enabled.
-        5. Enabled SSH restricts `AllowUsers` to the admin username.
-        6. `openssh.nix` declares the SSH toggle, port, and optional Cloudflared tunnel fields.
-        7. SSH disables root login, password authentication, and keyboard-interactive authentication while using `startWhenNeeded = true`.
-        8. **G5** requires an explicit SSH port because `ports = [cfg.port]` otherwise contains `null`.
-        9. An optional tunnel maps the configured hostname to `ssh://localhost:<port>`.
-    4. Small modules define system-wide defaults and policy.
-        1. `bootloader.nix` configures GRUB with `device = "nodev"`, EFI support, and removable-media installation.
-        2. `caddy.nix` adds `nss` and `nss.tools` to enabled Caddy units for name lookups.
-        3. `dirs.nix` declares `myOpt.homeDir` and `myOpt.downloadDir` directly under `myOpt`.
-        4. `firmware.nix` enables redistributable firmware.
-        5. `ipv6.nix` declares address, interface, and gateway options and applies static configuration only for a non-null address.
-        6. `networkmanager.nix` enables NetworkManager and adds the admin to its group.
-        7. `nix.nix` enables flakes and `nix-command`, trusts the admin, and configures the NixOS and nix-community caches.
-        8. `nix-ld.nix` supports non-Nix binaries through `programs.nix-ld`.
-        9. `no-coredump.nix` disables systemd-coredump and sets `kernel.core_pattern = "|/bin/false"`.
-        10. `podman.nix` enables automatic pruning while service modules choose their OCI backend.
-        11. `shellcheck.nix` enables strict systemd shell checks globally.
-        12. `sops.nix` imports sops-nix and selects `/var/lib/sops-nix/key.txt`.
-        13. `specialisation.nix` maps `myOpt.specialisation.<name>` to system specialisations with a forced `inside = true` marker.
-        14. `time.nix` sets `Asia/Ho_Chi_Minh` and `LC_TIME = en_DK.UTF-8` under **G8**.
-        15. `tlp.nix` supplies battery policy and incompatible-service assertions.
-        16. `vmVariant.nix` gives both VM variants 8 GiB of RAM and four cores.
-        17. `zramSwap.nix` selects 400 percent zram, forced empty `swapDevices`, and null writeback under **G9**.
-    5. Cross-module contracts require care during changes.
-        1. Configure required admin values even when features referencing them appear unused.
-        2. NetworkManager, directory defaults, and rclone read admin identity without independent feature guards.
-        3. Preserve existing top-level `myOpt` keys when adding declarations.
-        4. Strict shell checks make invalid scripts build failures rather than runtime warnings.
-        5. Re-enabling core dumps requires overriding both systemd-coredump and `kernel.core_pattern`.
-        6. TLP asserts against and force-disables `power-profiles-daemon`, `thermald`, and `powertop`.
-        7. **G7** records TLP phone autosuspend exclusions, disabled automatic profile switching, and the `SAV` startup profile.
-        8. The nested `virtualisation` structure in `vmVariant.nix` is intentional for `build-vm`.
-        9. Hosts may override unnecessary firmware to reduce VPS image size.
-    6. Place new modules according to their scope.
-        1. Add small cross-cutting defaults here and register them in `default.nix`.
-        2. Put workloads under `services/` using its instance pattern.
-        3. Keep unfinished modules outside the active import graph.
-    7. Read the related READMEs before host integration.
-        1. The [root README](../README.md) lists mandatory values and global issues.
-        2. The [services README](services/README.md) describes workloads and their primitives.
-        3. The [installation README](../install/README.md) covers hardware, disko, and age-key provisioning.
+## Included configuration
+
+The active imports cover:
+
+- Administrative user creation and OpenSSH policy.
+- GRUB/EFI defaults, firmware, NetworkManager, IPv6, time and locale settings.
+- Nix flakes, trusted users and substituters; `nix-ld`; SOPS; and Podman pruning.
+- DNSCrypt with the repository's blocklist, plus terminal and service modules.
+- Systemd shell checks, core-dump policy, VM variants and zram swap settings.
+
+Several defaults are opinionated. The timezone is `Asia/Ho_Chi_Minh`, the time locale is `en_DK.UTF-8`, zram is set to 400%, and `swapDevices` is forced to an empty list. Review these settings for each host, particularly when configuring another timezone, disk swap, or hibernation.
+
+## Required host configuration
+
+Set the following in the consuming host:
+
+- `myOpt.admin.username`, `myOpt.admin.hashedPassword`, and `myOpt.admin.authorizedKeys`.
+- `myOpt.ipv6.public-address`. Use `null` to skip static IPv6 configuration; when setting an address, also set `myOpt.ipv6.interface` and `myOpt.ipv6.gateway`.
+- `myOpt.dnscrypt.ipv6.disable`, because DNSCrypt is enabled by default and this option has no default.
+- `system.stateVersion`, `networking.hostName`, `nixpkgs.hostPlatform`, and the machine's hardware configuration.
+
+If `authorizedKeys` is non-null, SSH is enabled by default. Supply a usable key list and set `myOpt.openssh.port` whenever SSH is enabled; the port option defaults to `null`. SSH password authentication and root login are disabled by the shared settings.
+
+The shared layer declares `myPkgs` as an attribute set of packages but does not populate it. Provide `myPkgs.caddy` or `myPkgs.cloudflared` when enabling those respective services. See the [root guide](../README.md) for a host example.
+
+## Service and helper directories
+
+- [`dnscrypt/`](dnscrypt/README.md) configures the encrypted local resolver and blocklist.
+- [`services/`](services/README.md) contains service instances and workload primitives.
+- [`terminal/`](terminal/README.md) configures system-wide command-line tools.
+- [`common/`](common/README.md) documents the shared package and helper options.
+- [`common/myLib/`](common/myLib/README.md) adds helper functions such as endpoint and IPv6 formatting to `pkgs.myLib`.
+- `common/myPkgs.nix` declares the `myPkgs` package-map option; host configurations supply its values.
+
+The [`install/`](../install/README.md) modules are not imported here. Add them separately only after completing their host-specific preparation steps.
