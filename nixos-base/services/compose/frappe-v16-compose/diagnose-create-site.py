@@ -33,7 +33,7 @@ def main():
     db_password = site_config.get("db_password")
     print(
         f"site_config.json: db_name={db_name!r} db_user={db_user!r} "
-        f"db_password={'set' if db_password else 'MISSING'}"
+        f"db_password={'set (' + str(len(db_password)) + ' chars)' if db_password else 'MISSING'}"
     )
 
     try:
@@ -46,25 +46,31 @@ def main():
         cur.execute(
             "SELECT Host, JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.plugin')) AS plugin, "
             "JSON_EXTRACT(Priv, '$.account_locked') AS locked, "
-            "LENGTH(JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string'))) > 0 AS has_password, "
+            "LENGTH(JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string'))) AS hash_length, "
+            "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string')) = PASSWORD(%s) AS password_matches, "
+            "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string')) = PASSWORD(%s) AS password_is_root_password, "
             "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.password_last_changed')) AS password_last_changed "
             "FROM mysql.global_priv WHERE User = %s ORDER BY Host",
-            (db_user,),
+            (db_password, root_password, db_user),
         )
         accounts = cur.fetchall()
         cur.execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = %s", (db_name,))
         database_exists = bool(cur.fetchall())
+        cur.execute("SELECT @@old_passwords")
+        old_passwords = cur.fetchone()[0]
     root.close()
 
     if not accounts:
         print(f"No MariaDB account for {db_user!r} exists; read the log lines above the 'bench new-site' traceback.")
         return 1
 
-    print(f"MariaDB accounts for {db_user!r}:")
+    print(f"MariaDB accounts for {db_user!r} (old_passwords={old_passwords}):")
     for account in accounts:
         print(
             f"  {db_user}@{account['Host']}  plugin={account['plugin']}  locked={account['locked']}"
-            f"  has_password={account['has_password']}  password_last_changed={account['password_last_changed']}"
+            f"  hash_length={account['hash_length']}  password_matches={account['password_matches']}"
+            f"  password_is_root_password={account['password_is_root_password']}"
+            f"  password_last_changed={account['password_last_changed']}"
         )
     print(f"database {db_name!r}: {'present' if database_exists else 'missing'}")
 
