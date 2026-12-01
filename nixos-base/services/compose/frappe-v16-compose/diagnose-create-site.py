@@ -45,7 +45,9 @@ def main():
     with root.cursor() as cur:
         cur.execute(
             "SELECT Host, JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.plugin')) AS plugin, "
-            "JSON_EXTRACT(Priv, '$.account_locked') AS locked, Password_last_changed "
+            "JSON_EXTRACT(Priv, '$.account_locked') AS locked, "
+            "LENGTH(JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string'))) > 0 AS has_password, "
+            "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.password_last_changed')) AS password_last_changed "
             "FROM mysql.global_priv WHERE User = %s ORDER BY Host",
             (db_user,),
         )
@@ -62,7 +64,7 @@ def main():
     for account in accounts:
         print(
             f"  {db_user}@{account['Host']}  plugin={account['plugin']}  locked={account['locked']}"
-            f"  password_last_changed={account['Password_last_changed']}"
+            f"  has_password={account['has_password']}  password_last_changed={account['password_last_changed']}"
         )
     print(f"database {db_name!r}: {'present' if database_exists else 'missing'}")
 
