@@ -135,6 +135,8 @@ in {
                 printf "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('%s');\n" \
                   "$rootPassword" \
                   | "$mariadb" --socket="$socket" -u root -N
+                "$mariadb" --socket="$socket" -u root -N -e "SELECT CONCAT('DROP USER ', QUOTE(User), '@', QUOTE(Host), ';') FROM mysql.global_priv WHERE LENGTH(User) = 0" \
+                  | "$mariadb" --socket="$socket" -u root -N
               '';
             };
           };
