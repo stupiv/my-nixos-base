@@ -20,6 +20,39 @@ with lib; let
   in-container-logs-dir = "${in-container-bench-dir}/logs";
   frappe-socket = "${in-container-frappe-socket-folder}/${frappe-socket-name}";
 
+  health-check-options = command: [
+    "--health-cmd=${command}"
+    "--health-interval=10s"
+    "--health-timeout=15s"
+    "--health-start-period=60s"
+    "--health-retries=6"
+  ];
+
+  wait-for-site-ready = name: cfg: let
+    marker =
+      if cfg.frappe.readOnlyMode
+      then ".site-created"
+      else ".site-migrated";
+    marker-path = "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/${marker}";
+  in pkgs.writeShellScript "frappe-site-ready-${name}" ''
+    set -euo pipefail
+    marker=${escapeShellArg marker-path}
+    for ((attempt = 0; attempt < 3600; attempt++)); do
+      if [ -f "$marker" ]; then
+        exit 0
+      fi
+      sleep 1
+    done
+    echo "Timed out waiting for $marker" >&2
+    exit 1
+  '';
+
+  clear-site-migration-marker = name: cfg: let
+    marker-path = "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-migrated";
+  in pkgs.writeShellScript "frappe-clear-migration-${name}" ''
+    ${pkgs.coreutils}/bin/rm -f -- ${escapeShellArg marker-path}
+  '';
+
   frappe-bench-store = getExe (pkgs.writeShellApplication {
     name = "frappe-bench-store";
     runtimeInputs = with pkgs; [podman nix coreutils gnugrep gnused];
@@ -30,6 +63,11 @@ with lib; let
   create-site-script = pkgs.writeScript "create-site.sh" (builtins.readFile ./create-site.sh);
   migrate-script = pkgs.writeScript "migrate.sh" (builtins.readFile ./migrate.sh);
   configurator-script = pkgs.writeScript "configurator.sh" (builtins.readFile ./configurator.sh);
+  check-create-site-dependencies-script = pkgs.writeText "check-create-site-dependencies.py" (builtins.readFile ./check-create-site-dependencies.py);
+  check-migrate-dependencies-script = pkgs.writeText "check-migrate-dependencies.py" (builtins.readFile ./check-migrate-dependencies.py);
+  healthcheck-redis-script = pkgs.writeText "healthcheck-redis.py" (builtins.readFile ./healthcheck-redis.py);
+  healthcheck-backend-script = pkgs.writeText "healthcheck-backend.py" (builtins.readFile ./healthcheck-backend.py);
+  healthcheck-frontend-script = pkgs.writeText "healthcheck-frontend.py" (builtins.readFile ./healthcheck-frontend.py);
 in {
   config = mkIf (enabled != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg: [
@@ -40,6 +78,10 @@ in {
         {
           assertion = !(cfg.frappe.apps ? "helpdesk") || cfg.frappe.apps ? "telephony";
           message = "Helpdesk requires Telephony. See https://github.com/frappe/helpdesk";
+        }
+        {
+          assertion = cfg.valkey.cache.serverName != cfg.valkey.queue.serverName;
+          message = "Valkey cache and queue server names must be different.";
         }
       ])
       enabled);
@@ -53,13 +95,17 @@ in {
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
+        "z '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.logsDir}' 0770 1000 0 - -"
+        "z '${cfg.frappe.logsDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
+        "z '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
       ])
       enabled);
 
     virtualisation.oci-containers.backend = "podman";
-    systemd.services = mkMerge (mapAttrsToList (name: cfg: (let
+    systemd.services = mkMerge (
+      mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
       in {
         ${cfg.frappe.build.serviceName} = {
@@ -84,13 +130,84 @@ in {
               else [frappe-bench-store];
           };
         };
-      }))
-      enabled);
+      })
+      enabled
+      ++ mapAttrsToList (name: cfg: let
+        ociContainers = outerCfg.virtualisation.oci-containers.containers;
+        serviceName = containerName: ociContainers.${containerName}.serviceName;
+        migrationServiceName = serviceName cfg.frappe.migrate.containerName;
+        backendServiceName = serviceName cfg.frappe.backend.containerName;
+        queueLongServiceName = serviceName cfg.frappe.queue-long.containerName;
+        queueShortServiceName = serviceName cfg.frappe.queue-short.containerName;
+        schedulerServiceName = serviceName cfg.frappe.scheduler.containerName;
+        websocketServiceName = serviceName cfg.frappe.websocket.containerName;
+        frontendServiceName = serviceName cfg.frappe.frontend.containerName;
+        waitForSite = toString (wait-for-site-ready name cfg);
+      in {
+        ${migrationServiceName}.serviceConfig.ExecStartPre =
+          optionals (!cfg.frappe.readOnlyMode) [
+            (toString (clear-site-migration-marker name cfg))
+          ];
+
+        ${backendServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [waitForSite];
+            TimeoutStartSec = mkForce "75min";
+          };
+        };
+        ${queueLongServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [waitForSite];
+            TimeoutStartSec = mkForce "75min";
+          };
+        };
+        ${queueShortServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [waitForSite];
+            TimeoutStartSec = mkForce "75min";
+          };
+        };
+        ${schedulerServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [waitForSite];
+            TimeoutStartSec = mkForce "75min";
+          };
+        };
+        ${websocketServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [waitForSite];
+            TimeoutStartSec = mkForce "75min";
+          };
+        };
+        ${frontendServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [waitForSite];
+            TimeoutStartSec = mkForce "75min";
+          };
+        };
+      })
+      enabled
+    );
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
           mariadb-socket = "${in-container-mariadb-socket-folder}/${builtins.baseNameOf cfg.mariadb-cfg.socket-path}";
           valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
           valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
+          redis-health-check = socket: "${in-container-bench-dir}/env/bin/python /opt/healthcheck-redis.py ${escapeShellArg socket}";
+          backend-health-check = "${in-container-bench-dir}/env/bin/python /opt/healthcheck-backend.py ${escapeShellArgs [frappe-socket cfg.frappe.siteName in-container-sites-dir valkey-cache-socket valkey-queue-socket]}";
+          websocket-health-check = "${redis-health-check valkey-queue-socket} && node -e 'const net=require(\"net\"); const socket=net.connect(${socketio_port}, \"127.0.0.1\"); socket.setTimeout(5000); socket.on(\"connect\", () => process.exit(0)); socket.on(\"error\", () => process.exit(1)); socket.on(\"timeout\", () => process.exit(1));'";
+          frontend-health-check = "${in-container-bench-dir}/env/bin/python /opt/healthcheck-frontend.py";
+          check-create-site-dependencies-volume = "${toString check-create-site-dependencies-script}:/opt/check-create-site-dependencies.py:ro";
+          check-migrate-dependencies-volume = "${toString check-migrate-dependencies-script}:/opt/check-migrate-dependencies.py:ro";
+          healthcheck-redis-volume = "${toString healthcheck-redis-script}:/opt/healthcheck-redis.py:ro";
+          healthcheck-backend-volume = "${toString healthcheck-backend-script}:/opt/healthcheck-backend.py:ro";
+          healthcheck-frontend-volume = "${toString healthcheck-frontend-script}:/opt/healthcheck-frontend.py:ro";
           oci-base = [
             {
               autoStart = false;
@@ -154,6 +271,7 @@ in {
                   ++ frappe-db-and-valkey-socket-volumes
                   ++ [
                     "${toString create-site-script}:/opt/create-site.sh:ro"
+                    check-create-site-dependencies-volume
                   ];
                 cmd = ["/opt/create-site.sh"];
               }
@@ -170,6 +288,17 @@ in {
                   environment = {
                     SITE = cfg.frappe.siteName;
                     APPS = concatStringsSep " " enabledApps;
+                    MARIADB_SOCKET = mariadb-socket;
+                    VALKEY_CACHE_SOCKET = valkey-cache-socket;
+                    VALKEY_QUEUE_SOCKET = valkey-queue-socket;
+                    LOGIN_WITH_EMAIL_LINK =
+                      if cfg.frappe.enableEmailLinkLogin
+                      then "1"
+                      else "0";
+                    DISABLE_USER_PASS_LOGIN =
+                      if cfg.frappe.enablePasswordLogin
+                      then "0"
+                      else "1";
                     READONLY =
                       if cfg.frappe.readOnlyMode
                       then "1"
@@ -182,6 +311,7 @@ in {
                     )
                     ++ [
                       "${toString migrate-script}:/opt/migrate.sh:ro"
+                      check-migrate-dependencies-volume
                     ];
                   cmd = ["/opt/migrate.sh"];
                 }
@@ -209,6 +339,7 @@ in {
                 };
                 volumes =
                   frappe-rw-state-volumes
+                  ++ frappe-db-and-valkey-socket-volumes
                   ++ [
                     "${toString configurator-script}:/opt/configurator.sh:ro"
                   ];
@@ -220,11 +351,14 @@ in {
             ++ [
               {
                 dependsOn = [cfg.frappe.migrate.containerName];
+                podman.sdnotify = "healthy";
+                extraOptions = health-check-options backend-health-check;
                 volumes =
                   frappe-rw-state-volumes
                   ++ frappe-db-and-valkey-socket-volumes
                   ++ [
                     "${cfg.frappe.backend.socket-folder}:${in-container-frappe-socket-folder}:rw"
+                    healthcheck-backend-volume
                   ];
                 cmd = [
                   "/home/frappe/frappe-bench/env/bin/gunicorn"
@@ -247,9 +381,12 @@ in {
             ++ [
               {
                 dependsOn = [cfg.frappe.migrate.containerName];
+                podman.sdnotify = "healthy";
+                extraOptions = health-check-options (redis-health-check valkey-queue-socket);
                 volumes =
                   frappe-rw-state-volumes
-                  ++ frappe-db-and-valkey-socket-volumes;
+                  ++ frappe-db-and-valkey-socket-volumes
+                  ++ [healthcheck-redis-volume];
                 cmd = ["bench" "worker" "--queue" "long,default,short"];
               }
             ]);
@@ -258,9 +395,12 @@ in {
             ++ [
               {
                 dependsOn = [cfg.frappe.migrate.containerName];
+                podman.sdnotify = "healthy";
+                extraOptions = health-check-options (redis-health-check valkey-queue-socket);
                 volumes =
                   frappe-rw-state-volumes
-                  ++ frappe-db-and-valkey-socket-volumes;
+                  ++ frappe-db-and-valkey-socket-volumes
+                  ++ [healthcheck-redis-volume];
                 cmd = ["bench" "worker" "--queue" "short,default"];
               }
             ]);
@@ -269,9 +409,12 @@ in {
             ++ [
               {
                 dependsOn = [cfg.frappe.migrate.containerName];
+                podman.sdnotify = "healthy";
+                extraOptions = health-check-options (redis-health-check valkey-queue-socket);
                 volumes =
                   frappe-rw-state-volumes
-                  ++ frappe-db-and-valkey-socket-volumes;
+                  ++ frappe-db-and-valkey-socket-volumes
+                  ++ [healthcheck-redis-volume];
                 cmd = ["bench" "schedule"];
               }
             ]);
@@ -280,9 +423,12 @@ in {
             ++ [
               {
                 dependsOn = [cfg.frappe.migrate.containerName];
+                podman.sdnotify = "healthy";
+                extraOptions = health-check-options websocket-health-check;
                 volumes =
                   frappe-ro-sites-volumes
-                  ++ frappe-valkey-socket-volumes;
+                  ++ frappe-valkey-socket-volumes
+                  ++ [healthcheck-redis-volume];
                 cmd = ["node" "/home/frappe/frappe-bench/apps/frappe/socketio.js"];
               }
             ]);
@@ -294,11 +440,14 @@ in {
                   cfg.frappe.backend.containerName
                   cfg.frappe.websocket.containerName
                 ];
+                podman.sdnotify = "healthy";
+                extraOptions = health-check-options frontend-health-check;
                 cmd = ["nginx-entrypoint.sh"];
                 volumes =
                   frappe-ro-sites-volumes
                   ++ [
                     "${cfg.frappe.backend.socket-folder}:${in-container-frappe-socket-folder}:ro"
+                    healthcheck-frontend-volume
                   ];
                 environment = {
                   BACKEND = "unix:${frappe-socket}";

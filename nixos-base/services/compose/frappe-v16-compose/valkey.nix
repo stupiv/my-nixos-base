@@ -16,12 +16,16 @@ in {
       ])
       enabled);
 
-    containers = mkMerge (mapAttrsToList (name: cfg: {
+    containers = mkMerge (mapAttrsToList (name: cfg: let
+        cacheSocketDir = "/run/redis-${cfg.valkey.cache.serverName}";
+        queueSocketDir = "/run/redis-${cfg.valkey.queue.serverName}";
+        queueDataDir = "/var/lib/redis-${cfg.valkey.queue.serverName}";
+      in {
         ${cfg.nixos-container.name} = {
           extraFlags = [
-            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:/run/redis-cache:rootidmap"
-            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:/run/redis-queue:rootidmap"
-            "--bind=${cfg.valkey.queue.stateDir}:/var/lib/redis-queue:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:${cacheSocketDir}:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:${queueSocketDir}:rootidmap"
+            "--bind=${cfg.valkey.queue.stateDir}:${queueDataDir}:rootidmap"
           ];
         };
       })
@@ -38,7 +42,12 @@ in {
       })
       enabled);
 
-    myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: {
+    myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: let
+        cacheServerName = cfg.valkey.cache.serverName;
+        queueServerName = cfg.valkey.queue.serverName;
+        cacheSocketDir = "/run/redis-${cacheServerName}";
+        queueSocketDir = "/run/redis-${queueServerName}";
+      in {
         ${name} = mkMerge [
           cfg.modules.valkey
           {
@@ -46,21 +55,21 @@ in {
             inherit (cfg) sleep-on-idle-id;
             container.name = cfg.nixos-container.name;
             modules.services.redis.servers = {
-              cache = {
+              ${cacheServerName} = {
                 enable = true;
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = "/run/redis-cache/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
+                unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
               };
-              queue = {
+              ${queueServerName} = {
                 enable = true;
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = "/run/redis-queue/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
+                unixSocket = "${queueSocketDir}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
                 unixSocketPerm = 770;
               };
             };

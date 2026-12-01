@@ -118,15 +118,23 @@ in {
               };
               script = ''
                 socket=${containerCfg.services.mysql.settings.mysqld.socket}
+                mariadb=${containerCfg.services.mysql.package}/bin/mariadb
+                ready=0
                 for ((i = 0; i < 30; i++)); do
-                  [ -S "$socket" ] && break
+                  if "$mariadb" --socket="$socket" -u root -N -e 'SELECT 1' >/dev/null 2>&1; then
+                    ready=1
+                    break
+                  fi
                   sleep 1
                 done
-                [ -S "$socket" ] || exit 1
+                if [ "$ready" -ne 1 ]; then
+                  echo "MariaDB did not become ready on $socket" >&2
+                  exit 1
+                fi
                 rootPassword="$(< "$CREDENTIALS_DIRECTORY/${cfg.root-password-credential-name}")"
                 printf "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('%s');\n" \
                   "$rootPassword" \
-                  | ${containerCfg.services.mysql.package}/bin/mariadb --socket="$socket" -u root -N
+                  | "$mariadb" --socket="$socket" -u root -N
               '';
             };
           };
