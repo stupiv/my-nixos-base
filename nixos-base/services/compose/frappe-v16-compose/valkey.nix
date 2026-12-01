@@ -9,11 +9,23 @@ with lib; let
 in {
   config = mkIf (enabled != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
+        # "d '${cfg.valkey.stateDir}' 0711 root root - -"
         "d '${cfg.valkey.queue.stateDir}' 0700 root root - -"
         "Z '${cfg.valkey.queue.stateDir}' - root root - -"
         "d '${builtins.dirOf cfg.valkey.cache.socket-path}' 0711 root root - -"
         "d '${builtins.dirOf cfg.valkey.queue.socket-path}' 0711 root root - -"
       ])
+      enabled);
+
+    containers = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.nixos-container.name} = {
+          extraFlags = [
+            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:/run/redis-cache:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:/run/redis-queue:rootidmap"
+            "--bind=${cfg.valkey.queue.stateDir}:/var/lib/redis-queue:rootidmap"
+          ];
+        };
+      })
       enabled);
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
@@ -35,14 +47,13 @@ in {
             inherit (cfg) sleep-on-idle-id;
             netns-id = null;
             container.name = cfg.nixos-container.name;
-            shared-dir = cfg.valkey.stateDir;
             modules.services.redis.servers = {
               cache = {
                 enable = true;
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = cfg.valkey.cache.socket-path;
+                unixSocket = "/run/redis-cache/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
               };
@@ -51,9 +62,8 @@ in {
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = cfg.valkey.queue.socket-path;
+                unixSocket = "/run/redis-queue/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
                 unixSocketPerm = 770;
-                settings.dir = cfg.valkey.queue.stateDir;
               };
             };
           }

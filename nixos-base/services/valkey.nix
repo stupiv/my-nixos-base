@@ -26,9 +26,6 @@ in {
         container.name = mkOption {
           type = types.singleLineStr;
         };
-        shared-dir = mkOption {
-          type = types.singleLineStr;
-        };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
@@ -40,16 +37,8 @@ in {
   };
 
   config = mkIf (enabled != {}) {
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
-        "d '${cfg.shared-dir}' 0711 root root - -"
-      ])
-      enabled);
-
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
-          extraFlags = [
-            "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
-          ];
           config = {config, ...}: let
             innerCfg = config;
           in {
@@ -59,13 +48,6 @@ in {
                 package = mkDefault cfg.modules.services.redis.package;
               }
             ];
-            systemd.services = mkMerge (mapAttrsToList (serverName: _: {
-                ${if serverName == "" then "redis" else "redis-${serverName}"}.serviceConfig = {
-                  PrivateUsers = mkForce false;
-                  ReadWritePaths = [cfg.shared-dir];
-                };
-              })
-              (filterAttrs (_: conf: conf.enable) innerCfg.services.redis.servers));
           };
         };
       })

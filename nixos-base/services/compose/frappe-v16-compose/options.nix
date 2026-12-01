@@ -219,10 +219,10 @@ in {
           readOnly = true;
         };
         valkey = {
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/${name}/valkey";
-          };
+          # stateDir = mkOption {
+          #   type = types.singleLineStr;
+          #   example = "/var/lib/${name}/valkey";
+          # };
           cache = {
             socket-path = mkOption {
               type = types.strMatching "^/.+/[^/]+\.sock$";
