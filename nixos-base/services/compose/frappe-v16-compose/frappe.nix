@@ -285,6 +285,10 @@ in {
                     if cfg.frappe.readOnlyMode
                     then "1"
                     else "0";
+                  DEBUG =
+                    if cfg.frappe.debug
+                    then "1"
+                    else "0";
                 };
                 volumes =
                   (
@@ -296,8 +300,8 @@ in {
                   ++ [
                     "${toString create-site-script}:/opt/create-site.sh:ro"
                     check-create-site-dependencies-volume
-                    diagnose-create-site-volume
-                  ];
+                  ]
+                  ++ optionals cfg.frappe.debug [diagnose-create-site-volume];
                 cmd = ["/opt/create-site.sh"];
               }
             ]);

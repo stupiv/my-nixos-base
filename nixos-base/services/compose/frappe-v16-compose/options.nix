@@ -112,6 +112,12 @@ in {
             description = "Serve the existing bench and site without building the bench or creating and migrating the site.";
             example = true;
           };
+          debug = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Run the site database diagnostics in the create-site container when site creation fails: server version and authentication plugins, the site account rows with a stored-hash comparison, and logins of temporary probe accounts.";
+            example = true;
+          };
           enableEmailLinkLogin = mkOption {
             type = types.bool;
             default = true;

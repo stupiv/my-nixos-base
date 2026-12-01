@@ -6,8 +6,12 @@ set -euo pipefail
 : "${VALKEY_CACHE_SOCKET:?VALKEY_CACHE_SOCKET is required}"
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
 : "${READONLY:?READONLY is required}"
+: "${DEBUG:?DEBUG is required}"
 
 diagnose-site-account() {
+  if [ "$DEBUG" != "1" ]; then
+    return
+  fi
   if [ ! -f "sites/$SITE/site_config.json" ]; then
     echo "diagnostic skipped: sites/$SITE/site_config.json not found" >&2
   elif [ -z "${DB_PASSWORD:-}" ]; then
