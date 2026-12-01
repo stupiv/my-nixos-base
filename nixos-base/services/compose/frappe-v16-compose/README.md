@@ -18,7 +18,7 @@
         2. `options.nix` declares the large option tree without implementation configuration.
         3. `frappe-compose.nix` creates containers, units, and directories, and declares assertions and sops secrets.
         4. `mariadb.nix` runs MariaDB through [`services/mariadb.nix`](../../mariadb.nix) instead of an OCI image.
-        5. `valkey.nix` runs both Valkey servers through [`services/valkey.nix`](../../valkey.nix), configures the shared NixOS container, declares Valkey tmpfiles, and orders the container before the configurator unit.
+        5. `valkey.nix` runs both Valkey servers through [`services/valkey.nix`](../../valkey.nix), configures the shared NixOS container with `rootidmap` mounts of the Valkey `RuntimeDirectory` and `StateDirectory` paths, declares Valkey tmpfiles, and orders the container before the configurator unit.
         6. `netns.nix` attaches the workload containers to the instance network namespace.
         7. `proxy-compose.nix` wires the instance proxy and its sleep-on-idle front door.
         8. `squid.nix` wires the instance Squid egress proxy when `squid.enable` is set.
@@ -42,7 +42,7 @@
         10. `frappe.base.tag` selects `docker.io/frappe/base:<tag>`.
         11. `frappe.build.tag` defaults to the ERPNext branch.
         12. MariaDB configuration arrives through `modules.mariadb`, with read-only `mariadb-cfg` referencing `myOpt.mariadb.<nixos-container.name>`.
-        13. Valkey configuration arrives through `modules.valkey`, while `valkey` options select persistent `stateDir`, read-only `queue.stateDir`, and overridable `cache.socket-path` and `queue.socket-path` values ending in `.sock`.
+        13. Valkey configuration arrives through `modules.valkey`, while `valkey` options select read-only `queue.stateDir` and overridable `cache.socket-path` and `queue.socket-path` values ending in `.sock`.
         14. `squid.enable` must be set explicitly, and `modules.proxy-compose`, `modules.squid`, and `modules.netns` pass host configuration through.
         15. The Frappe env file must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWORD` under `<name>/frappe_envfile`.
         16. The MariaDB secret contains only the root password.
@@ -67,7 +67,7 @@
         2. The backend socket directory uses mode `0750` with ownership `1000:0`.
         3. The shared MariaDB directory uses mode `0711` with `mysql` ownership, and its data directory uses mode `0700`.
         4. The MariaDB socket lives directly in the shared directory, which Frappe containers mount at `/run/mysqld`.
-        5. Valkey shared state and socket directories use mode `0711` with ownership `root:root`.
+        5. Valkey socket directories use mode `0711` with ownership `root:root`.
         6. Valkey queue state uses mode `0700` with ownership `root:root` and recursive ownership correction.
         7. Incorrect ownership prevents database startup or socket creation.
     8. Store capture and mounts impose operational constraints.

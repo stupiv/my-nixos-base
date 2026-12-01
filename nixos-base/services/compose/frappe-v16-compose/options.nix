@@ -219,25 +219,21 @@ in {
           readOnly = true;
         };
         valkey = {
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/${name}/valkey";
-          };
           cache = {
             socket-path = mkOption {
               type = types.strMatching "^/.+/[^/]+\.sock$";
-              default = "${cfg.valkey.stateDir}/cache_socket/${name}-valkey-cache.sock";
+              default = "/run/${name}-valkey-cache/${name}-valkey-cache.sock";
             };
           };
           queue = {
             stateDir = mkOption {
               type = types.singleLineStr;
-              default = "${cfg.valkey.stateDir}/queue_data";
+              default = "/var/lib/${name}-valkey-queue";
               readOnly = true;
             };
             socket-path = mkOption {
               type = types.strMatching "^/.+/[^/]+\.sock$";
-              default = "${cfg.valkey.stateDir}/queue_socket/${name}-valkey-queue.sock";
+              default = "/run/${name}-valkey-queue/${name}-valkey-queue.sock";
             };
           };
         };

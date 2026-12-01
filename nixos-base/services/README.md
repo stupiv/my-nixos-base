@@ -55,7 +55,7 @@
         5. `keycloak.nix` runs Keycloak inside a NixOS container behind a unix-socket bridge.
             1. It forces `http-host = ::1`, `http-port = 25546`, and `proxy-headers = xforwarded`.
             2. Database type, host, and local-creation settings pass through from configuration.
-        6. `valkey.nix` configures `services.redis` inside a named NixOS container using a `rootidmap` shared-directory bind mount, `PrivateUsers = false`, `ReadWritePaths = [shared-dir]`, and optional `netns` and `sleep-on-idle` wiring.
+        6. `valkey.nix` configures `services.redis` inside a named NixOS container using each server's `RuntimeDirectory` and `StateDirectory`, with `PrivateUsers = false` and optional `netns` and `sleep-on-idle` wiring; it declares no bind mounts, and consumers expose those directories with `rootidmap` mounts.
         7. `mariadb.nix` enables `services.mysql` in a container bound with `rootidmap` from `shared-dir`.
             1. The data directory is `<shared-dir>/<data-dir-name>`, and the socket is `<shared-dir>/<socket-name>`.
             2. `mariadb-create-root-password` imports the nspawn credential named by `root-password-credential-name`.
