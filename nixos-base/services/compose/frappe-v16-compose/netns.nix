@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   config = mkIf (enabled != {}) {
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
@@ -14,7 +14,7 @@ in {
           {
             enable = true;
             set-network-namespace = {
-              oci-containers = cfg.containerNames;
+              oci-containers = cfg.oci-containers;
               systemd-services = [];
               nixos-containers = [];
             };

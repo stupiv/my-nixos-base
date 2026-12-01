@@ -19,7 +19,7 @@ in {
     });
   };
   config.specialisation =
-    mapAttrs' (name: _: (nameValuePair name {
+    mapAttrs' (name: cfg: (nameValuePair name {
       configuration = {
         myOpt.specialisation.${name}.inside = mkForce true;
       };

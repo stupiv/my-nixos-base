@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.proxy-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.proxy-compose;
 in {
   options.myOpt.proxy-compose = mkOption {
     default = {};
@@ -94,7 +94,7 @@ in {
           }
         ];
       })
-      (filterAttrs (_: cfg: cfg.cloudflared.enable) enabled));
+      (filterAttrs (name: cfg: cfg.cloudflared.enable) enabled));
 
     myOpt.caddy = mkMerge (mapAttrsToList (name: cfg: {
         ${name} = mkMerge [
@@ -106,6 +106,6 @@ in {
           }
         ];
       })
-      (filterAttrs (_: cfg: cfg.caddy.enable) enabled));
+      (filterAttrs (name: cfg: cfg.caddy.enable) enabled));
   };
 }

@@ -68,7 +68,7 @@ in {
             toString (pkgs.writeText "apps-${name}.json" (builtins.toJSON appsList));
           readOnly = true;
         };
-        containerNames = mkOption {
+        oci-containers = mkOption {
           type = types.listOf types.singleLineStr;
           default = with cfg; [
             frappe.frontend.containerName

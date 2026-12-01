@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.socat-oci;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.socat-oci;
 in {
   options.myOpt.socat-oci = mkOption {
     default = {};
@@ -52,7 +52,7 @@ in {
       enabled);
 
     virtualisation.oci-containers = {
-      containers = mkMerge (mapAttrsToList (_: cfg: {
+      containers = mkMerge (mapAttrsToList (name: cfg: {
           ${cfg.serviceName} = {
             imageStream = pkgs.dockerTools.streamLayeredImage {
               contents = [pkgs.socat];

@@ -4,7 +4,7 @@
   ...
 }:
 with lib; let
-  enabled-chatwoot-compose = filterAttrs (_: cfg: cfg.enable) config.myOpt.chatwoot-compose;
+  enabled-chatwoot-compose = filterAttrs (name: cfg: cfg.enable) config.myOpt.chatwoot-compose;
   in-container-valkey-socket-folder = "/run/valkey";
   in-container-valkey-socket-path = "${in-container-valkey-socket-folder}/valkey.sock";
   in-container-chatwoot-socket-folder = "/run/chatwoot";

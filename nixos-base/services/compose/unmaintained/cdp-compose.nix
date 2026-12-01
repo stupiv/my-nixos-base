@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.cdp-compose;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cdp-compose;
 in {
   options.myOpt.cdp-compose = mkOption {
     default = {};

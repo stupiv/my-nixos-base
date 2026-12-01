@@ -6,9 +6,9 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.netns;
-  ipv4Egress = filterAttrs (_: cfg: cfg.public-egress.ipv4.enable) enabled;
-  ipv6Egress = filterAttrs (_: cfg: cfg.public-egress.ipv6.enable) enabled;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.netns;
+  ipv4Egress = filterAttrs (name: cfg: cfg.public-egress.ipv4.enable) enabled;
+  ipv6Egress = filterAttrs (name: cfg: cfg.public-egress.ipv6.enable) enabled;
   egress = ipv4Egress // ipv6Egress;
   octet = "(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])";
   ipv4Type = types.strMatching "${octet}([.]${octet}){3}";
@@ -136,12 +136,12 @@ in {
     networking.nat = mkIf (egress != {}) {
       enable = true;
       enableIPv6 = mkIf (ipv6Egress != {}) true;
-      internalIPs = mapAttrsToList (_: cfg: "${cfg.public-egress.ipv4.address}/32") ipv4Egress;
-      internalIPv6s = mapAttrsToList (_: cfg: "${cfg.public-egress.ipv6.address}/128") ipv6Egress;
+      internalIPs = mapAttrsToList (name: cfg: "${cfg.public-egress.ipv4.address}/32") ipv4Egress;
+      internalIPv6s = mapAttrsToList (name: cfg: "${cfg.public-egress.ipv6.address}/128") ipv6Egress;
     };
     containers = mkMerge (
       mapAttrsToList (
-        _: cfg: (genAttrs cfg.set-network-namespace.nixos-containers (_: {
+        name: cfg: (genAttrs cfg.set-network-namespace.nixos-containers (_: {
           networkNamespace = cfg.nsPath;
         }))
       )
@@ -149,14 +149,14 @@ in {
     );
     virtualisation.oci-containers.containers = mkMerge (
       mapAttrsToList (
-        _: cfg: (genAttrs cfg.set-network-namespace.oci-containers (_: {
+        name: cfg: (genAttrs cfg.set-network-namespace.oci-containers (_: {
           networks = ["ns:${cfg.nsPath}"];
         }))
       )
       enabled
     );
     systemd.services = mkMerge (
-      (mapAttrsToList (_: cfg: (genAttrs cfg.set-network-namespace.systemd-services (_: {
+      (mapAttrsToList (name: cfg: (genAttrs cfg.set-network-namespace.systemd-services (_: {
           serviceConfig = {
             NetworkNamespacePath = cfg.nsPath;
             InaccessiblePaths = [
@@ -166,7 +166,7 @@ in {
           };
         })))
         enabled)
-      ++ (mapAttrsToList (_: cfg: (genAttrs (
+      ++ (mapAttrsToList (name: cfg: (genAttrs (
           (cfg.set-network-namespace.systemd-services)
           ++ (map (oci-con: outerCfg.virtualisation.oci-containers.containers.${oci-con}.serviceName) cfg.set-network-namespace.oci-containers)
           ++ (map (nixos-con: "container@${nixos-con}") cfg.set-network-namespace.nixos-containers)

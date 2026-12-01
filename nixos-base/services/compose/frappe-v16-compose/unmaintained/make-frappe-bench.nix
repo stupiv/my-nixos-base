@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.make-frappe-bench;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.make-frappe-bench;
 
   toSliceUnit = p:
     if p == null

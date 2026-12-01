@@ -6,7 +6,7 @@
   ...
 }:
 with lib; let
-  enabled-compose-template = filterAttrs (_: cfg: cfg.enable) config.myOpt.compose-template;
+  enabled-compose-template = filterAttrs (name: cfg: cfg.enable) config.myOpt.compose-template;
 in {
   options.myOpt.compose-template = mkOption {
     default = {};
@@ -42,7 +42,7 @@ in {
 
   config = {
     myOpt.proxy-compose =
-      mapAttrs' (_: cfg: (
+      mapAttrs' (name: cfg: (
         nameValuePair cfg.serviceName
         cfg.proxy-compose
       ))

@@ -13,7 +13,7 @@ with lib; let
   cgi-fcgi = getExe pkgs.fcgi;
 in {
   config = mkIf (enabled != {}) {
-    systemd.services = concatMapAttrs (_: cfg: let
+    systemd.services = concatMapAttrs (name: cfg: let
       inherit (cfg) sliceName freezeUnit health-check exit-idle-time TimeoutStartSec;
     in
       assert (health-check.ip-socket != null);
@@ -43,7 +43,7 @@ in {
         cfg.endpoints)
     enabled;
 
-    myOpt.netns = concatMapAttrs (_: cfg:
+    myOpt.netns = concatMapAttrs (name: cfg:
       (mapAttrs' (_: endpointCfg: (nameValuePair endpointCfg.proxy.netns-id {
         set-network-namespace = {
           systemd-services = [endpointCfg.proxy.name];

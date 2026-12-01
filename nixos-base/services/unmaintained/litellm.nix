@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.litellm;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.litellm;
 in {
   options.myOpt.litellm = mkOption {
     default = {};

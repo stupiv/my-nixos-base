@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (_: cfg: cfg.enable) outerCfg.myOpt.valkey;
+  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.valkey;
 in {
   options.myOpt.valkey = mkOption {
     default = {};
@@ -40,12 +40,12 @@ in {
   };
 
   config = mkIf (enabled != {}) {
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.shared-dir}' 0711 root root - -"
       ])
       enabled);
 
-    containers = mkMerge (mapAttrsToList (_: cfg: {
+    containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
           extraFlags = [
             "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
@@ -57,7 +57,6 @@ in {
               cfg.modules.services.redis
               {
                 package = mkDefault cfg.modules.services.redis.package;
-                vmOverCommit = false;
               }
             ];
             systemd.services = mkMerge (mapAttrsToList (serverName: _: {
@@ -72,22 +71,22 @@ in {
       })
       enabled);
 
-    myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id} = {
           set-network-namespace = {
             nixos-containers = [cfg.container.name];
           };
         };
       })
-      (filterAttrs (_: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
 
-    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (_: cfg: {
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
           set-cgroup-parent = {
             nixos-containers = [cfg.container.name];
           };
         };
       })
-      (filterAttrs (_: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
   };
 }
