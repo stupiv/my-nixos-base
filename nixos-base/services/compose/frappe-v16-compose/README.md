@@ -16,6 +16,14 @@ The composition creates the Frappe frontend, backend, websocket, scheduler, queu
 
 After a successful deployment, `readOnlyMode = true` makes the module use the existing bench, prevents automatic site creation, and skips app synchronization and migrations. Disable read-only mode deliberately for an upgrade, monitor the build and migration units, then restore it after verification. Read the scripts before manually removing site markers or database data.
 
+## Readiness and login settings
+
+Site creation and writable migrations use bounded, active readiness probes: site creation authenticates to MariaDB and pings both Valkey instances, while migration queries the site database through Frappe and pings both Valkey instances. Runtime health checks exercise the backend socket, database and Valkey connections, worker Valkey access, Socket.IO, and the frontend HTTP endpoint. Runtime services wait for `.site-migrated` in writable mode or `.site-created` in read-only mode. The configurator only writes local configuration and does not wait on socket-file existence.
+
+`valkey.cache.serverName` and `valkey.queue.serverName` configure the NixOS Redis/Valkey instance names. They default to `cache` and `queue` and must remain distinct.
+
+`frappe.enableEmailLinkLogin` and `frappe.enablePasswordLogin` both default to `true`; writable migrations apply them to Frappe's System Settings. When password login is disabled, Frappe requires another login method: email-link login, social login, or LDAP. Email-link login is enabled by default, but can be disabled when another supported method is configured. Read-only mode skips applying these settings.
+
 The state directories, container names, socket paths, and secret keys are part of the deployment contract. Coordinate changes to them across the NixOS container, Podman containers, proxy, and SOPS configuration. The previous standalone bench builder is parked in [`unmaintained/`](unmaintained/README.md).
 
 See the [compose overview](../README.md) for shared conventions, the [services guide](../../README.md) for network and egress primitives, and the [sleep-on-idle guide](../../sleep-on-idle/README.md) for socket activation and cgroup freezing.

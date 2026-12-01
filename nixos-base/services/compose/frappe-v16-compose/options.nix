@@ -86,6 +86,16 @@ in {
             type = types.bool;
             default = false;
           };
+          enableEmailLinkLogin = mkOption {
+            type = types.bool;
+            default = true;
+            description = "Enable Frappe's email link login option; applied during writable migrations.";
+          };
+          enablePasswordLogin = mkOption {
+            type = types.bool;
+            default = true;
+            description = "Enable username and password login; applied during writable migrations.";
+          };
           stateDir = mkOption {
             type = types.strMatching "^/var/lib/.+[^/]$";
             example = "/var/lib/${name}/frappe";
@@ -218,12 +228,22 @@ in {
         };
         valkey = {
           cache = {
+            serverName = mkOption {
+              type = types.strMatching "^[a-zA-Z0-9][a-zA-Z0-9_-]*$";
+              default = "cache";
+              description = "Name of the NixOS Redis server used for the Valkey cache.";
+            };
             socket-path = mkOption {
               type = types.strMatching "^/run/.+/[^/]+\.sock$";
               default = "/run/${cfg.nixos-container.name}/valkey-cache/valkey-cache.sock";
             };
           };
           queue = {
+            serverName = mkOption {
+              type = types.strMatching "^[a-zA-Z0-9][a-zA-Z0-9_-]*$";
+              default = "queue";
+              description = "Name of the NixOS Redis server used for the Valkey queue.";
+            };
             stateDir = mkOption {
               type = types.singleLineStr;
             };

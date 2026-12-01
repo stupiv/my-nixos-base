@@ -16,13 +16,6 @@ set -euo pipefail
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
 : "${READONLY:?READONLY is required}"
 
-until [ -S "$MARIADB_SOCKET" ] && \
-      [ -S "$VALKEY_CACHE_SOCKET" ] && \
-      [ -S "$VALKEY_QUEUE_SOCKET" ]; do
-  echo "Waiting for unix sockets..."
-  sleep 5
-done
-
 export start=$(date +%s)
 until [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".db_socket // empty"` ]] && \
       [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_cache // empty"` ]] && \
@@ -54,6 +47,19 @@ elif [ -d "sites/$SITE" ]; then
 else
   : "${INIT_ADMIN_PASSWORD:?INIT_ADMIN_PASSWORD is required for 'bench new-site'}"
   : "${DB_PASSWORD:?DB_PASSWORD is required for 'bench new-site'}"
+
+  start=$SECONDS
+  until env/bin/python /opt/check-create-site-dependencies.py \
+    "$MARIADB_SOCKET" "$DB_PASSWORD" "$VALKEY_CACHE_SOCKET" "$VALKEY_QUEUE_SOCKET" \
+    >/dev/null 2>&1; do
+    echo "Waiting for MariaDB and Valkey to become healthy..."
+    if (( SECONDS - start >= 600 )); then
+      echo "MariaDB or Valkey did not become healthy in time" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+
   bench new-site --mariadb-user-host-login-scope='%' --db-root-username=root \
     --admin-password="$INIT_ADMIN_PASSWORD" \
     --db-root-password="$DB_PASSWORD" \
