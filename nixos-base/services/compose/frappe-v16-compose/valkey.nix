@@ -9,7 +9,6 @@ with lib; let
 in {
   config = mkIf (enabled != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
-        # "d '${cfg.valkey.stateDir}' 0711 root root - -"
         "d '${cfg.valkey.queue.stateDir}' 0700 root root - -"
         "Z '${cfg.valkey.queue.stateDir}' - root root - -"
         "d '${builtins.dirOf cfg.valkey.cache.socket-path}' 0711 root root - -"

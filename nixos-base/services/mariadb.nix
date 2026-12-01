@@ -118,7 +118,7 @@ in {
               };
               script = ''
                 socket=${containerCfg.services.mysql.settings.mysqld.socket}
-                for ((i = 0; i < 60; i++)); do
+                for ((i = 0; i < 30; i++)); do
                   [ -S "$socket" ] && break
                   sleep 1
                 done
@@ -126,7 +126,7 @@ in {
                 rootPassword="$(< "$CREDENTIALS_DIRECTORY/${cfg.root-password-credential-name}")"
                 printf "ALTER USER 'root'@'localhost' IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('%s');\n" \
                   "$rootPassword" \
-                  | ${containerCfg.services.mysql.package}/bin/mysql --socket="$socket" -u root -N
+                  | ${containerCfg.services.mysql.package}/bin/mariadb --socket="$socket" -u root -N
               '';
             };
           };
