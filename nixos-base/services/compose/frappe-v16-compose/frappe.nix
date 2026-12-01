@@ -53,6 +53,13 @@ with lib; let
     ${pkgs.coreutils}/bin/rm -f -- ${escapeShellArg marker-path}
   '';
 
+  prepare-debug-log-file = file: pkgs.writeShellScript "frappe-prepare-debug-log-file" ''
+    ${pkgs.coreutils}/bin/mkdir -p -m 0755 -- ${escapeShellArg (dirOf file)}
+    ${pkgs.coreutils}/bin/touch -- ${escapeShellArg file}
+    ${pkgs.coreutils}/bin/chmod 0640 -- ${escapeShellArg file}
+    ${pkgs.coreutils}/bin/chown 1000:0 -- ${escapeShellArg file}
+  '';
+
   frappe-bench-store = getExe (pkgs.writeShellApplication {
     name = "frappe-bench-store";
     runtimeInputs = with pkgs; [podman nix coreutils gnugrep gnused];
@@ -101,10 +108,6 @@ in {
         "z '${cfg.frappe.logsDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
         "z '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
-      ]
-      ++ optionals (cfg.debug-log-file != null) [
-        "f '${cfg.debug-log-file}' 0640 1000 0 - -"
-        "z '${cfg.debug-log-file}' 0640 1000 0 - -"
       ])
       enabled);
 
@@ -163,9 +166,13 @@ in {
         ${createSiteServiceName} = {
           path = [pkgs.coreutils];
           serviceConfig = {
-            ExecStartPre = [
-              (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
-            ];
+            ExecStartPre =
+              optionals (cfg.debug-log-file != null) [
+                (toString (prepare-debug-log-file cfg.debug-log-file))
+              ]
+              ++ [
+                (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
+              ];
             TimeoutStartSec = mkForce "30min";
           };
         };
