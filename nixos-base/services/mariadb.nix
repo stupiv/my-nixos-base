@@ -73,14 +73,22 @@ in {
         netns-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
+        # containerCfg = mkOption {
+        #   type = types.anything;
+        #   default = outerCfg.containers.${cfg.container.name}.config;
+        #   readOnly = true;
+        # };
       };
     }));
   };
 
   config = mkIf (enabled != {}) {
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
-        "d '${dirOf cfg.socket-path}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
-        "d '${cfg.dataDir}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: let
+        inherit (outerCfg.ids) uids gids;
+        # inherit (cfg.containerCfg.ids) uids gids;
+      in [
+        "d '${dirOf cfg.socket-path}' 0711 ${toString uids.mysql} ${toString gids.mysql} - -"
+        "d '${cfg.dataDir}' 0711 ${toString uids.mysql} ${toString gids.mysql} - -"
         # "d '${cfg.shared-dir}' 0711 - - - -"
         # "d '${cfg.shared-run-dir}' 0711 - - - -"
       ])
@@ -115,7 +123,9 @@ in {
                 # dataDir = "${cfg.shared-dir}/${cfg.data-dir-name}";
               }
             ];
-            systemd.services.mysql.serviceConfig.ReadWritePaths = [cfg.shared-dir (dirOf cfg.socket-path)];
+            systemd.services.mysql.serviceConfig = {
+              ReadWritePaths = [(dirOf cfg.socket-path)];
+            };
             systemd.services.mariadb-create-root-password = {
               wantedBy = ["multi-user.target"];
               after = ["mysql.service"];
