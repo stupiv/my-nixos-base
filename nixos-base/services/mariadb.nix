@@ -22,35 +22,42 @@ in {
           type = types.anything;
           default = {};
         };
-        container = mkOption {
-          type = types.anything;
-          default = {};
+        container.name = mkOption {
+          type = types.singleLineStr;
         };
-        shared-dir = mkOption {
-          type = types.strMatching "^/.+[^/]$";
-        };
-        shared-run-dir = mkOption {
-          type = types.strMatching "^/.+[^/]$";
-          default = "/run/${cfg.container.name}";
-        };
-        data-dir-name = mkOption {
-          type = types.strMatching "^[^/]+$";
-        };
-        socket-dir-name = mkOption {
-          type = types.strMatching "^[^/]+$";
-          default = "mariadb";
-        };
-        socket-name = mkOption {
-          type = types.strMatching "^[^/]+\\.sock$";
-          default = "mariadb.sock";
+        # shared-dir = mkOption {
+        #   type = types.strMatching "^/.+[^/]$";
+        # };
+        # shared-run-dir = mkOption {
+        #   type = types.strMatching "^/.+[^/]$";
+        #   default = "/run/${cfg.container.name}";
+        # };
+        # data-dir-name = mkOption {
+        #   type = types.strMatching "^[^/]+$";
+        # };
+        # socket-dir-name = mkOption {
+        #   type = types.strMatching "^[^/]+$";
+        #   default = "mariadb";
+        # };
+        # socket-name = mkOption {
+        #   type = types.strMatching "^[^/]+\\.sock$";
+        #   default = "mariadb.sock";
+        # };
+        # socket-path = mkOption {
+        #   type = types.strMatching "^/run/[^/]+/.+\.sock$";
+        #   default = "${cfg.shared-run-dir}/${cfg.socket-dir-name}/${cfg.socket-name}";
+        #   readOnly = true;
+        # };
+        dataDir = mkOption {
+          type = types.singleLineStr;
         };
         socket-path = mkOption {
-          type = types.strMatching "^/.+\\.sock$";
-          readOnly = true;
-          default = "${cfg.shared-run-dir}/${cfg.socket-dir-name}/${cfg.socket-name}";
+          type = types.strMatching "^/run/[^/]+/.+\.sock$";
+          default = "/run/${cfg.container.name}/mariadb/mariadb.sock";
         };
         root-password-credential-name = mkOption {
           type = types.strMatching "^[^/:]+$";
+          default = "${name}-mariadb-root-password";
         };
         sops = {
           sopsFile = mkOption {
@@ -60,14 +67,22 @@ in {
             type = types.singleLineStr;
           };
         };
+        sleep-on-idle-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+        };
+        netns-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+        };
       };
     }));
   };
 
   config = mkIf (enabled != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
-        "d '${cfg.shared-dir}' 0711 - - - -"
-        "d '${cfg.shared-run-dir}' 0711 - - - -"
+        "d '${dirOf cfg.socket-path}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+        "d '${cfg.dataDir}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+        # "d '${cfg.shared-dir}' 0711 - - - -"
+        # "d '${cfg.shared-run-dir}' 0711 - - - -"
       ])
       enabled);
 
@@ -76,25 +91,28 @@ in {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
           extraFlags = [
-            "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
-            "--bind=${cfg.shared-run-dir}:${cfg.shared-run-dir}:rootidmap"
             "--load-credential=${cfg.root-password-credential-name}:${outerCfg.sops.secrets.${cfg.sops.rootPassword-key}.path}"
+            "--bind=${dirOf cfg.socket-path}:${dirOf cfg.socket-path}:idmap"
+            "--bind=${cfg.dataDir}:${cfg.dataDir}:idmap"
+            # "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
+            # "--bind=${cfg.shared-run-dir}:${cfg.shared-run-dir}:rootidmap"
           ];
           config = {config, ...} @ containerArgs: let
             containerCfg = containerArgs.config;
           in {
             systemd.tmpfiles.rules = [
-              "d '${cfg.shared-dir}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
-              "d '${cfg.shared-dir}/${cfg.data-dir-name}' 0700 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
-              "d '${dirOf cfg.socket-path}' 0755 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+              # "d '${cfg.shared-dir}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+              # "d '${cfg.shared-dir}/${cfg.data-dir-name}' 0700 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+              # "d '${dirOf cfg.socket-path}' 0755 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
             ];
             services.mysql = mkMerge [
               cfg.modules.services.mysql
               {
                 enable = true;
-                package = mkDefault (cfg.modules.services.mysql.package or pkgs.mariadb);
-                dataDir = "${cfg.shared-dir}/${cfg.data-dir-name}";
-                settings.mysqld.socket = mkDefault cfg.socket-path;
+                inherit (cfg) dataDir;
+                package = mkDefault cfg.modules.services.mysql.package;
+                settings.mysqld.socket = cfg.socket-path;
+                # dataDir = "${cfg.shared-dir}/${cfg.data-dir-name}";
               }
             ];
             systemd.services.mysql.serviceConfig.ReadWritePaths = [cfg.shared-dir (dirOf cfg.socket-path)];
@@ -143,5 +161,23 @@ in {
         };
       })
       enabled);
+
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.netns-id} = {
+          set-network-namespace = {
+            nixos-containers = [cfg.container.name];
+          };
+        };
+      })
+      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.sleep-on-idle-id} = {
+          set-cgroup-parent = {
+            nixos-containers = [cfg.container.name];
+          };
+        };
+      })
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
   };
 }

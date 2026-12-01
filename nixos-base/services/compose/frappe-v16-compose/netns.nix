@@ -12,7 +12,7 @@ in {
         ${cfg.netns-id} = mkMerge [
           cfg.modules.netns
           {
-            enable = true;
+            enable = !cfg.workaround.no-squid;
             set-network-namespace = {
               oci-containers = cfg.oci-containers;
               systemd-services = [];

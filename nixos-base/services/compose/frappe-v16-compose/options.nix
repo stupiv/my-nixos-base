@@ -17,6 +17,9 @@ in {
           type = types.bool;
           default = true;
         };
+        workaround.no-squid = mkOption {
+          type = types.bool;
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};
@@ -37,11 +40,6 @@ in {
           valkey = mkOption {
             default = {};
             type = types.anything;
-          };
-        };
-        squid = {
-          enable = mkOption {
-            type = types.bool;
           };
         };
         proxy-compose-id = mkOption {
@@ -219,25 +217,19 @@ in {
           readOnly = true;
         };
         valkey = {
-          # stateDir = mkOption {
-          #   type = types.singleLineStr;
-          #   example = "/var/lib/${name}/valkey";
-          # };
           cache = {
             socket-path = mkOption {
-              type = types.strMatching "^/.+/[^/]+\.sock$";
-              default = "${cfg.valkey.stateDir}/cache_socket/${name}-valkey-cache.sock";
+              type = types.strMatching "^/run/.+/[^/]+\.sock$";
+              default = "/run/${cfg.nixos-container.name}/valkey-cache/valkey-cache.sock";
             };
           };
           queue = {
             stateDir = mkOption {
               type = types.singleLineStr;
-              default = "${cfg.valkey.stateDir}/queue_data";
-              readOnly = true;
             };
             socket-path = mkOption {
-              type = types.strMatching "^/.+/[^/]+\.sock$";
-              default = "${cfg.valkey.stateDir}/queue_socket/${name}-valkey-queue.sock";
+              type = types.strMatching "^/run/.+/[^/]+\.sock$";
+              default = "/run/${cfg.nixos-container.name}/valkey-queue/valkey-queue.sock";
             };
           };
         };

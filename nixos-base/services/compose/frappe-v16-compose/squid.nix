@@ -12,11 +12,11 @@ in {
         ${name} = mkMerge [
           cfg.modules.squid
           {
-            enable = true;
+            enable = !cfg.workaround.no-squid;
             inherit (cfg) netns-id sleep-on-idle-id;
           }
         ];
       })
-      (filterAttrs (name: cfg: cfg.squid.enable) enabled));
+      enabled);
   };
 }
