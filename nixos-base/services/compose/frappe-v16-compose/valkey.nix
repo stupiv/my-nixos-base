@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  pkgs,
   ...
 }:
 with lib; let
@@ -24,17 +23,6 @@ in {
         ${configuratorServiceName} = {
           requires = [valkeyUnit];
           after = [valkeyUnit];
-        };
-      })
-      enabled);
-
-    containers = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.nixos-container.name} = {
-          ephemeral = true;
-          autoStart = false;
-          privateUsers = "pick";
-          privateNetwork = true;
-          config.nixpkgs.pkgs = pkgs;
         };
       })
       enabled);
