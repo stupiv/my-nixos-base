@@ -157,9 +157,12 @@ in {
 
         ${createSiteServiceName} = {
           path = [pkgs.coreutils];
-          serviceConfig.ExecStartPre = [
-            (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
-          ];
+          serviceConfig = {
+            ExecStartPre = [
+              (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
+            ];
+            TimeoutStartSec = mkForce "30min";
+          };
         };
 
         ${backendServiceName} = {
