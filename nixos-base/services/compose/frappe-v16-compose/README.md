@@ -14,11 +14,11 @@
         6. Only frontend nginx listens on `127.0.0.1:8080` inside the workload namespace.
         7. Caddy or Cloudflared reaches the application through proxy-compose and sleep-on-idle.
     3. Files separate options, orchestration, module wiring, and lifecycle scripts.
-        1. `default.nix` imports `frappe-compose.nix`, `mariadb.nix`, `netns.nix`, `options.nix`, `proxy-compose.nix`, `squid.nix`, and `valkey.nix`.
+        1. `default.nix` imports `frappe.nix`, `mariadb.nix`, `netns.nix`, `nixos-container.nix`, `options.nix`, `proxy-compose.nix`, `squid.nix`, and `valkey.nix`.
         2. `options.nix` declares the large option tree without implementation configuration.
-        3. `frappe-compose.nix` creates containers, units, and directories, and declares assertions and sops secrets.
+        3. `frappe.nix` creates containers, units, and directories, and declares assertions and sops secrets, while `nixos-container.nix` declares the shared workload container.
         4. `mariadb.nix` runs MariaDB through [`services/mariadb.nix`](../../mariadb.nix) instead of an OCI image.
-        5. `valkey.nix` runs both Valkey servers through [`services/valkey.nix`](../../valkey.nix), configures the shared NixOS container, declares Valkey tmpfiles, and orders the container before the configurator unit.
+        5. `valkey.nix` runs both Valkey servers through [`services/valkey.nix`](../../valkey.nix), declares Valkey tmpfiles, and orders the container before the configurator unit.
         6. `netns.nix` attaches the workload containers to the instance network namespace.
         7. `proxy-compose.nix` wires the instance proxy and its sleep-on-idle front door.
         8. `squid.nix` wires the instance Squid egress proxy when `squid.enable` is set.
@@ -76,7 +76,7 @@
         3. `FORCE=1` bypasses the unchanged-specification skip.
         4. Environment and resource-limit changes do not automatically rebuild the bench.
         5. The configurator regenerates `sites/apps.txt` from installed app directories.
-        6. Assets mount read-only and noexec under `sites/assets`, so preserve mount ordering relative to the bench overlay.
+        6. Assets mount read-only under `sites/assets`, so preserve mount ordering relative to the bench overlay.
         7. Keep host socket paths, container socket paths, and socket environment variables synchronized.
         8. MariaDB sets `skip-networking` and its socket through `services.mysql.settings.mysqld` in a private-network container, while Valkey instances use `port = 0` and unix sockets.
         9. The cache Valkey disables snapshots, while the queue Valkey keeps persistent state.
@@ -86,12 +86,12 @@
         13. Containers default to `autoStart = false`.
         14. Hostname changes require rerunning the configurator because `HOST_NAME` embeds `https://<hostname>`.
     9. Container hardening stays deliberately low-risk.
-        1. Every runtime OCI container sets `--security-opt=no-new-privileges`, which blocks setuid or file-capability escalation.
-        2. Frappe OCI containers keep `--umask=0007`, `--pids-limit=512`, fixed non-root user `frappe`, and `--group-add=0`.
-        3. The build unit sets `LimitCORE = 0`, matching the repository-wide coredump policy.
+        1. The runtime OCI containers no longer set `--security-opt=no-new-privileges`, `--pids-limit`, or a container-level `--umask`.
+        2. Frappe OCI containers keep only the fixed non-root user `frappe` and `--group-add=0`.
+        3. The build unit no longer sets `LimitCORE`, leaving the repository-wide coredump policy to the host.
         4. High-risk flags stay out of this module: capability drops, read-only roots, private IPC/PID/UTS/cgroup namespaces, and `NoNewPrivileges` on the build unit.
         5. Removing the build unit's `NoNewPrivileges` keeps rootless Podman able to start `newuidmap` helpers.
-        6. Filesystem mount flags such as `noexec`, `nosuid`, and `nodev` remain in the per-role bind mounts rather than in `extraOptions`.
+        6. Bind mounts keep only `ro`, `rw`, and `O`, so `noexec`, `nosuid`, and `nodev` no longer appear in the per-role mounts.
     10. Upgrade the stack deliberately.
         1. Select compatible base-image tags, builder tags, and app branches while satisfying the ERPNext assertion.
         2. Update the MariaDB and Valkey packages as needed.

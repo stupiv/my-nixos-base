@@ -11,6 +11,8 @@
 5. Do not update documentation merely because code changes.
 6. Correct stale links, names, snapshot dates, and verification markers only after an inconsistency is reported or noticed.
 7. Keep `README.md` as the canonical documentation filename.
+8. Make only the minimal necessary changes.
+9. Leave every `README.md` unchanged until immediately before creating a pull request, then update it.
 
 1. This repository provides reusable NixOS modules rather than a complete host configuration.
     1. These notes describe an unbuilt source snapshot from 2026-11-07.

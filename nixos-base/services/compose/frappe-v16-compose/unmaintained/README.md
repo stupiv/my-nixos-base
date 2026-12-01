@@ -14,7 +14,7 @@
         4. It builds enabled-app JSON and uses the same store-capture approach.
         5. The current implementation extracts options and lifecycle scripts into separate files.
         6. The current implementation also adds read-only deployment mode and `bench-readonly.sh`.
-        7. The backup carries no hardening flags, so the active module's baseline lives only in `../frappe-compose.nix`.
+        7. The backup carries no hardening flags, and the active `../frappe.nix` now matches it.
     4. Old host options require migration before reuse.
         1. Replace obsolete `networkNamespace` and `cgroup-parent` settings with `netns-id` and current pass-through wiring.
         2. Let proxy-compose and current activation wiring own startup rather than copying the old `autoStart` option.

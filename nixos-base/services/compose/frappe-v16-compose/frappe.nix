@@ -78,7 +78,6 @@ in {
           serviceConfig = {
             Type = "oneshot";
             RemainAfterExit = true;
-            LimitCORE = 0;
             ExecStart =
               if cfg.frappe.readOnlyMode
               then (getExe (pkgs.writeShellScript "frappe-bench-store-readonly" (builtins.readFile ./bench-readonly.sh)))
@@ -95,9 +94,6 @@ in {
           oci-base = [
             {
               autoStart = false;
-              extraOptions = [
-                "--security-opt=no-new-privileges"
-              ];
             }
           ];
           frappe-base =
@@ -107,31 +103,27 @@ in {
                 inherit (cfg.frappe.base) image;
                 user = "frappe";
                 workdir = in-container-bench-dir;
-                extraOptions = [
-                  "--group-add=0"
-                  "--pids-limit=512"
-                  "--umask=0007"
-                ];
+                extraOptions = ["--group-add=0"];
                 volumes = [
                   "${cfg.frappe.benchDir}:${in-container-bench-dir}:O"
-                  "${cfg.frappe.benchDir}${assets-path}:${in-container-bench-dir}${assets-path}:ro,noexec,nosuid,nodev"
+                  "${cfg.frappe.benchDir}${assets-path}:${in-container-bench-dir}${assets-path}:ro"
                 ];
               }
             ];
           frappe-rw-state-volumes = [
-            "${cfg.frappe.sitesDir}:${in-container-sites-dir}:rw,noexec,nosuid,nodev"
-            "${cfg.frappe.logsDir}:${in-container-logs-dir}:rw,noexec,nosuid,nodev"
+            "${cfg.frappe.sitesDir}:${in-container-sites-dir}:rw"
+            "${cfg.frappe.logsDir}:${in-container-logs-dir}:rw"
           ];
           frappe-ro-sites-volumes = [
-            "${cfg.frappe.sitesDir}:${in-container-sites-dir}:ro,noexec,nosuid,nodev"
+            "${cfg.frappe.sitesDir}:${in-container-sites-dir}:ro"
           ];
           frappe-valkey-socket-volumes = [
-            "${builtins.dirOf cfg.valkey.cache.socket-path}:${in-container-valkey-cache-socket-folder}:ro,noexec,nosuid,nodev"
-            "${builtins.dirOf cfg.valkey.queue.socket-path}:${in-container-valkey-queue-socket-folder}:ro,noexec,nosuid,nodev"
+            "${builtins.dirOf cfg.valkey.cache.socket-path}:${in-container-valkey-cache-socket-folder}:ro"
+            "${builtins.dirOf cfg.valkey.queue.socket-path}:${in-container-valkey-queue-socket-folder}:ro"
           ];
           frappe-db-and-valkey-socket-volumes =
             [
-              "${builtins.dirOf cfg.mariadb-cfg.socket-path}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
+              "${builtins.dirOf cfg.mariadb-cfg.socket-path}:${in-container-mariadb-socket-folder}:ro"
             ]
             ++ frappe-valkey-socket-volumes;
         in {
@@ -161,7 +153,7 @@ in {
                   )
                   ++ frappe-db-and-valkey-socket-volumes
                   ++ [
-                    "${toString create-site-script}:/opt/create-site.sh:ro,nosuid,nodev"
+                    "${toString create-site-script}:/opt/create-site.sh:ro"
                   ];
                 cmd = ["/opt/create-site.sh"];
               }
@@ -189,7 +181,7 @@ in {
                       ++ frappe-db-and-valkey-socket-volumes
                     )
                     ++ [
-                      "${toString migrate-script}:/opt/migrate.sh:ro,nosuid,nodev"
+                      "${toString migrate-script}:/opt/migrate.sh:ro"
                     ];
                   cmd = ["/opt/migrate.sh"];
                 }
@@ -218,7 +210,7 @@ in {
                 volumes =
                   frappe-rw-state-volumes
                   ++ [
-                    "${toString configurator-script}:/opt/configurator.sh:ro,nosuid,nodev"
+                    "${toString configurator-script}:/opt/configurator.sh:ro"
                   ];
                 cmd = ["/opt/configurator.sh"];
               }
@@ -232,7 +224,7 @@ in {
                   frappe-rw-state-volumes
                   ++ frappe-db-and-valkey-socket-volumes
                   ++ [
-                    "${cfg.frappe.backend.socket-folder}:${in-container-frappe-socket-folder}:rw,noexec,nosuid,nodev"
+                    "${cfg.frappe.backend.socket-folder}:${in-container-frappe-socket-folder}:rw"
                   ];
                 cmd = [
                   "/home/frappe/frappe-bench/env/bin/gunicorn"
@@ -306,7 +298,7 @@ in {
                 volumes =
                   frappe-ro-sites-volumes
                   ++ [
-                    "${cfg.frappe.backend.socket-folder}:${in-container-frappe-socket-folder}:ro,noexec,nosuid,nodev"
+                    "${cfg.frappe.backend.socket-folder}:${in-container-frappe-socket-folder}:ro"
                   ];
                 environment = {
                   BACKEND = "unix:${frappe-socket}";
