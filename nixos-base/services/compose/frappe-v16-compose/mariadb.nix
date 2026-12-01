@@ -14,7 +14,6 @@ in {
           {
             enable = true;
             inherit (cfg) sleep-on-idle-id;
-            netns-id = null;
             container.name = cfg.nixos-container.name;
             sops = {inherit (cfg) sopsFile;};
             modules.services.mysql.settings.mysqld = {

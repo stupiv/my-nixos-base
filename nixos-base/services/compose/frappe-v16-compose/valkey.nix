@@ -45,7 +45,6 @@ in {
           {
             enable = true;
             inherit (cfg) sleep-on-idle-id;
-            netns-id = null;
             container.name = cfg.nixos-container.name;
             modules.services.redis.servers = {
               cache = {

@@ -159,10 +159,10 @@ in {
       (mapAttrsToList (name: cfg: (genAttrs cfg.set-network-namespace.systemd-services (_: {
           serviceConfig = {
             NetworkNamespacePath = cfg.nsPath;
-            InaccessiblePaths = [
-              "/run/nscd"
-              "/run/resolvconf"
-            ];
+            # InaccessiblePaths = [
+            #   "/run/nscd"
+            #   "/run/resolvconf"
+            # ];
           };
         })))
         enabled)

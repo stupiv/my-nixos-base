@@ -29,9 +29,6 @@ in {
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
-        netns-id = mkOption {
-          type = types.nullOr types.singleLineStr;
-        };
       };
     }));
   };
@@ -39,9 +36,8 @@ in {
   config = mkIf (enabled != {}) {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
-          config = {config, ...}: let
-            innerCfg = config;
-          in {
+          privateNetwork = true;
+          config = {
             services.redis = mkMerge [
               cfg.modules.services.redis
               {
@@ -52,15 +48,6 @@ in {
         };
       })
       enabled);
-
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id} = {
-          set-network-namespace = {
-            nixos-containers = [cfg.container.name];
-          };
-        };
-      })
-      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
