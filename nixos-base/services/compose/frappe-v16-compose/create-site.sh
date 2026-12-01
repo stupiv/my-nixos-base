@@ -7,6 +7,13 @@ set -euo pipefail
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
 : "${READONLY:?READONLY is required}"
 
+diagnose-site-account() {
+  if [ -f "sites/$SITE/site_config.json" ] && [ -n "${DB_PASSWORD:-}" ]; then
+    env/bin/python /opt/diagnose-create-site.py "sites/$SITE/site_config.json" \
+      "$MARIADB_SOCKET" "$DB_PASSWORD" || true
+  fi
+}
+
 export start=$(date +%s)
 until [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".db_socket // empty"` ]] && \
       [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_cache // empty"` ]] && \
@@ -31,9 +38,12 @@ elif [ -d "sites/$SITE" ]; then
   echo "A previous 'bench new-site' probably failed halfway, or the site" >&2
   echo "predates the marker convention. Refusing to touch it." >&2
   echo "" >&2
+  diagnose-site-account
+  echo "" >&2
   echo "Fix manually, then restart this service:" >&2
   echo "  - if the site is healthy:  touch sites/$SITE/.site-created" >&2
-  echo "  - if it is half-created:   bench drop-site $SITE --db-root-username=root --db-root-password=... --force --no-backup" >&2
+  echo "  - if it is half-created:   run the DROP statements printed above as MariaDB root," >&2
+  echo "    remove sites/$SITE, then restart this service" >&2
   exit 1
 else
   : "${INIT_ADMIN_PASSWORD:?INIT_ADMIN_PASSWORD is required for 'bench new-site'}"
@@ -51,9 +61,12 @@ else
     sleep 5
   done
 
-  bench new-site --mariadb-user-host-login-scope='%' --db-root-username=root \
+  if ! bench new-site --db-root-username=root \
     --admin-password="$INIT_ADMIN_PASSWORD" \
     --db-root-password="$DB_PASSWORD" \
-    --set-default "$SITE"
+    --set-default "$SITE"; then
+    diagnose-site-account
+    exit 1
+  fi
   touch "sites/$SITE/.site-created"
 fi
