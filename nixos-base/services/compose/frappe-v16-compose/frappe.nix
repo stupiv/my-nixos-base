@@ -64,6 +64,7 @@ with lib; let
   migrate-script = pkgs.writeScript "migrate.sh" (builtins.readFile ./migrate.sh);
   configurator-script = pkgs.writeScript "configurator.sh" (builtins.readFile ./configurator.sh);
   check-create-site-dependencies-script = pkgs.writeText "check-create-site-dependencies.py" (builtins.readFile ./check-create-site-dependencies.py);
+  diagnose-create-site-script = pkgs.writeText "diagnose-create-site.py" (builtins.readFile ./diagnose-create-site.py);
   check-migrate-dependencies-script = pkgs.writeText "check-migrate-dependencies.py" (builtins.readFile ./check-migrate-dependencies.py);
   healthcheck-redis-script = pkgs.writeText "healthcheck-redis.py" (builtins.readFile ./healthcheck-redis.py);
   healthcheck-backend-script = pkgs.writeText "healthcheck-backend.py" (builtins.readFile ./healthcheck-backend.py);
@@ -220,6 +221,7 @@ in {
           websocket-health-check = "${redis-health-check valkey-queue-socket} && node -e 'const net=require(\"net\"); const socket=net.connect(${socketio_port}, \"127.0.0.1\"); socket.setTimeout(5000); socket.on(\"connect\", () => process.exit(0)); socket.on(\"error\", () => process.exit(1)); socket.on(\"timeout\", () => process.exit(1));'";
           frontend-health-check = "${in-container-bench-dir}/env/bin/python /opt/healthcheck-frontend.py";
           check-create-site-dependencies-volume = "${toString check-create-site-dependencies-script}:/opt/check-create-site-dependencies.py:ro";
+          diagnose-create-site-volume = "${toString diagnose-create-site-script}:/opt/diagnose-create-site.py:ro";
           check-migrate-dependencies-volume = "${toString check-migrate-dependencies-script}:/opt/check-migrate-dependencies.py:ro";
           healthcheck-redis-volume = "${toString healthcheck-redis-script}:/opt/healthcheck-redis.py:ro";
           healthcheck-backend-volume = "${toString healthcheck-backend-script}:/opt/healthcheck-backend.py:ro";
@@ -294,6 +296,7 @@ in {
                   ++ [
                     "${toString create-site-script}:/opt/create-site.sh:ro"
                     check-create-site-dependencies-volume
+                    diagnose-create-site-volume
                   ];
                 cmd = ["/opt/create-site.sh"];
               }
