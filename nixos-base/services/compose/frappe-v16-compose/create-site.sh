@@ -6,10 +6,9 @@ set -euo pipefail
 : "${VALKEY_CACHE_SOCKET:?VALKEY_CACHE_SOCKET is required}"
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
 : "${READONLY:?READONLY is required}"
-: "${DEBUG:?DEBUG is required}"
 
 diagnose-site-account() {
-  if [ "$DEBUG" != "1" ]; then
+  if [ -z "${DEBUG_LOG_FILE:-}" ]; then
     return
   fi
   if [ ! -f "sites/$SITE/site_config.json" ]; then
@@ -18,7 +17,7 @@ diagnose-site-account() {
     echo "diagnostic skipped: DB_PASSWORD is not set" >&2
   else
     env/bin/python /opt/diagnose-create-site.py "sites/$SITE/site_config.json" \
-      "$MARIADB_SOCKET" "$DB_PASSWORD" || true
+      "$MARIADB_SOCKET" "$DB_PASSWORD" 2>&1 | tee -a "$DEBUG_LOG_FILE" || true
   fi
 }
 

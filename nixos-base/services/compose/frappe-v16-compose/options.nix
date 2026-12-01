@@ -24,6 +24,12 @@ in {
           example = true;
           description = "Skip the Squid egress namespace for this instance.";
         };
+        debug-log-file = mkOption {
+          type = types.nullOr (types.strMatching "^/.+[^/]$");
+          default = null;
+          example = "/var/log/${name}-debug.log";
+          description = "Host file the create-site container appends the site database diagnostics to when site creation fails; null disables them.";
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};
@@ -110,12 +116,6 @@ in {
             type = types.bool;
             default = false;
             description = "Serve the existing bench and site without building the bench or creating and migrating the site.";
-            example = true;
-          };
-          debug = mkOption {
-            type = types.bool;
-            default = false;
-            description = "Run the site database diagnostics in the create-site container when site creation fails: server version and authentication plugins, the site account rows with a stored-hash comparison, and logins of temporary probe accounts.";
             example = true;
           };
           enableEmailLinkLogin = mkOption {
