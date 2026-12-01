@@ -36,7 +36,7 @@
         8. Repeated imports of `myLib` and `myPkgs` are deduplicated by the module system.
     4. `flake.nix` and `flake.lock` define the inputs and pins.
         1. Default `nixpkgs` follows `nixpkgs-2605`, pinned to revision `7dcdd87` for NixOS 26.05.
-        2. `nixpkgs-2611` pins unstable revision `3ec6363` but does not populate a secondary package scope.
+        2. `nixpkgs-2611` pins unstable revision `f4a03c0` but does not populate a secondary package scope.
         3. Home-manager follows `nixpkgs-2605` and tracks `release-26.05`.
         4. `hercules-ci/flake-parts` declares `x86_64-linux` and `aarch64-linux` systems.
         5. `Mic92/sops-nix` supplies system secret management.

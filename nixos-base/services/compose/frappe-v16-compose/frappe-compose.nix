@@ -89,7 +89,7 @@ in {
       enabled);
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
-          mariadb-socket = "${in-container-mariadb-socket-folder}/${cfg.mariadb-cfg.socket-name}";
+          mariadb-socket = "${in-container-mariadb-socket-folder}/${builtins.baseNameOf cfg.mariadb-cfg.socket-path}";
           valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
           valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
           oci-base = [
@@ -131,7 +131,7 @@ in {
           ];
           frappe-db-and-valkey-socket-volumes =
             [
-              "${cfg.mariadb-cfg.shared-dir}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
+              "${builtins.dirOf cfg.mariadb-cfg.socket-path}:${in-container-mariadb-socket-folder}:ro,noexec,nosuid,nodev"
             ]
             ++ frappe-valkey-socket-volumes;
         in {
