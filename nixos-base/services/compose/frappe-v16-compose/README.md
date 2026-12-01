@@ -34,7 +34,7 @@
         2. `nixos-container.name`, `proxy-compose-id`, and `netns-id` default to the instance name.
         3. `sleep-on-idle-id` also defaults to the instance name.
         4. `sopsFile` must be set explicitly.
-        5. Read-only `containerNames` lists the nine Frappe OCI workload containers for namespace and cgroup wiring.
+        5. Read-only `oci-containers` lists the nine Frappe OCI workload containers for namespace and cgroup wiring.
         6. Read-only `appsJson` stores the generated apps specification consumed by the build unit.
         7. `frappe.readOnlyMode` defaults to `false`.
         8. Frappe storage options include `stateDir`, `sitesPath`, `logsPath`, `benchDir`, and `siteName`.
