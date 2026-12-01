@@ -16,7 +16,7 @@ These are building blocks rather than a single fixed network topology. Review th
 
 The active imports include Caddy and Cloudflared integration, Camofox Browser as an OCI workload, Fastcrw, Hermes Agent, Keycloak, MariaDB, PostgreSQL, Valkey, SearXNG, rclone automounts, Socat OCI support, and systemd socket-proxy helpers. Multi-component applications are assembled under [`compose/`](compose/README.md). Older standalone services are parked in [`unmaintained/`](unmaintained/README.md).
 
-MariaDB's root-credential initialization waits for a successful `SELECT 1` over its Unix socket before applying the root password; socket-file presence alone is not used as a readiness check.
+MariaDB's root-credential initialization waits for a successful `SELECT 1` over its Unix socket before applying the root password; socket-file presence alone is not used as a readiness check. It then drops the anonymous accounts that `mysql_install_db` creates, because for connections over the socket an anonymous `''@'localhost'` takes precedence over `'<user>'@'%'` and rejects that user's password.
 
 Most modules expose instances under a `myOpt.*` attribute set. Configure the instance name and its required options in the consuming host; adding an instance can create units, sockets, secrets, state paths, or network namespaces using that name. Treat names as persistent identifiers when changing a deployed configuration.
 
