@@ -34,7 +34,7 @@
         2. `nixos-container.name`, `proxy-compose-id`, and `netns-id` default to the instance name.
         3. `sleep-on-idle-id` also defaults to the instance name.
         4. `sopsFile` must be set explicitly.
-        5. Read-only `containerNames` lists the nine Frappe OCI workload containers for namespace and cgroup wiring.
+        5. Read-only `oci-containers` lists the nine Frappe OCI workload containers for namespace and cgroup wiring.
         6. Read-only `appsJson` stores the generated apps specification consumed by the build unit.
         7. `frappe.readOnlyMode` defaults to `false`.
         8. Frappe storage options include `stateDir`, `sitesPath`, `logsPath`, `benchDir`, and `siteName`.
@@ -66,7 +66,7 @@
         1. Frappe sites and logs use mode `0770` with ownership `1000:0`.
         2. The backend socket directory uses mode `0750` with ownership `1000:0`.
         3. The shared MariaDB directory uses mode `0711` with `mysql` ownership, and its data directory uses mode `0700`.
-        4. The MariaDB socket lives directly in the shared directory, which Frappe containers mount at `/run/mysqld`.
+        4. The MariaDB socket directory is mounted read-only at `/run/mysqld`, and the socket file name comes from the read-only `mariadb-cfg.socket-path`.
         5. Valkey shared state and socket directories use mode `0711` with ownership `root:root`.
         6. Valkey queue state uses mode `0700` with ownership `root:root` and recursive ownership correction.
         7. Incorrect ownership prevents database startup or socket creation.

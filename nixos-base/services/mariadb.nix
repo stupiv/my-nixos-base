@@ -29,11 +29,25 @@ in {
         shared-dir = mkOption {
           type = types.strMatching "^/.+[^/]$";
         };
+        shared-run-dir = mkOption {
+          type = types.strMatching "^/.+[^/]$";
+          default = "/run/${cfg.container.name}";
+        };
         data-dir-name = mkOption {
           type = types.strMatching "^[^/]+$";
         };
+        socket-dir-name = mkOption {
+          type = types.strMatching "^[^/]+$";
+          default = "mariadb";
+        };
         socket-name = mkOption {
           type = types.strMatching "^[^/]+\\.sock$";
+          default = "mariadb.sock";
+        };
+        socket-path = mkOption {
+          type = types.strMatching "^/.+\\.sock$";
+          readOnly = true;
+          default = "${cfg.shared-run-dir}/${cfg.socket-dir-name}/${cfg.socket-name}";
         };
         root-password-credential-name = mkOption {
           type = types.strMatching "^[^/:]+$";
@@ -53,6 +67,7 @@ in {
   config = mkIf (enabled != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.shared-dir}' 0711 - - - -"
+        "d '${cfg.shared-run-dir}' 0711 - - - -"
       ])
       enabled);
 
@@ -62,6 +77,7 @@ in {
         ${cfg.container.name} = {
           extraFlags = [
             "--bind=${cfg.shared-dir}:${cfg.shared-dir}:rootidmap"
+            "--bind=${cfg.shared-run-dir}:${cfg.shared-run-dir}:rootidmap"
             "--load-credential=${cfg.root-password-credential-name}:${outerCfg.sops.secrets.${cfg.sops.rootPassword-key}.path}"
           ];
           config = {config, ...} @ containerArgs: let
@@ -70,6 +86,7 @@ in {
             systemd.tmpfiles.rules = [
               "d '${cfg.shared-dir}' 0711 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
               "d '${cfg.shared-dir}/${cfg.data-dir-name}' 0700 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
+              "d '${dirOf cfg.socket-path}' 0755 ${toString containerCfg.ids.uids.mysql} ${toString containerCfg.ids.gids.mysql} - -"
             ];
             services.mysql = mkMerge [
               cfg.modules.services.mysql
@@ -77,10 +94,10 @@ in {
                 enable = true;
                 package = mkDefault (cfg.modules.services.mysql.package or pkgs.mariadb);
                 dataDir = "${cfg.shared-dir}/${cfg.data-dir-name}";
-                settings.mysqld.socket = mkDefault "${cfg.shared-dir}/${cfg.socket-name}";
+                settings.mysqld.socket = mkDefault cfg.socket-path;
               }
             ];
-            systemd.services.mysql.serviceConfig.ReadWritePaths = [cfg.shared-dir];
+            systemd.services.mysql.serviceConfig.ReadWritePaths = [cfg.shared-dir (dirOf cfg.socket-path)];
             systemd.services.mariadb-create-root-password = {
               wantedBy = ["multi-user.target"];
               after = ["mysql.service"];

@@ -56,9 +56,11 @@
             1. It forces `http-host = ::1`, `http-port = 25546`, and `proxy-headers = xforwarded`.
             2. Database type, host, and local-creation settings pass through from configuration.
         6. `valkey.nix` configures `services.redis` inside a named NixOS container using a `rootidmap` shared-directory bind mount, `PrivateUsers = false`, `ReadWritePaths = [shared-dir]`, and optional `netns` and `sleep-on-idle` wiring.
-        7. `mariadb.nix` enables `services.mysql` in a container bound with `rootidmap` from `shared-dir`.
-            1. The data directory is `<shared-dir>/<data-dir-name>`, and the socket is `<shared-dir>/<socket-name>`.
-            2. `mariadb-create-root-password` imports the nspawn credential named by `root-password-credential-name`.
+        7. `mariadb.nix` enables `services.mysql` in a container bound with `rootidmap` from `shared-dir` and `shared-run-dir`.
+            1. The data directory is `<shared-dir>/<data-dir-name>`, while the read-only `socket-path` is `<shared-run-dir>/<socket-dir-name>/<socket-name>`.
+            2. `shared-run-dir` defaults to `/run/<container.name>`, `socket-dir-name` to `mariadb`, and `socket-name` to `mariadb.sock`.
+            3. Host tmpfiles create `shared-dir` and `shared-run-dir`, while the container creates the `mysql`-owned socket directory with mode `0755`.
+            4. `mariadb-create-root-password` imports the nspawn credential named by `root-password-credential-name`.
         8. `postgresql.nix` enables PostgreSQL and creates its state directory with mode `0700` and PostgreSQL ownership.
         9. `searxng.nix` configures `services.searx` inside a NixOS container.
             1. It requires a package, exposes `settings.server.port`, accepts freeform service configuration, and strips `_module`.
