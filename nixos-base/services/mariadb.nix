@@ -79,7 +79,10 @@ in {
                 enable = true;
                 inherit (cfg) dataDir;
                 package = mkDefault cfg.modules.services.mysql.package;
-                settings.mysqld.socket = cfg.socket-path;
+                settings = {
+                  mysqld.socket = cfg.socket-path;
+                  client-server.socket = cfg.socket-path;
+                };
               }
             ];
             systemd.services.mysql.serviceConfig = {
