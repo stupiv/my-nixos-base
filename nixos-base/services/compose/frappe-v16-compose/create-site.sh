@@ -8,13 +8,16 @@ set -euo pipefail
 : "${READONLY:?READONLY is required}"
 
 diagnose-site-account() {
+  if [ -z "${DEBUG_LOG_FILE:-}" ]; then
+    return
+  fi
   if [ ! -f "sites/$SITE/site_config.json" ]; then
     echo "diagnostic skipped: sites/$SITE/site_config.json not found" >&2
   elif [ -z "${DB_PASSWORD:-}" ]; then
     echo "diagnostic skipped: DB_PASSWORD is not set" >&2
   else
     env/bin/python /opt/diagnose-create-site.py "sites/$SITE/site_config.json" \
-      "$MARIADB_SOCKET" "$DB_PASSWORD" || true
+      "$MARIADB_SOCKET" "$DB_PASSWORD" 2>&1 | tee -a "$DEBUG_LOG_FILE" || true
   fi
 }
 

@@ -101,6 +101,10 @@ in {
         "z '${cfg.frappe.logsDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
         "z '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
+      ]
+      ++ optionals (cfg.debug-log-file != null) [
+        "f '${cfg.debug-log-file}' 0640 1000 0 - -"
+        "z '${cfg.debug-log-file}' 0640 1000 0 - -"
       ])
       enabled);
 
@@ -285,6 +289,9 @@ in {
                     if cfg.frappe.readOnlyMode
                     then "1"
                     else "0";
+                }
+                // optionalAttrs (cfg.debug-log-file != null) {
+                  DEBUG_LOG_FILE = cfg.debug-log-file;
                 };
                 volumes =
                   (
@@ -296,6 +303,9 @@ in {
                   ++ [
                     "${toString create-site-script}:/opt/create-site.sh:ro"
                     check-create-site-dependencies-volume
+                  ]
+                  ++ optionals (cfg.debug-log-file != null) [
+                    "${cfg.debug-log-file}:${cfg.debug-log-file}"
                     diagnose-create-site-volume
                   ];
                 cmd = ["/opt/create-site.sh"];

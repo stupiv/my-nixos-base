@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import json
+import secrets
+import string
 import sys
 
 import pymysql
@@ -14,6 +16,19 @@ def connect(mariadb_socket, user, password, database=None):
         connect_timeout=5,
         cursorclass=pymysql.cursors.DictCursor,
     )
+
+
+def probe_login(cur, mariadb_socket, password_length):
+    user = "_frappe_diag_" + secrets.token_hex(4)
+    password = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(password_length))
+    cur.execute(f"CREATE USER IF NOT EXISTS '{user}'@'localhost' IDENTIFIED BY '{password}'")
+    try:
+        connect(mariadb_socket, user, password).close()
+        return "OK"
+    except pymysql.MySQLError as exc:
+        return f"FAILED ({exc})"
+    finally:
+        cur.execute(f"DROP USER IF EXISTS '{user}'@'localhost'")
 
 
 def main():
@@ -33,7 +48,7 @@ def main():
     db_password = site_config.get("db_password")
     print(
         f"site_config.json: db_name={db_name!r} db_user={db_user!r} "
-        f"db_password={'set' if db_password else 'MISSING'}"
+        f"db_password={'set (' + str(len(db_password)) + ' chars)' if db_password else 'MISSING'}"
     )
 
     try:
@@ -43,18 +58,32 @@ def main():
         return 1
 
     with root.cursor() as cur:
+        cur.execute("SELECT VERSION() AS version, @@old_passwords AS old_passwords")
+        server = cur.fetchone()
+        cur.execute(
+            "SELECT PLUGIN_NAME AS name, PLUGIN_STATUS AS status FROM information_schema.PLUGINS "
+            "WHERE PLUGIN_NAME IN ('mysql_native_password', 'mysql_old_password', 'unix_socket') ORDER BY name"
+        )
+        plugins = ", ".join(f"{plugin['name']}={plugin['status']}" for plugin in cur.fetchall())
         cur.execute(
             "SELECT Host, JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.plugin')) AS plugin, "
             "JSON_EXTRACT(Priv, '$.account_locked') AS locked, "
-            "LENGTH(JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string'))) > 0 AS has_password, "
+            "LENGTH(JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string'))) AS hash_length, "
+            "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string')) = PASSWORD(%s) AS password_matches, "
+            "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.authentication_string')) = PASSWORD(%s) AS password_is_root_password, "
             "JSON_UNQUOTE(JSON_EXTRACT(Priv, '$.password_last_changed')) AS password_last_changed "
             "FROM mysql.global_priv WHERE User = %s ORDER BY Host",
-            (db_user,),
+            (db_password, root_password, db_user),
         )
         accounts = cur.fetchall()
         cur.execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = %s", (db_name,))
         database_exists = bool(cur.fetchall())
+        probes = {length: probe_login(cur, mariadb_socket, length) for length in (12, 16)}
     root.close()
+
+    print(f"server: {server['version']}  old_passwords={server['old_passwords']}  plugins: {plugins}")
+    for length, result in probes.items():
+        print(f"probe login as a fresh account with a {length}-char password: {result}")
 
     if not accounts:
         print(f"No MariaDB account for {db_user!r} exists; read the log lines above the 'bench new-site' traceback.")
@@ -64,7 +93,9 @@ def main():
     for account in accounts:
         print(
             f"  {db_user}@{account['Host']}  plugin={account['plugin']}  locked={account['locked']}"
-            f"  has_password={account['has_password']}  password_last_changed={account['password_last_changed']}"
+            f"  hash_length={account['hash_length']}  password_matches={account['password_matches']}"
+            f"  password_is_root_password={account['password_is_root_password']}"
+            f"  password_last_changed={account['password_last_changed']}"
         )
     print(f"database {db_name!r}: {'present' if database_exists else 'missing'}")
 

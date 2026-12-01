@@ -24,6 +24,12 @@ in {
           example = true;
           description = "Skip the Squid egress namespace for this instance.";
         };
+        debug-log-file = mkOption {
+          type = types.nullOr (types.strMatching "^/.+[^/]$");
+          default = null;
+          example = "/var/log/${name}-debug.log";
+          description = "Host file the create-site container appends the site database diagnostics to when site creation fails; null disables them.";
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};
