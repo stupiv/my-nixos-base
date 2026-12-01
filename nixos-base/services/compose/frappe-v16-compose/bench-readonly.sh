@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# bench-readonly.sh — host-side guard for read-only frappe-bench deployments.
-#
-# Environment (set on the systemd unit):
-#   BENCH_DIR  (required)  path of the existing frappe-bench
-
 set -euo pipefail
 
 : "${BENCH_DIR:?BENCH_DIR is required}"

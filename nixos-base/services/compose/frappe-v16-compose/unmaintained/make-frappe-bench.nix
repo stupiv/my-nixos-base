@@ -176,12 +176,6 @@ with lib; let
         cgroup_args=("--cgroup-parent=''${CGROUP_PARENT}")
       fi
 
-      # HARDEN_ARGS=(
-      #   --cap-drop=ALL
-      #   --security-opt=no-new-privileges
-      #   --pids-limit=2048
-      # )
-
       podman run --rm --replace \
         --name "''${CONTAINER_NAME}-''${SPEC_HASH}" \
         -v "$(realpath "$work")":/home/frappe/frappe-bench \
@@ -201,10 +195,6 @@ with lib; let
         echo "ERROR: bench init did not produce apps/frappe — aborting" >&2
         exit 1
       fi
-
-      # Deferred for now (benchDir kept writable):
-      # chown -Rh root:0 "$work"
-      # chmod -R a-w "$work"
 
       rm -f "$HASH_FILE"
 
@@ -331,8 +321,9 @@ in {
             default =
               if (cfg.apps ? "erpnext") && cfg.apps.erpnext.enable
               then cfg.apps.erpnext.branch
-              else cfg.frappe.branch; # See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl
+              else cfg.frappe.branch;
             example = "v16.26.2";
+            description = "Tag of the frappe/build image. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
           };
           image = mkOption {
             type = types.singleLineStr;

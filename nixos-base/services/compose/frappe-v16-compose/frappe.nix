@@ -28,16 +28,18 @@ with lib; let
     "--health-retries=6"
   ];
 
-  wait-for-site-ready = name: cfg: let
-    marker =
-      if cfg.frappe.readOnlyMode
-      then ".site-created"
-      else ".site-migrated";
-    marker-path = "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/${marker}";
-  in pkgs.writeShellScript "frappe-site-ready-${name}" ''
+  configured-marker-path = cfg: "${cfg.frappe.sitesDir}/.configured";
+  created-marker-path = cfg: "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-created";
+  migrated-marker-path = cfg: "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-migrated";
+  site-ready-marker-path = cfg:
+    if cfg.frappe.readOnlyMode
+    then created-marker-path cfg
+    else migrated-marker-path cfg;
+
+  wait-for-marker = id: marker-path: attempts: pkgs.writeShellScript "frappe-wait-${id}" ''
     set -euo pipefail
     marker=${escapeShellArg marker-path}
-    for ((attempt = 0; attempt < 3600; attempt++)); do
+    for ((attempt = 0; attempt < ${toString attempts}; attempt++)); do
       if [ -f "$marker" ]; then
         exit 0
       fi
@@ -47,9 +49,7 @@ with lib; let
     exit 1
   '';
 
-  clear-site-migration-marker = name: cfg: let
-    marker-path = "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-migrated";
-  in pkgs.writeShellScript "frappe-clear-migration-${name}" ''
+  clear-marker = id: marker-path: pkgs.writeShellScript "frappe-clear-${id}" ''
     ${pkgs.coreutils}/bin/rm -f -- ${escapeShellArg marker-path}
   '';
 
@@ -135,6 +135,8 @@ in {
       ++ mapAttrsToList (name: cfg: let
         ociContainers = outerCfg.virtualisation.oci-containers.containers;
         serviceName = containerName: ociContainers.${containerName}.serviceName;
+        configuratorServiceName = serviceName cfg.frappe.configurator.containerName;
+        createSiteServiceName = serviceName cfg.frappe.create-site.containerName;
         migrationServiceName = serviceName cfg.frappe.migrate.containerName;
         backendServiceName = serviceName cfg.frappe.backend.containerName;
         queueLongServiceName = serviceName cfg.frappe.queue-long.containerName;
@@ -142,12 +144,26 @@ in {
         schedulerServiceName = serviceName cfg.frappe.scheduler.containerName;
         websocketServiceName = serviceName cfg.frappe.websocket.containerName;
         frontendServiceName = serviceName cfg.frappe.frontend.containerName;
-        waitForSite = toString (wait-for-site-ready name cfg);
+        waitForSite = toString (wait-for-marker "site-ready-${name}" (site-ready-marker-path cfg) 3600);
       in {
         ${migrationServiceName}.serviceConfig.ExecStartPre =
           optionals (!cfg.frappe.readOnlyMode) [
-            (toString (clear-site-migration-marker name cfg))
+            (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
           ];
+
+        ${configuratorServiceName}.serviceConfig.ExecStartPre = [
+          (toString (clear-marker "configured-${name}" (configured-marker-path cfg)))
+        ];
+
+        ${createSiteServiceName} = {
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            ExecStartPre = [
+              (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
+            ];
+            TimeoutStartSec = mkForce "30min";
+          };
+        };
 
         ${backendServiceName} = {
           path = [pkgs.coreutils];
@@ -220,7 +236,13 @@ in {
                 inherit (cfg.frappe.base) image;
                 user = "frappe";
                 workdir = in-container-bench-dir;
-                extraOptions = ["--group-add=0"];
+                extraOptions = [
+                  "--group-add=0"
+                  "--tmpfs=${in-container-bench-dir}/config:rw,mode=0770"
+                  "--cap-drop=ALL"
+                  "--security-opt=no-new-privileges"
+                  "--pids-limit=2048"
+                ];
                 volumes = [
                   "${cfg.frappe.benchDir}:${in-container-bench-dir}:O"
                   "${cfg.frappe.benchDir}${assets-path}:${in-container-bench-dir}${assets-path}:ro"
