@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
@@ -8,6 +9,28 @@ with lib; let
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   config = mkIf (enabled != {}) {
+    assertions = concatLists (mapAttrsToList (name: cfg:
+      let
+        helpdesk = cfg.frappe.apps.helpdesk or null;
+        helpdeskEnabled = helpdesk != null && helpdesk.enable;
+        redisPackage = cfg.modules.valkey.modules.services.redis.package;
+        redisPackageName = redisPackage.pname or (getName redisPackage);
+        redisPackageVersion = redisPackage.version or "0";
+        compatibleSearchPackage =
+          (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
+          || (redisPackageName == "valkey" && versionAtLeast redisPackageVersion "9.1");
+      in [
+        {
+          assertion = !helpdeskEnabled || builtins.match "^v16\\.[0-9]+\\.[0-9]+$" helpdesk.branch != null;
+          message = "Helpdesk must use a v16.x.y version tag, for example v16.2.2.";
+        }
+        {
+          assertion = !helpdeskEnabled || compatibleSearchPackage;
+          message = "Helpdesk requires Redis 8.0 or newer, or Valkey 9.1.0 or newer; got ${redisPackageName} ${redisPackageVersion}.";
+        }
+      ]
+    ) enabled);
+
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.valkey.queue.stateDir}' 0700 root root - -"
         "Z '${cfg.valkey.queue.stateDir}' - root root - -"
@@ -63,6 +86,8 @@ in {
                 unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
+                settings.loadmodule = optional cfg.valkey.cache.search.enable
+                  "${pkgs.myPkgs.valkey-search-v1_3}/lib/libsearch.so";
               };
               ${queueServerName} = {
                 enable = true;

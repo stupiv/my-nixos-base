@@ -321,6 +321,16 @@ in {
               description = "Host path of the Valkey cache socket shared with the containers.";
               example = "/run/erpnext/valkey-cache/valkey-cache.sock";
             };
+            search.enable = mkOption {
+              type = types.bool;
+              default = let
+                helpdesk = cfg.frappe.apps.helpdesk or null;
+                redisPackage = cfg.modules.valkey.modules.services.redis.package;
+                redisPackageName = redisPackage.pname or (getName redisPackage);
+              in helpdesk != null && helpdesk.enable && redisPackageName == "valkey";
+              readOnly = true;
+              description = "Whether Valkey Search is needed by Helpdesk on the Valkey cache server.";
+            };
           };
           queue = {
             serverName = mkOption {
