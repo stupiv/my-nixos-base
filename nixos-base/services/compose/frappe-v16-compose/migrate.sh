@@ -13,8 +13,6 @@ fi
 : "${MARIADB_SOCKET:?MARIADB_SOCKET is required}"
 : "${VALKEY_CACHE_SOCKET:?VALKEY_CACHE_SOCKET is required}"
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
-: "${LOGIN_WITH_EMAIL_LINK:?LOGIN_WITH_EMAIL_LINK is required}"
-: "${DISABLE_USER_PASS_LOGIN:?DISABLE_USER_PASS_LOGIN is required}"
 
 rm -f "sites/$SITE/.site-migrated"
 
@@ -51,9 +49,5 @@ done
 
 echo "Running migrate for site $SITE"
 bench --site "$SITE" migrate
-
-bench --site "$SITE" execute "frappe.db.set_single_value('System Settings', 'login_with_email_link', $LOGIN_WITH_EMAIL_LINK)"
-bench --site "$SITE" execute "frappe.db.set_single_value('System Settings', 'disable_user_pass_login', $DISABLE_USER_PASS_LOGIN)"
-bench --site "$SITE" execute "frappe.get_doc('System Settings').save()"
 
 touch "sites/$SITE/.site-migrated"
