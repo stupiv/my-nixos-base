@@ -96,6 +96,11 @@ in {
           default = "squid-${name}-health-check";
           readOnly = true;
         };
+        health-check.timeout = mkOption {
+          type = types.ints.positive;
+          default = 10 * 60;
+          description = "Maximum time in seconds to wait for all configured egress FQDNs to become reachable.";
+        };
         health-check.command = mkOption {
           type = types.singleLineStr;
           default = getExe (pkgs.writeShellApplication {
@@ -106,8 +111,8 @@ in {
                 echo "No FQDNs are configured for the Squid health check." >&2
                 exit 1
               ''}
+              start=$SECONDS
               while true; do
-                systemd-notify --pid=$$ EXTEND_TIMEOUT_USEC=30000000
                 pids=()
                 ${concatMapStringsSep "\n" (fqdn: ''
                   curl \
@@ -129,6 +134,11 @@ in {
                   echo "Squid egress is healthy."
                   systemd-notify --pid=$$ --ready
                   exit 0
+                fi
+                elapsed=$((SECONDS - start))
+                if (( elapsed >= ${toString cfg.health-check.timeout} )); then
+                  echo "Squid egress did not become healthy within ${toString cfg.health-check.timeout} seconds." >&2
+                  exit 1
                 fi
                 echo "Squid egress is not ready; retrying in 5 seconds..." >&2
                 sleep 5
@@ -222,6 +232,7 @@ in {
           serviceConfig = {
             Type = "notify";
             RemainAfterExit = true;
+            TimeoutStartSec = "${toString (cfg.health-check.timeout + 15)}s";
             ExecStart = cfg.health-check.command;
           };
         };
