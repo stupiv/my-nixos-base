@@ -84,6 +84,11 @@ in {
               type = types.singleLineStr;
               default = "1";
             };
+            commands = mkOption {
+              type = types.listOf types.singleLineStr;
+              default = [];
+              description = "Additional commands that must succeed before the proxy starts; each is retried until the service start timeout.";
+            };
             path = mkOption {
               type = types.singleLineStr;
             };
