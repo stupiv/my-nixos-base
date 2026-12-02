@@ -12,7 +12,8 @@ in {
         ${name} = mkMerge [
           cfg.modules.squid
           {
-            enable = !cfg.workaround.no-squid;
+            enable = true;
+            # enable = !cfg.workaround.no-squid;
             inherit (cfg) netns-id sleep-on-idle-id;
           }
         ];

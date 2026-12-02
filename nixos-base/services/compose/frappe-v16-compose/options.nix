@@ -19,11 +19,11 @@ in {
           example = true;
           description = "Enable this Frappe v16 instance; disabling it removes its containers, units, secrets, and directory rules.";
         };
-        workaround.no-squid = mkOption {
-          type = types.bool;
-          example = true;
-          description = "Skip the Squid egress namespace for this instance.";
-        };
+        # workaround.no-squid = mkOption {
+        #   type = types.bool;
+        #   example = true;
+        #   description = "Skip the Squid egress namespace for this instance.";
+        # };
         debug-log-file = mkOption {
           type = types.nullOr (types.strMatching "^/.+[^/]$");
           default = null;
