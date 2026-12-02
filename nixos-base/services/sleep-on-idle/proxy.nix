@@ -36,6 +36,7 @@ in {
                   )
                 else "${curl} -sf ${health-check.ip-socket}${health-check.path}"
               }; do ${sleep} ${health-check.sleep}; done
+              ${concatMapStringsSep "\n" (command: "until ${command}; do ${sleep} ${health-check.sleep}; done") health-check.commands}
             '');
             ExecStart = "${systemd-socket-proxyd} --exit-idle-time=${toString exit-idle-time} ${origin.ip-socket}";
           };
