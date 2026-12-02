@@ -216,7 +216,6 @@ in {
             WorkingDirectory = "%S/${cfg.StateDirectory}";
             ExecStartPre = "${cfg.package}/bin/squid --foreground -z -f ${configFiles.${name}}";
             ExecStart = "${cfg.package}/bin/squid --foreground -YCs -f ${configFiles.${name}}";
-            ExecStartPost = optional cfg.health-check.enable (getExe healthChecks.${name});
             KillMode = "mixed";
             Restart = "on-failure";
             NoNewPrivileges = true;
@@ -277,6 +276,9 @@ in {
       enabled);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
+        # Run outside the frozen workload slice while the proxy holds the freeze unit active.
+        ${cfg.sleep-on-idle-id}.health-check.commands =
+          optional cfg.health-check.enable (getExe healthChecks.${name});
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           systemd-services = [
             cfg.serviceName
