@@ -332,11 +332,12 @@ in {
                 type = types.nullOr (types.strMatching "^/.+\\.so$");
                 default = null;
                 description = "Path to the Valkey Search module loaded by the cache server.";
+                example = "/nix/store/...-valkey-search/lib/libsearch.so";
               };
               version = mkOption {
                 type = types.nullOr (types.strMatching "^v?[0-9]+\\.[0-9]+\\.[0-9]+$");
                 default = null;
-                description = "Version of the configured Valkey Search module.";
+                description = "Version of the configured Valkey Search module; it must match the module binary and be compatible with the Valkey server version.";
                 example = "1.3.0";
               };
             };
