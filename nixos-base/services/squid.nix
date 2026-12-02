@@ -95,30 +95,37 @@ in {
           type = types.singleLineStr;
           default = getExe (pkgs.writeShellApplication {
             name = "squid-health-check-${name}";
-            runtimeInputs = [pkgs.curl];
+            runtimeInputs = [pkgs.coreutils pkgs.curl];
             text = ''
-              pids=()
               ${optionalString (cfg.egress-restriction.fqdns == []) ''
                 echo "No FQDNs are configured for the Squid health check." >&2
                 exit 1
               ''}
-              ${concatMapStringsSep "\n" (fqdn: ''
-                curl \
-                  --silent \
-                  --show-error \
-                  --noproxy "" \
-                  --proxy ${escapeShellArg cfg.environment.HTTP_PROXY} \
-                  --connect-timeout 3 \
-                  --max-time 10 \
-                  --output /dev/null \
-                  ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
-                pids+=("$!")
-              '') cfg.egress-restriction.fqdns}
-              status=0
-              for pid in "''${pids[@]}"; do
-                wait "$pid" || status=1
+              while true; do
+                pids=()
+                ${concatMapStringsSep "\n" (fqdn: ''
+                  curl \
+                    --silent \
+                    --show-error \
+                    --noproxy "" \
+                    --proxy ${escapeShellArg cfg.environment.HTTP_PROXY} \
+                    --connect-timeout 3 \
+                    --max-time 10 \
+                    --output /dev/null \
+                    ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
+                  pids+=("$!")
+                '') cfg.egress-restriction.fqdns}
+                status=0
+                for pid in "''${pids[@]}"; do
+                  wait "$pid" || status=1
+                done
+                if (( status == 0 )); then
+                  echo "Squid egress is healthy."
+                  exit 0
+                fi
+                echo "Squid egress is not ready; retrying in 5 seconds..." >&2
+                sleep 5
               done
-              exit "$status"
             '';
           });
           readOnly = true;

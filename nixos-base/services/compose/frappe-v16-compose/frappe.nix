@@ -136,7 +136,7 @@ in {
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
-        squidHealthCheckServiceName = "frappe-${name}-squid-health-check";
+        squidWaitForServiceName = "frappe-${name}-wait-for-squid";
         squidServiceUnit = "${outerCfg.myOpt.squid.${name}.serviceName}.service";
         freezeUnit = outerCfg.myOpt.sleep-on-idle.${cfg.sleep-on-idle-id}.freezeUnit;
       in {
@@ -162,12 +162,13 @@ in {
               else [frappe-bench-store];
           };
         };
-        ${squidHealthCheckServiceName} = {
+        ${squidWaitForServiceName} = {
           requires = [freezeUnit squidServiceUnit];
           after = [freezeUnit squidServiceUnit];
           serviceConfig = {
             Type = "oneshot";
             ExecStart = outerCfg.myOpt.squid.${name}.health-check.command;
+            TimeoutStartSec = "infinity";
           };
         };
       })
@@ -257,8 +258,8 @@ in {
         genAttrs
           (map (containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName) cfg.oci-containers)
           (_: {
-            requires = ["frappe-${name}-squid-health-check.service"];
-            after = ["frappe-${name}-squid-health-check.service"];
+            requires = ["frappe-${name}-wait-for-squid.service"];
+            after = ["frappe-${name}-wait-for-squid.service"];
           })
       ) enabled
     );
