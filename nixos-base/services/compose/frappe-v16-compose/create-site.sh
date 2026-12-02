@@ -17,7 +17,7 @@ diagnose-site-account() {
     echo "diagnostic skipped: DB_PASSWORD is not set" >&2
   else
     env/bin/python /opt/diagnose-create-site.py "sites/$SITE/site_config.json" \
-      "$MARIADB_SOCKET" "$DB_PASSWORD" 2>&1 | tee -a "$DEBUG_LOG_FILE" || true
+      "$MARIADB_SOCKET" "$DB_PASSWORD" 2>&1 | tee "$DEBUG_LOG_FILE" || true
   fi
 }
 
