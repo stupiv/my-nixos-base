@@ -27,7 +27,10 @@ in {
         redisPackageVersion = redisPackage.version or "unknown";
         searchModuleVersion = cfg.valkey.cache.search.version;
         displayHelpdeskVersion = if helpdeskVersion == null then "unknown" else helpdeskVersion;
-        hasRedisSearch = redisPackageName == "redis" && isSemanticVersion redisPackageVersion && versionAtLeast redisPackageVersion "8.0.0";
+        hasRedisSearch =
+          redisPackageName == "redis"
+          && isSemanticVersion redisPackageVersion
+          && versionAtLeast redisPackageVersion "8.0.0";
         hasValkeySearch =
           redisPackageName == "valkey"
           && isSemanticVersion redisPackageVersion
@@ -104,7 +107,9 @@ in {
                 unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
-                settings.loadmodule = optional (redisPackageName == "valkey" && cfg.valkey.cache.search.module != null) cfg.valkey.cache.search.module;
+                settings.loadmodule = optional
+                  (redisPackageName == "valkey" && cfg.valkey.cache.search.module != null)
+                  cfg.valkey.cache.search.module;
               };
               ${queueServerName} = {
                 enable = true;
