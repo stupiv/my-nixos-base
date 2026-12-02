@@ -7,8 +7,37 @@
 with lib; let
   outerCfg = config;
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  isSemanticVersion = version: version != null && builtins.match "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" version != null;
 in {
   config = mkIf (enabled != {}) {
+    assertions = concatLists (mapAttrsToList (name: cfg:
+      let
+        helpdesk = cfg.frappe.apps.helpdesk or null;
+        helpdeskEnabled = helpdesk != null && helpdesk.enable;
+        helpdeskVersion =
+          if !helpdeskEnabled
+          then null
+          else if helpdesk.version != null
+          then removePrefix "v" helpdesk.version
+          else if isSemanticVersion helpdesk.branch
+          then removePrefix "v" helpdesk.branch
+          else null;
+        redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
+        redisPackageName = redisPackage.pname or (getName redisPackage);
+        redisPackageVersion = redisPackage.version or "0";
+        helpdeskUsesRedisSearch = helpdeskVersion != null && versionAtLeast helpdeskVersion "1.4.0";
+      in [
+        {
+          assertion = !helpdeskEnabled || helpdeskVersion != null;
+          message = "Frappe Helpdesk requires a semantic version when its source branch is not a version tag.";
+        }
+        {
+          assertion = !helpdeskUsesRedisSearch || (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0");
+          message = "Frappe Helpdesk ${helpdeskVersion} requires RediSearch; configure Redis 8.0 or newer for the cache server (current package: ${redisPackageName} ${redisPackageVersion}).";
+        }
+      ]
+    ) enabled);
+
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.valkey.queue.stateDir}' 0700 root root - -"
         "Z '${cfg.valkey.queue.stateDir}' - root root - -"
@@ -28,9 +57,6 @@ in {
             "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:${queueSocketDir}:rootidmap"
             "--bind=${cfg.valkey.queue.stateDir}:${queueDataDir}:rootidmap"
           ];
-          config = mkIf (builtins.hasAttr "helpdesk" cfg.frappe.apps && cfg.frappe.apps.helpdesk.enable) {
-            services.redis.package = mkForce pkgs.redis;
-          };
         };
       })
       enabled);
