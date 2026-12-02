@@ -8,10 +8,6 @@ with lib; let
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   config = mkIf (enabled != {}) {
-    assertions = mapAttrsToList (name: cfg: {
-      assertion = outerCfg.myOpt.squid.${name}.egress-restriction.fqdns != [];
-      message = "myOpt.frappe-v16-compose.${name} requires at least one Squid egress FQDN for the website readiness check.";
-    }) enabled;
     myOpt.proxy-compose =
       mapAttrs' (name: cfg: (nameValuePair cfg.proxy-compose-id (mkMerge [
         cfg.modules.proxy-compose
@@ -21,9 +17,6 @@ in {
           modules = {
             sleep-on-idle = {
               health-check.path = "/api/method/ping";
-              health-check.commands = [
-                outerCfg.myOpt.squid.${name}.health-check.command
-              ];
               endpoints.default = {
                 origin = {
                   host = "127.0.0.1";
