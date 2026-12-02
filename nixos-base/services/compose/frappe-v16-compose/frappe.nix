@@ -81,7 +81,7 @@ in {
     assertions = concatLists (mapAttrsToList (name: cfg:
       let
         has-enabled-app = app:
-          builtins.hasAttr app cfg.frappe.apps && cfg.frappe.apps.\${app}.enable;
+          builtins.hasAttr app cfg.frappe.apps && cfg.frappe.apps.${app}.enable;
         is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
       in [
         {
@@ -101,8 +101,8 @@ in {
           message = "Valkey cache and queue server names must be different.";
         }
       ] ++ map (app: {
-        assertion = !has-enabled-app app || is-v16-tag cfg.frappe.apps.\${app}.branch;
-        message = "\${app} must use a v16.x.y version tag.";
+        assertion = !has-enabled-app app || is-v16-tag cfg.frappe.apps.${app}.branch;
+        message = "${app} must use a v16.x.y version tag.";
       }) [
         "erpnext"
         "hrms"
