@@ -213,7 +213,7 @@ in {
             };
             tag = mkOption {
               type = types.strMatching "^v16\.[0-9]+\.[0-9]+$";
-              description = "Tag of the frappe/build image; it must equal the Frappe base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+              description = "Frappe build image tag; it must match the base image tag and framework Git ref. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
               example = "v16.26.2";
             };
           };
