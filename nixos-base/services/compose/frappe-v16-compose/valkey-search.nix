@@ -95,10 +95,6 @@ stdenv.mkDerivation {
 
   buildInputs = dependencies;
 
-  # Upstream only looks for Google Benchmark when SAN_BUILD is exactly "no".
-  # No tests or benchmarks are built for this module package.
-  env.SAN_BUILD = "nix";
-
   configurePhase = ''
     runHook preConfigure
     cmake -S . -B build -G Ninja \
