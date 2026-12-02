@@ -118,17 +118,11 @@ in {
             description = "Serve the existing bench and site without building the bench or creating and migrating the site.";
             example = true;
           };
-          enableEmailLinkLogin = mkOption {
-            type = types.bool;
-            default = true;
-            description = "Enable Frappe's email link login option; applied during writable migrations.";
-            example = false;
-          };
-          enablePasswordLogin = mkOption {
-            type = types.bool;
-            default = true;
-            description = "Enable username and password login; applied during writable migrations.";
-            example = false;
+          runner = mkOption {
+            type = types.singleLineStr;
+            default = "frappe-${name}";
+            description = "Command name of the installed runner that executes a command or a host script in the backend container; the invocation is 'runner run -- <command>'.";
+            example = "frappe-erpnext";
           };
           stateDir = mkOption {
             type = types.strMatching "^/var/lib/.+[^/]$";
