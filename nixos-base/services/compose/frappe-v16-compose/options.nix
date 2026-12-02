@@ -180,23 +180,21 @@ in {
                 branch = mkOption {
                   type = types.singleLineStr;
                   description = "Git branch or tag to build for this app.";
-                  example = "version-16";
+                  example = "v16.26.2";
                 };
               };
             }));
             description = "Applications installed in the bench, keyed by app name.";
           };
           branch = mkOption {
-            type = types.singleLineStr;
-            default = cfg.frappe.base.tag;
-            readOnly = true;
-            description = "Frappe framework branch, fixed by the base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
-            example = "version-16";
+            type = types.strMatching "^v16\\.[0-9]+\\.[0-9]+$";
+            description = "Frappe framework Git ref; it must match the base and build image tags. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+            example = "v16.26.2";
           };
           base = {
             tag = mkOption {
               type = types.strMatching "^v16\.[0-9]+\.[0-9]+$";
-              description = "Frappe base image tag, for example v16.26.2; the framework branch follows it.";
+              description = "Frappe base image tag; it must match the Frappe framework ref and build image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
               example = "v16.26.2";
             };
             image = mkOption {
@@ -215,8 +213,7 @@ in {
             };
             tag = mkOption {
               type = types.strMatching "^v16\.[0-9]+\.[0-9]+$";
-              default = cfg.frappe.apps.erpnext.branch;
-              description = "Tag of the frappe/build image; it must equal the ERPNext branch when ERPNext is enabled. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+              description = "Frappe build image tag; it must match the base image tag and framework Git ref. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
               example = "v16.26.2";
             };
           };

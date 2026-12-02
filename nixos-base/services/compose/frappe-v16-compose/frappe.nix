@@ -78,21 +78,38 @@ with lib; let
   healthcheck-frontend-script = pkgs.writeText "healthcheck-frontend.py" (builtins.readFile ./healthcheck-frontend.py);
 in {
   config = mkIf (enabled != {}) {
-    assertions = concatLists (mapAttrsToList (name: cfg: [
+    assertions = concatLists (mapAttrsToList (name: cfg:
+      let
+        has-enabled-app = app:
+          builtins.hasAttr app cfg.frappe.apps && cfg.frappe.apps.${app}.enable;
+        is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
+      in [
         {
-          assertion = !(cfg.frappe.apps ? "erpnext") || cfg.frappe.build.tag == cfg.frappe.apps.erpnext.branch;
-          message = "ERPNext tag and build tag are one. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+          assertion = cfg.frappe.base.tag == cfg.frappe.branch && cfg.frappe.branch == cfg.frappe.build.tag;
+          message = "Frappe base image tag, framework ref, and build image tag must match. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
         }
         {
-          assertion = !(cfg.frappe.apps ? "helpdesk") || cfg.frappe.apps ? "telephony";
-          message = "Helpdesk requires Telephony. See https://github.com/frappe/helpdesk";
+          assertion = !(builtins.hasAttr "frappe" cfg.frappe.apps);
+          message = "Do not include frappe in frappe.apps; the framework is installed separately.";
+        }
+        {
+          assertion = !(has-enabled-app "helpdesk") || has-enabled-app "telephony";
+          message = "Helpdesk requires the Telephony app to be enabled. See https://github.com/frappe/helpdesk";
         }
         {
           assertion = cfg.valkey.cache.serverName != cfg.valkey.queue.serverName;
           message = "Valkey cache and queue server names must be different.";
         }
-      ])
-      enabled);
+      ] ++ map (app: {
+        assertion = !has-enabled-app app || is-v16-tag cfg.frappe.apps.${app}.branch;
+        message = "${app} must use a v16.x.y version tag.";
+      }) [
+        "erpnext"
+        "hrms"
+        "crm"
+        "helpdesk"
+      ]
+    ) enabled);
 
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {

@@ -4,7 +4,7 @@ This active composition deploys a Frappe/ERPNext v16 bench using Podman containe
 
 ## Configure an instance
 
-Declare an instance under `myOpt.frappe-v16-compose.<name>`. Read `options.nix` for the complete option tree and required values. In particular, provide the host storage paths, site name, base and build tags, app branches, SOPS file, and the MariaDB/Valkey settings. The `apps.erpnext.branch` and build tag must agree when ERPNext is enabled; Helpdesk requires Telephony.
+Declare an instance under `myOpt.frappe-v16-compose.<name>`. Read `options.nix` for the complete option tree and required values. In particular, provide the host storage paths, site name, base and build tags, app branches, SOPS file, and the MariaDB/Valkey settings. `frappe.base.tag`, `frappe.branch`, and `frappe.build.tag` must all be explicit `v16.x.y` tags and must match; none has a default. `frappe.branch` supplies the Framework ref to `bench init`. Their relationship follows the upstream image definitions in https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl. When enabled, the `erpnext`, `hrms`, `crm`, and `helpdesk` app branches must each be pinned to a `v16.x.y` tag, independently of the Frappe image tag. Do not include `frappe` in `frappe.apps`, because the framework is installed separately by `bench init`. Helpdesk requires Telephony.
 
 The Frappe environment secret must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWORD`. The MariaDB root credential is configured separately through the MariaDB service options. Keep secret values in the SOPS-encrypted file, not in Nix source.
 
