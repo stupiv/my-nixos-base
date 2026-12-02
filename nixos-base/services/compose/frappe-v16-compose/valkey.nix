@@ -13,10 +13,20 @@ in {
       let
         helpdesk = cfg.frappe.apps.helpdesk or null;
         helpdeskEnabled = helpdesk != null && helpdesk.enable;
+        redisPackage = cfg.modules.valkey.modules.services.redis.package;
+        redisPackageName = redisPackage.pname or (getName redisPackage);
+        redisPackageVersion = redisPackage.version or "0";
+        compatibleSearchPackage =
+          (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
+          || (redisPackageName == "valkey" && versionAtLeast redisPackageVersion "9.1");
       in [
         {
           assertion = !helpdeskEnabled || builtins.match "^v16\\.[0-9]+\\.[0-9]+$" helpdesk.branch != null;
           message = "Helpdesk must use a v16.x.y version tag, for example v16.2.2.";
+        }
+        {
+          assertion = !helpdeskEnabled || compatibleSearchPackage;
+          message = "Helpdesk requires Redis 8.0 or newer, or Valkey 9.1.0 or newer; got ${redisPackageName} ${redisPackageVersion}.";
         }
       ]
     ) enabled);
