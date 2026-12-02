@@ -141,8 +141,7 @@ in {
       in {
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
-          requires = ["${squidHealthCheckServiceName}.service"];
-          after = ["network-online.target" "${squidHealthCheckServiceName}.service"];
+          after = ["network-online.target"];
           requiredBy = [configuratorUnit];
           before = [configuratorUnit];
           environment = {
