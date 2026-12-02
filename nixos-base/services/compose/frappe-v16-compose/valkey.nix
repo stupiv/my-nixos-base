@@ -16,13 +16,17 @@ in {
         redisPackage = cfg.modules.valkey.modules.services.redis.package;
         redisPackageName = redisPackage.pname or (getName redisPackage);
         redisPackageVersion = redisPackage.version or "0";
+        helpdeskVersion =
+          if helpdesk == null then null
+          else if helpdesk.version != null then helpdesk.version
+          else helpdesk.branch;
         compatibleSearchPackage =
           (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
           || (redisPackageName == "valkey" && versionAtLeast redisPackageVersion "9.1");
       in [
         {
-          assertion = !helpdeskEnabled || builtins.match "^v16\\.[0-9]+\\.[0-9]+$" helpdesk.branch != null;
-          message = "Helpdesk must use a v16.x.y version tag, for example v16.2.2.";
+          assertion = !helpdeskEnabled || builtins.match "^v(1|16)\\.[0-9]+\\.[0-9]+$" helpdeskVersion != null;
+          message = "Helpdesk must use a v1.x.y legacy tag or a v16.x.y version tag; set frappe.apps.helpdesk.version when using a moving branch.";
         }
         {
           assertion = !helpdeskEnabled || compatibleSearchPackage;
