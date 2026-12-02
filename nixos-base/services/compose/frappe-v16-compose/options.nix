@@ -182,6 +182,12 @@ in {
                   description = "Git branch or tag to build for this app.";
                   example = "version-16";
                 };
+                version = mkOption {
+                  type = types.nullOr (types.strMatching "^v[0-9]+\\.[0-9]+\\.[0-9]+$");
+                  default = null;
+                  description = "Optional release version for compatibility checks when branch is a moving ref; not passed to the bench builder.";
+                  example = "v16.2.2";
+                };
               };
             }));
             description = "Applications installed in the bench, keyed by app name.";
