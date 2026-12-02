@@ -327,19 +327,11 @@ in {
               description = "Host path of the Valkey cache socket shared with the containers.";
               example = "/run/erpnext/valkey-cache/valkey-cache.sock";
             };
-            search = {
-              module = mkOption {
-                type = types.nullOr (types.strMatching "^/.+\\.so$");
-                default = null;
-                description = "Path to the Valkey Search module loaded by the cache server.";
-                example = "/nix/store/...-valkey-search/lib/libsearch.so";
-              };
-              version = mkOption {
-                type = types.nullOr (types.strMatching "^v?[0-9]+\\.[0-9]+\\.[0-9]+$");
-                default = null;
-                description = "Version of the configured Valkey Search module; it must match the module binary and be compatible with the Valkey server version.";
-                example = "1.3.0";
-              };
+            search.enable = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Build and load Valkey Search 1.3.0 for the cache server; requires Valkey 9.1.0 or newer.";
+              example = true;
             };
           };
           queue = {
