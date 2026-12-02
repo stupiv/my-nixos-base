@@ -215,8 +215,7 @@ in {
             };
             tag = mkOption {
               type = types.strMatching "^v16\.[0-9]+\.[0-9]+$";
-              default = cfg.frappe.apps.erpnext.branch;
-              description = "Tag of the frappe/build image; it must equal the ERPNext branch when ERPNext is enabled. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+              description = "Tag of the frappe/build image; it must equal the Frappe base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
               example = "v16.26.2";
             };
           };
