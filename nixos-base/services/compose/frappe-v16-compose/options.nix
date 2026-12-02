@@ -175,7 +175,7 @@ in {
                   type = types.nullOr (types.strMatching "^v?[0-9]+\\.[0-9]+\\.[0-9]+$");
                   default = null;
                   description = "Semantic version of this app when its branch is not a version tag.";
-                  example = "1.4.0";
+                  example = "16.2.2";
                 };
                 url = mkOption {
                   type = types.singleLineStr;
@@ -326,6 +326,19 @@ in {
               default = "/run/${cfg.nixos-container.name}/valkey-cache/valkey-cache.sock";
               description = "Host path of the Valkey cache socket shared with the containers.";
               example = "/run/erpnext/valkey-cache/valkey-cache.sock";
+            };
+            search = {
+              module = mkOption {
+                type = types.nullOr (types.strMatching "^/.+\\.so$");
+                default = null;
+                description = "Path to the Valkey Search module loaded by the cache server.";
+              };
+              version = mkOption {
+                type = types.nullOr (types.strMatching "^v?[0-9]+\\.[0-9]+\\.[0-9]+$");
+                default = null;
+                description = "Version of the configured Valkey Search module.";
+                example = "1.3.0";
+              };
             };
           };
           queue = {
