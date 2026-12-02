@@ -18,11 +18,6 @@ with lib; let
       http_port ${pkgs.myLib.bracketIpv6 "${cfg.tcp-to-unix.cfg.origin.host}:${toString cfg.tcp-to-unix.origin.port}"}
       http_access allow localhost manager
       http_access deny manager
-      ${optionalString cfg.health-check.enable ''
-        acl my_squid_health_check_localhost src 127.0.0.1/32 ::1/128
-        http_access allow my_squid_health_check_localhost manager
-        http_access deny manager
-      ''}
       ${optionalString cfg.egress-restriction.enable ''
         acl my_squid_connect method CONNECT
         acl my_squid_https_port port 443
