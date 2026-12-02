@@ -24,7 +24,8 @@ in {
           else null;
         redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
         redisPackageName = redisPackage.pname or (getName redisPackage);
-        redisPackageVersion = redisPackage.version or "0";
+        redisPackageVersion = redisPackage.version or "unknown";
+        displayHelpdeskVersion = if helpdeskVersion == null then "unknown" else helpdeskVersion;
         helpdeskUsesRedisSearch = helpdeskVersion != null && versionAtLeast helpdeskVersion "1.4.0";
       in [
         {
@@ -33,7 +34,7 @@ in {
         }
         {
           assertion = !helpdeskUsesRedisSearch || (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0");
-          message = "Frappe Helpdesk ${helpdeskVersion} requires RediSearch; configure Redis 8.0 or newer for the cache server (current package: ${redisPackageName} ${redisPackageVersion}).";
+          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires RediSearch; configure Redis 8.0 or newer for the cache server (current package: ${redisPackageName} ${redisPackageVersion}).";
         }
       ]
     ) enabled);
