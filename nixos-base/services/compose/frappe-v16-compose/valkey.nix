@@ -33,11 +33,14 @@ in {
           && versionAtLeast redisPackageVersion "8.0.0";
         hasValkeySearch =
           redisPackageName == "valkey"
-          && isSemanticVersion redisPackageVersion
-          && versionAtLeast redisPackageVersion "9.1.0"
           && cfg.valkey.cache.search.module != null
           && searchModuleVersion != null
-          && versionAtLeast searchModuleVersion "1.3.0";
+          && isSemanticVersion redisPackageVersion
+          && isSemanticVersion searchModuleVersion
+          && (
+            (versionAtLeast searchModuleVersion "1.3.0" && versionAtLeast redisPackageVersion "9.1.0")
+            || (versionAtLeast searchModuleVersion "1.2.0" && versionOlder searchModuleVersion "1.3.0" && versionAtLeast redisPackageVersion "9.0.1")
+          );
       in [
         {
           assertion = !helpdeskEnabled || helpdeskVersion != null;
@@ -45,7 +48,15 @@ in {
         }
         {
           assertion = !helpdeskEnabled || hasRedisSearch || hasValkeySearch;
-          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires Redis Search. Use Redis 8.0 or newer, or Valkey 9.1.0 or newer with Valkey Search 1.3.0 or newer loaded through valkey.cache.search.module.";
+          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires Redis Search. Use Redis 8.0 or newer, or Valkey 9.0.1 or newer with a compatible Valkey Search module loaded through valkey.cache.search.module (Search 1.2.x requires Valkey 9.0.1+; Search 1.3.x requires Valkey 9.1.0+).";
+        }
+        {
+          assertion = redisPackageName == "valkey" || (cfg.valkey.cache.search.module == null && searchModuleVersion == null);
+          message = "valkey.cache.search.module and valkey.cache.search.version apply only when the configured cache server package is Valkey.";
+        }
+        {
+          assertion = (cfg.valkey.cache.search.module == null) == (searchModuleVersion == null);
+          message = "Set both valkey.cache.search.module and valkey.cache.search.version, and ensure the version matches the module binary.";
         }
       ]
     ) enabled);
