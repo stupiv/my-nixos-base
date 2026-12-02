@@ -138,6 +138,7 @@ in {
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
         squidHealthCheckServiceName = "frappe-${name}-squid-health-check";
         squidServiceUnit = "${outerCfg.myOpt.squid.${name}.serviceName}.service";
+        freezeUnit = outerCfg.myOpt.sleep-on-idle.${cfg.sleep-on-idle-id}.freezeUnit;
       in {
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
@@ -162,8 +163,8 @@ in {
           };
         };
         ${squidHealthCheckServiceName} = {
-          requires = [squidServiceUnit];
-          after = [squidServiceUnit];
+          requires = [freezeUnit squidServiceUnit];
+          after = [freezeUnit squidServiceUnit];
           serviceConfig = {
             Type = "oneshot";
             ExecStart = outerCfg.myOpt.squid.${name}.health-check.command;
