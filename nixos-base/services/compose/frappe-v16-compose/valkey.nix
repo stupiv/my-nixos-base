@@ -8,7 +8,7 @@ with lib; let
   outerCfg = config;
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
   isSemanticVersion = version: version != null && builtins.match "^v?[0-9]+\\.[0-9]+\\.[0-9]+$" version != null;
-  valkeySearch = pkgs.callPackage ./valkey-search.nix {};
+  isHelpdeskVersion = version: version != null && builtins.match "^v16\\.[0-9]+\\.[0-9]+$" version != null;
 in {
   config = mkIf (enabled != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg:
@@ -16,12 +16,8 @@ in {
         helpdesk = cfg.frappe.apps.helpdesk or null;
         helpdeskEnabled = helpdesk != null && helpdesk.enable;
         helpdeskVersion =
-          if !helpdeskEnabled
-          then null
-          else if helpdesk.version != null
-          then removePrefix "v" helpdesk.version
-          else if isSemanticVersion helpdesk.branch
-          then removePrefix "v" helpdesk.branch
+          if helpdeskEnabled && isHelpdeskVersion helpdesk.branch
+          then helpdesk.branch
           else null;
         redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
         redisPackageName = redisPackage.pname or (getName redisPackage);
@@ -39,15 +35,11 @@ in {
       in [
         {
           assertion = !helpdeskEnabled || helpdeskVersion != null;
-          message = "Set frappe.apps.helpdesk.version when its branch is not an exact version tag.";
+          message = "Helpdesk must use a v16.x.y version tag, for example v16.2.2.";
         }
         {
           assertion = !helpdeskEnabled || hasRedisSearch || hasValkeySearch;
-          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires Redis Search. Use Redis 8.0 or newer, or enable valkey.cache.search.enable with Valkey 9.1.0 or newer (Valkey Search 1.3.0).";
-        }
-        {
-          assertion = !cfg.valkey.cache.search.enable || redisPackageName == "valkey";
-          message = "valkey.cache.search.enable applies only when the configured cache server package is Valkey.";
+          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires Redis Search; use Redis 8.0 or newer, or Valkey 9.1.0 or newer.";
         }
       ]
     ) enabled);
@@ -109,9 +101,8 @@ in {
                 unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
-                settings.loadmodule = optional
-                  (redisPackageName == "valkey" && cfg.valkey.cache.search.enable)
-                  "${valkeySearch}/lib/libsearch.so";
+                settings.loadmodule = optional cfg.valkey.cache.search.enable
+                  "${pkgs.myPkgs.valkey-search-v1_3}/lib/libsearch.so";
               };
               ${queueServerName} = {
                 enable = true;

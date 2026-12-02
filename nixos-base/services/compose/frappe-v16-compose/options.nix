@@ -171,12 +171,6 @@ in {
                   description = "Install this app in the bench.";
                   example = false;
                 };
-                version = mkOption {
-                  type = types.nullOr (types.strMatching "^v?[0-9]+\\.[0-9]+\\.[0-9]+$");
-                  default = null;
-                  description = "Semantic version of this app when its branch is not a version tag.";
-                  example = "16.2.2";
-                };
                 url = mkOption {
                   type = types.singleLineStr;
                   default = "https://github.com/frappe/${name}";
@@ -329,9 +323,13 @@ in {
             };
             search.enable = mkOption {
               type = types.bool;
-              default = false;
-              description = "Build and load Valkey Search 1.3.0 for the cache server; requires Valkey 9.1.0 or newer.";
-              example = true;
+              default = let
+                helpdesk = cfg.frappe.apps.helpdesk or null;
+                redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
+                redisPackageName = redisPackage.pname or (getName redisPackage);
+              in helpdesk != null && helpdesk.enable && redisPackageName == "valkey";
+              readOnly = true;
+              description = "Whether Valkey Search is needed by Helpdesk on the Valkey cache server.";
             };
           };
           queue = {
