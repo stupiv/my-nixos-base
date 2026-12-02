@@ -7,22 +7,6 @@
 with lib; let
   outerCfg = config;
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.squid;
-  healthChecks = mapAttrs (name: cfg:
-    pkgs.writeShellApplication {
-      name = "squid-health-check-${name}";
-      runtimeInputs = [pkgs.curl];
-      text = ''
-        curl \
-          --fail \
-          --silent \
-          --show-error \
-          --max-time 5 \
-          --noproxy '*' \
-          --output /dev/null \
-          ${escapeShellArg "http://[${cfg.tcp-to-unix.cfg.origin.host}]:${toString cfg.tcp-to-unix.origin.port}/squid-internal-mgr/info"}
-      '';
-    })
-    (filterAttrs (_: cfg: cfg.health-check.enable) enabled);
   configFiles = mapAttrs (name: cfg: let
     text = ''
       cache_log stdio:/var/log/squid-${name}/cache.log
@@ -31,7 +15,9 @@ with lib; let
       cache_dir ufs /var/lib/${cfg.StateDirectory} 100 16 256
       pid_filename /run/${cfg.RuntimeDirectory}/squid.pid
 
-      http_port [${cfg.tcp-to-unix.cfg.origin.host}]:${toString cfg.tcp-to-unix.cfg.origin.port}
+      http_port ${pkgs.myLib.bracketIpv6 "${cfg.tcp-to-unix.cfg.origin.host}:${toString cfg.tcp-to-unix.origin.port}"}
+      http_access allow localhost manager
+      http_access deny manager
       ${optionalString cfg.health-check.enable ''
         acl my_squid_health_check_localhost src 127.0.0.1/32 ::1/128
         http_access allow my_squid_health_check_localhost manager
@@ -80,11 +66,6 @@ in {
         enable = mkOption {
           type = types.bool;
           default = true;
-        };
-        health-check.enable = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Check Squid's local Cache Manager info endpoint before the sleep-on-idle proxy starts forwarding traffic.";
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
@@ -276,9 +257,6 @@ in {
       enabled);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
-        # Run outside the frozen workload slice while the proxy holds the freeze unit active.
-        ${cfg.sleep-on-idle-id}.health-check.commands =
-          optional cfg.health-check.enable (getExe healthChecks.${name});
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           systemd-services = [
             cfg.serviceName
