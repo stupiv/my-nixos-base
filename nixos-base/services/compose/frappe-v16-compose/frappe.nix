@@ -85,8 +85,8 @@ in {
         is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
       in [
         {
-          assertion = cfg.frappe.base.tag == cfg.frappe.build.tag;
-          message = "Frappe base and build image tags must match.";
+          assertion = cfg.frappe.branch == cfg.frappe.build.tag;
+          message = "Frappe framework ref and base/build image tags must match."
         }
         {
           assertion = !(builtins.hasAttr "frappe" cfg.frappe.apps);
