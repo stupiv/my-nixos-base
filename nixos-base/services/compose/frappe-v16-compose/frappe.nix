@@ -85,8 +85,8 @@ in {
         is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
       in [
         {
-          assertion = cfg.frappe.branch == cfg.frappe.build.tag;
-          message = "Frappe framework ref and base/build image tags must match.";
+          assertion = cfg.frappe.base.tag == cfg.frappe.branch && cfg.frappe.branch == cfg.frappe.build.tag;
+          message = "Frappe base image tag, framework ref, and build image tag must match. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
         }
         {
           assertion = !(builtins.hasAttr "frappe" cfg.frappe.apps);
