@@ -191,7 +191,7 @@ in {
             default = cfg.frappe.base.tag;
             readOnly = true;
             description = "Frappe framework Git ref, fixed by the base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
-            example = "version-16";
+            example = "v16.26.2";
           };
           base = {
             tag = mkOption {
