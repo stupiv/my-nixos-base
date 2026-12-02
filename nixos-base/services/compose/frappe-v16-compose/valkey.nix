@@ -25,7 +25,10 @@ in {
         redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
         redisPackageName = redisPackage.pname or (getName redisPackage);
         redisPackageVersion = redisPackage.version or "unknown";
-        searchModuleVersion = cfg.valkey.cache.search.version;
+        searchModuleVersion =
+          if cfg.valkey.cache.search.version == null
+          then null
+          else removePrefix "v" cfg.valkey.cache.search.version;
         displayHelpdeskVersion = if helpdeskVersion == null then "unknown" else helpdeskVersion;
         hasRedisSearch =
           redisPackageName == "redis"
