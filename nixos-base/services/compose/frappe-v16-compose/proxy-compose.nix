@@ -8,6 +8,10 @@ with lib; let
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   config = mkIf (enabled != {}) {
+    assertions = mapAttrsToList (name: cfg: {
+      assertion = outerCfg.myOpt.squid.${name}.egress-restriction.fqdns != [];
+      message = "myOpt.frappe-v16-compose.${name} requires at least one Squid egress FQDN for the website readiness check.";
+    }) enabled;
     myOpt.proxy-compose =
       mapAttrs' (name: cfg: (nameValuePair cfg.proxy-compose-id (mkMerge [
         cfg.modules.proxy-compose
