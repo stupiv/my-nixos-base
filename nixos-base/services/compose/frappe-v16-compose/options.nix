@@ -325,7 +325,7 @@ in {
               type = types.bool;
               default = let
                 helpdesk = cfg.frappe.apps.helpdesk or null;
-                redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
+                redisPackage = cfg.modules.valkey.modules.services.redis.package;
                 redisPackageName = redisPackage.pname or (getName redisPackage);
               in helpdesk != null && helpdesk.enable && redisPackageName == "valkey";
               readOnly = true;
