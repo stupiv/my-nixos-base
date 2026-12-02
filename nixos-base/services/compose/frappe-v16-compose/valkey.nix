@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
@@ -27,6 +28,9 @@ in {
             "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:${queueSocketDir}:rootidmap"
             "--bind=${cfg.valkey.queue.stateDir}:${queueDataDir}:rootidmap"
           ];
+          config = mkIf (builtins.hasAttr "helpdesk" cfg.frappe.apps && cfg.frappe.apps.helpdesk.enable) {
+            services.redis.package = mkForce pkgs.redis;
+          };
         };
       })
       enabled);
