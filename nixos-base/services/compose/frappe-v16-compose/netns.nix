@@ -16,7 +16,7 @@ in {
             # enable = !cfg.workaround.no-squid;
             set-network-namespace = {
               oci-containers = cfg.oci-containers;
-              systemd-services = ["frappe-${name}-squid-health-check"];
+              systemd-services = [];
               nixos-containers = [];
             };
           }

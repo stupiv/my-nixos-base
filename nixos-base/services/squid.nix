@@ -91,17 +91,23 @@ in {
           type = types.bool;
           default = true;
         };
+        health-check.serviceName = mkOption {
+          type = types.singleLineStr;
+          default = "squid-${name}-health-check";
+          readOnly = true;
+        };
         health-check.command = mkOption {
           type = types.singleLineStr;
           default = getExe (pkgs.writeShellApplication {
             name = "squid-health-check-${name}";
-            runtimeInputs = [pkgs.coreutils pkgs.curl];
+            runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.systemd];
             text = ''
               ${optionalString (cfg.egress-restriction.fqdns == []) ''
                 echo "No FQDNs are configured for the Squid health check." >&2
                 exit 1
               ''}
               while true; do
+                systemd-notify --pid=$$ EXTEND_TIMEOUT_USEC=30000000
                 pids=()
                 ${concatMapStringsSep "\n" (fqdn: ''
                   curl \
@@ -121,6 +127,7 @@ in {
                 done
                 if (( status == 0 )); then
                   echo "Squid egress is healthy."
+                  systemd-notify --pid=$$ --ready
                   exit 0
                 fi
                 echo "Squid egress is not ready; retrying in 5 seconds..." >&2
@@ -211,6 +218,13 @@ in {
     ]) enabled);
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: {
+        ${cfg.health-check.serviceName} = {
+          serviceConfig = {
+            Type = "notify";
+            RemainAfterExit = true;
+            ExecStart = cfg.health-check.command;
+          };
+        };
         ${cfg.serviceName} = {
           after = ["network-online.target" "nss-lookup.target"];
           wants = ["network-online.target"];
@@ -285,6 +299,7 @@ in {
         ${cfg.netns-id}.set-network-namespace = {
           systemd-services = [
             cfg.unix-to-tcp.cfg.proxy.serviceName
+            cfg.health-check.serviceName
           ];
         };
       })
@@ -294,6 +309,7 @@ in {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           systemd-services = [
             cfg.serviceName
+            cfg.health-check.serviceName
             cfg.tcp-to-unix.cfg.proxy.serviceName
             cfg.unix-to-tcp.cfg.proxy.serviceName
           ];
