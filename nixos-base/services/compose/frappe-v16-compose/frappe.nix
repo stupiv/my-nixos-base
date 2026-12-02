@@ -100,6 +100,10 @@ in {
           assertion = cfg.valkey.cache.serverName != cfg.valkey.queue.serverName;
           message = "Valkey cache and queue server names must be different.";
         }
+        {
+          assertion = outerCfg.myOpt.squid.${name}.egress-restriction.fqdns != [];
+          message = "myOpt.frappe-v16-compose.${name} requires at least one Squid egress FQDN before its Frappe tasks can run.";
+        }
       ] ++ map (app: {
         assertion = !has-enabled-app app || is-v16-tag cfg.frappe.apps.${app}.branch;
         message = "${app} must use a v16.x.y version tag.";
@@ -132,6 +136,8 @@ in {
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
+        squidHealthCheckServiceName = "frappe-${name}-squid-health-check";
+        squidServiceUnit = "${outerCfg.myOpt.squid.${name}.serviceName}.service";
       in {
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
@@ -153,6 +159,14 @@ in {
               if cfg.frappe.readOnlyMode
               then (getExe (pkgs.writeShellScript "frappe-bench-store-readonly" (builtins.readFile ./bench-readonly.sh)))
               else [frappe-bench-store];
+          };
+        };
+        ${squidHealthCheckServiceName} = {
+          requires = [squidServiceUnit];
+          after = [squidServiceUnit];
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = outerCfg.myOpt.squid.${name}.health-check.command;
           };
         };
       })
@@ -238,6 +252,14 @@ in {
         };
       })
       enabled
+      ++ mapAttrsToList (name: cfg:
+        genAttrs
+          (map (containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName) cfg.oci-containers)
+          (_: {
+            requires = ["frappe-${name}-squid-health-check.service"];
+            after = ["frappe-${name}-squid-health-check.service"];
+          })
+      ) enabled
     );
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let

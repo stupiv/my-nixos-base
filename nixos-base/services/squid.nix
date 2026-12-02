@@ -15,7 +15,8 @@ with lib; let
       cache_dir ufs /var/lib/${cfg.StateDirectory} 100 16 256
       pid_filename /run/${cfg.RuntimeDirectory}/squid.pid
 
-      http_port [${cfg.tcp-to-unix.cfg.origin.host}]:${toString cfg.tcp-to-unix.cfg.origin.port}
+      http_port ${pkgs.myLib.bracketIpv6 "${cfg.tcp-to-unix.cfg.origin.host}:${toString cfg.tcp-to-unix.origin.port}"}
+      http_access deny manager
       ${optionalString cfg.egress-restriction.enable ''
         acl my_squid_connect method CONNECT
         acl my_squid_https_port port 443
@@ -89,6 +90,39 @@ in {
         validateConfig = mkOption {
           type = types.bool;
           default = true;
+        };
+        health-check.command = mkOption {
+          type = types.singleLineStr;
+          default = getExe (pkgs.writeShellApplication {
+            name = "squid-health-check-${name}";
+            runtimeInputs = [pkgs.curl];
+            text = ''
+              pids=()
+              ${optionalString (cfg.egress-restriction.fqdns == []) ''
+                echo "No FQDNs are configured for the Squid health check." >&2
+                exit 1
+              ''}
+              ${concatMapStringsSep "\n" (fqdn: ''
+                curl \
+                  --silent \
+                  --show-error \
+                  --noproxy "" \
+                  --proxy ${escapeShellArg cfg.environment.HTTP_PROXY} \
+                  --connect-timeout 3 \
+                  --max-time 10 \
+                  --output /dev/null \
+                  ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
+                pids+=("$!")
+              '') cfg.egress-restriction.fqdns}
+              status=0
+              for pid in "''${pids[@]}"; do
+                wait "$pid" || status=1
+              done
+              exit "$status"
+            '';
+          });
+          readOnly = true;
+          description = "Check HTTPS connectivity to every configured egress FQDN through this Squid instance.";
         };
         egress-restriction = {
           enable = mkOption {
