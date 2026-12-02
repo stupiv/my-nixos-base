@@ -136,8 +136,6 @@ in {
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
-        squidHealthCheckServiceName = "frappe-${name}-squid-health-check";
-        squidServiceUnit = "${outerCfg.myOpt.squid.${name}.serviceName}.service";
       in {
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
@@ -159,14 +157,6 @@ in {
               if cfg.frappe.readOnlyMode
               then (getExe (pkgs.writeShellScript "frappe-bench-store-readonly" (builtins.readFile ./bench-readonly.sh)))
               else [frappe-bench-store];
-          };
-        };
-        ${squidHealthCheckServiceName} = {
-          requires = [squidServiceUnit];
-          after = [squidServiceUnit];
-          serviceConfig = {
-            Type = "oneshot";
-            ExecStart = outerCfg.myOpt.squid.${name}.health-check.command;
           };
         };
       })
@@ -252,12 +242,14 @@ in {
         };
       })
       enabled
-      ++ mapAttrsToList (name: cfg:
+      ++ mapAttrsToList (name: cfg: let
+        squidHealthCheckUnit = "${outerCfg.myOpt.squid.${name}.health-check.serviceName}.service";
+      in
         genAttrs
           (map (containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName) cfg.oci-containers)
           (_: {
-            requires = ["frappe-${name}-squid-health-check.service"];
-            after = ["frappe-${name}-squid-health-check.service"];
+            requires = [squidHealthCheckUnit];
+            after = [squidHealthCheckUnit];
           })
       ) enabled
     );

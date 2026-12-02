@@ -91,34 +91,58 @@ in {
           type = types.bool;
           default = true;
         };
+        health-check.serviceName = mkOption {
+          type = types.singleLineStr;
+          default = "squid-${name}-health-check";
+          readOnly = true;
+        };
+        health-check.timeout = mkOption {
+          type = types.ints.positive;
+          default = 10 * 60;
+          description = "Maximum time in seconds to wait for all configured egress FQDNs to become reachable.";
+        };
         health-check.command = mkOption {
           type = types.singleLineStr;
           default = getExe (pkgs.writeShellApplication {
             name = "squid-health-check-${name}";
-            runtimeInputs = [pkgs.curl];
+            runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.systemd];
             text = ''
-              pids=()
               ${optionalString (cfg.egress-restriction.fqdns == []) ''
                 echo "No FQDNs are configured for the Squid health check." >&2
                 exit 1
               ''}
-              ${concatMapStringsSep "\n" (fqdn: ''
-                curl \
-                  --silent \
-                  --show-error \
-                  --noproxy "" \
-                  --proxy ${escapeShellArg cfg.environment.HTTP_PROXY} \
-                  --connect-timeout 3 \
-                  --max-time 10 \
-                  --output /dev/null \
-                  ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
-                pids+=("$!")
-              '') cfg.egress-restriction.fqdns}
-              status=0
-              for pid in "''${pids[@]}"; do
-                wait "$pid" || status=1
+              start=$SECONDS
+              while true; do
+                pids=()
+                ${concatMapStringsSep "\n" (fqdn: ''
+                  curl \
+                    --silent \
+                    --show-error \
+                    --noproxy "" \
+                    --proxy ${escapeShellArg cfg.environment.HTTP_PROXY} \
+                    --connect-timeout 3 \
+                    --max-time 10 \
+                    --output /dev/null \
+                    ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
+                  pids+=("$!")
+                '') cfg.egress-restriction.fqdns}
+                status=0
+                for pid in "''${pids[@]}"; do
+                  wait "$pid" || status=1
+                done
+                if (( status == 0 )); then
+                  echo "Squid egress is healthy."
+                  systemd-notify --pid=$$ --ready
+                  exit 0
+                fi
+                elapsed=$((SECONDS - start))
+                if (( elapsed >= ${toString cfg.health-check.timeout} )); then
+                  echo "Squid egress did not become healthy within ${toString cfg.health-check.timeout} seconds." >&2
+                  exit 1
+                fi
+                echo "Squid egress is not ready; retrying in 5 seconds..." >&2
+                sleep 5
               done
-              exit "$status"
             '';
           });
           readOnly = true;
@@ -204,6 +228,14 @@ in {
     ]) enabled);
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: {
+        ${cfg.health-check.serviceName} = {
+          serviceConfig = {
+            Type = "notify";
+            RemainAfterExit = true;
+            TimeoutStartSec = "${toString (cfg.health-check.timeout + 15)}s";
+            ExecStart = cfg.health-check.command;
+          };
+        };
         ${cfg.serviceName} = {
           after = ["network-online.target" "nss-lookup.target"];
           wants = ["network-online.target"];
@@ -278,6 +310,7 @@ in {
         ${cfg.netns-id}.set-network-namespace = {
           systemd-services = [
             cfg.unix-to-tcp.cfg.proxy.serviceName
+            cfg.health-check.serviceName
           ];
         };
       })
@@ -287,6 +320,7 @@ in {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           systemd-services = [
             cfg.serviceName
+            cfg.health-check.serviceName
             cfg.tcp-to-unix.cfg.proxy.serviceName
             cfg.unix-to-tcp.cfg.proxy.serviceName
           ];
