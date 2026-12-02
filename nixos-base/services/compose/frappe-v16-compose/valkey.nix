@@ -27,9 +27,10 @@ in {
         redisPackageVersion = redisPackage.version or "unknown";
         searchModuleVersion = cfg.valkey.cache.search.version;
         displayHelpdeskVersion = if helpdeskVersion == null then "unknown" else helpdeskVersion;
-        hasRedisSearch = redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0.0";
+        hasRedisSearch = redisPackageName == "redis" && isSemanticVersion redisPackageVersion && versionAtLeast redisPackageVersion "8.0.0";
         hasValkeySearch =
           redisPackageName == "valkey"
+          && isSemanticVersion redisPackageVersion
           && versionAtLeast redisPackageVersion "9.1.0"
           && cfg.valkey.cache.search.module != null
           && searchModuleVersion != null
@@ -83,6 +84,8 @@ in {
     myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: let
         cacheServerName = cfg.valkey.cache.serverName;
         queueServerName = cfg.valkey.queue.serverName;
+        redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
+        redisPackageName = redisPackage.pname or (getName redisPackage);
         cacheSocketDir = "/run/redis-${cacheServerName}";
         queueSocketDir = "/run/redis-${queueServerName}";
       in {
@@ -101,7 +104,7 @@ in {
                 unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
-                settings.loadmodule = optional (cfg.valkey.cache.search.module != null) cfg.valkey.cache.search.module;
+                settings.loadmodule = optional (redisPackageName == "valkey" && cfg.valkey.cache.search.module != null) cfg.valkey.cache.search.module;
               };
               ${queueServerName} = {
                 enable = true;
