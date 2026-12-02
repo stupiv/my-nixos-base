@@ -187,16 +187,14 @@ in {
             description = "Applications installed in the bench, keyed by app name.";
           };
           branch = mkOption {
-            type = types.singleLineStr;
-            default = cfg.frappe.base.tag;
-            readOnly = true;
-            description = "Frappe framework Git ref, fixed by the base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+            type = types.strMatching "^v16\\.[0-9]+\\.[0-9]+$";
+            description = "Frappe framework Git ref; it must match the base and build image tags. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
             example = "v16.26.2";
           };
           base = {
             tag = mkOption {
               type = types.strMatching "^v16\.[0-9]+\.[0-9]+$";
-              description = "Frappe base image tag, for example v16.26.2; the framework branch follows it.";
+              description = "Frappe base image tag; it must match the Frappe framework ref and build image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
               example = "v16.26.2";
             };
             image = mkOption {
