@@ -19,7 +19,7 @@ in {
             sleep-on-idle = {
               health-check.path = "/api/method/ping";
               health-check.commands = [
-                "${pkgs.curl}/bin/curl --fail --silent --show-error --noproxy '*' --connect-timeout 3 --max-time 5 --output /dev/null ${escapeShellArg \"http://${outerCfg.myOpt.squid.${name}.unix-to-tcp.cfg.proxy.ip-socket}/squid-internal-mgr/info\"}";
+                "${pkgs.curl}/bin/curl --fail --silent --show-error --noproxy '*' --connect-timeout 3 --max-time 5 --output /dev/null ${escapeShellArg "http://${outerCfg.myOpt.squid.${name}.unix-to-tcp.cfg.proxy.ip-socket}/squid-internal-mgr/info"}";
               ];
               endpoints.default = {
                 origin = {
