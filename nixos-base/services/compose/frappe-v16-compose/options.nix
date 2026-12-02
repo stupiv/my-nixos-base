@@ -180,7 +180,7 @@ in {
                 branch = mkOption {
                   type = types.singleLineStr;
                   description = "Git branch or tag to build for this app.";
-                  example = "version-16";
+                  example = "v16.26.2";
                 };
               };
             }));
@@ -190,7 +190,7 @@ in {
             type = types.singleLineStr;
             default = cfg.frappe.base.tag;
             readOnly = true;
-            description = "Frappe framework branch, fixed by the base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+            description = "Frappe framework Git ref, fixed by the base image tag. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
             example = "version-16";
           };
           base = {
