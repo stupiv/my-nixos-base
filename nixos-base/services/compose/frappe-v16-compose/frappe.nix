@@ -86,7 +86,7 @@ in {
       in [
         {
           assertion = cfg.frappe.branch == cfg.frappe.build.tag;
-          message = "Frappe framework ref and base/build image tags must match."
+          message = "Frappe framework ref and base/build image tags must match.";
         }
         {
           assertion = !(builtins.hasAttr "frappe" cfg.frappe.apps);
