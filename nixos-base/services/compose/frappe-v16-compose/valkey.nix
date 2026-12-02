@@ -25,16 +25,23 @@ in {
         redisPackage = cfg.modules.valkey.modules.services.redis.package or pkgs.redis;
         redisPackageName = redisPackage.pname or (getName redisPackage);
         redisPackageVersion = redisPackage.version or "unknown";
+        searchModuleVersion = cfg.valkey.cache.search.version;
         displayHelpdeskVersion = if helpdeskVersion == null then "unknown" else helpdeskVersion;
-        helpdeskUsesRedisSearch = helpdeskVersion != null && versionAtLeast helpdeskVersion "1.4.0";
+        hasRedisSearch = redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0.0";
+        hasValkeySearch =
+          redisPackageName == "valkey"
+          && versionAtLeast redisPackageVersion "9.1.0"
+          && cfg.valkey.cache.search.module != null
+          && searchModuleVersion != null
+          && versionAtLeast searchModuleVersion "1.3.0";
       in [
         {
           assertion = !helpdeskEnabled || helpdeskVersion != null;
-          message = "Frappe Helpdesk requires a semantic version when its source branch is not a version tag.";
+          message = "Set frappe.apps.helpdesk.version when its branch is not an exact version tag.";
         }
         {
-          assertion = !helpdeskUsesRedisSearch || (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0");
-          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires RediSearch; configure Redis 8.0 or newer for the cache server (current package: ${redisPackageName} ${redisPackageVersion}).";
+          assertion = !helpdeskEnabled || hasRedisSearch || hasValkeySearch;
+          message = "Frappe Helpdesk ${displayHelpdeskVersion} requires Redis Search. Use Redis 8.0 or newer, or Valkey 9.1.0 or newer with Valkey Search 1.3.0 or newer loaded through valkey.cache.search.module.";
         }
       ]
     ) enabled);
@@ -94,6 +101,7 @@ in {
                 unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
+                settings.loadmodule = optional (cfg.valkey.cache.search.module != null) cfg.valkey.cache.search.module;
               };
               ${queueServerName} = {
                 enable = true;
