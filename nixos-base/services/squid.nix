@@ -211,7 +211,7 @@ in {
           environment.TMPDIR = "%t/${cfg.RuntimeDirectory}";
           serviceConfig = {
             Type = "notify";
-            NotifyAccess = "main";
+            NotifyAccess = "all";
             DynamicUser = true;
             User = "squid-${name}";
             Group = "squid-${name}";
