@@ -7,6 +7,22 @@
 with lib; let
   outerCfg = config;
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.squid;
+  healthChecks = mapAttrs (name: cfg:
+    pkgs.writeShellApplication {
+      name = "squid-health-check-${name}";
+      runtimeInputs = [pkgs.curl];
+      text = ''
+        curl \
+          --fail \
+          --silent \
+          --show-error \
+          --max-time 5 \
+          --noproxy '*' \
+          --output /dev/null \
+          ${escapeShellArg "http://[${cfg.tcp-to-unix.cfg.origin.host}]:${toString cfg.tcp-to-unix.origin.port}/squid-internal-mgr/info"}
+      '';
+    })
+    (filterAttrs (_: cfg: cfg.health-check.enable) enabled);
   configFiles = mapAttrs (name: cfg: let
     text = ''
       cache_log stdio:/var/log/squid-${name}/cache.log
@@ -16,6 +32,12 @@ with lib; let
       pid_filename /run/${cfg.RuntimeDirectory}/squid.pid
 
       http_port [${cfg.tcp-to-unix.cfg.origin.host}]:${toString cfg.tcp-to-unix.cfg.origin.port}
+      ${optionalString cfg.health-check.enable ''
+        acl my_squid_health_check_localhost src 127.0.0.1/32 ::1/128
+        acl my_squid_health_check_info urlpath_regex ^/squid-internal-mgr/info$
+        http_access allow my_squid_health_check_localhost my_squid_health_check_info
+        http_access deny my_squid_health_check_info
+      ''}
       ${optionalString cfg.egress-restriction.enable ''
         acl my_squid_connect method CONNECT
         acl my_squid_https_port port 443
@@ -59,6 +81,11 @@ in {
         enable = mkOption {
           type = types.bool;
           default = true;
+        };
+        health-check.enable = mkOption {
+          type = types.bool;
+          default = false;
+          description = "Check Squid's local Cache Manager info endpoint after startup.";
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
@@ -190,6 +217,7 @@ in {
             WorkingDirectory = "%S/${cfg.StateDirectory}";
             ExecStartPre = "${cfg.package}/bin/squid --foreground -z -f ${configFiles.${name}}";
             ExecStart = "${cfg.package}/bin/squid --foreground -YCs -f ${configFiles.${name}}";
+            ExecStartPost = optional cfg.health-check.enable (getExe healthChecks.${name});
             KillMode = "mixed";
             Restart = "on-failure";
             NoNewPrivileges = true;
