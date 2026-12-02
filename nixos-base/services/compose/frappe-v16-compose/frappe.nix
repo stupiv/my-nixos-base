@@ -66,14 +66,6 @@ with lib; let
     text = builtins.readFile ./frappe-bench-store.sh;
   });
 
-  container-run = cfg: getExe (pkgs.writeShellApplication {
-    name = cfg.frappe.runner;
-    runtimeInputs = with pkgs; [podman coreutils];
-    text = ''
-      CONTAINER=${escapeShellArg cfg.frappe.backend.containerName}
-    '' + builtins.readFile ./container-run.sh;
-  });
-
   bench-init-script = pkgs.writeScript "bench-init.sh" (builtins.readFile ./bench-init.sh);
   create-site-script = pkgs.writeScript "create-site.sh" (builtins.readFile ./create-site.sh);
   migrate-script = pkgs.writeScript "migrate.sh" (builtins.readFile ./migrate.sh);
@@ -135,8 +127,6 @@ in {
         "z '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
       ])
       enabled);
-
-    environment.systemPackages = mapAttrsToList (_: cfg: container-run cfg) enabled;
 
     virtualisation.oci-containers.backend = "podman";
     systemd.services = mkMerge (
