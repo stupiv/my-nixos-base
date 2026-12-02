@@ -77,6 +77,7 @@ stdenv.mkDerivation (finalAttrs: {
     tar -xOf "$imageRoot/$layer" usr/lib/valkey/libsearch.so \
       > "$out/lib/libsearch.so"
 
+    chmod 755 "$out/lib/libsearch.so"
     test -s "$out/lib/libsearch.so"
     runHook postInstall
   '';
