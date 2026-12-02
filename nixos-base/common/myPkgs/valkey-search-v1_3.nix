@@ -163,7 +163,7 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     install -Dm755 libsearch.so "$out/lib/libsearch.so"
     install -Dm644 ../LICENSE "$out/share/licenses/valkey-search/LICENSE"
-    if readelf -d "$out/lib/libsearch.so" | grep NEEDED | grep -E 'lib(absl|grpc|protobuf|stdc\\+\\+|re2|gtest)'; then
+    if readelf -d "$out/lib/libsearch.so" | grep NEEDED | grep -E 'lib(absl|grpc|protobuf|stdc\+\+|re2|gtest)'; then
       exit 1
     fi
   '';
@@ -186,7 +186,7 @@ stdenv.mkDerivation (finalAttrs: {
     test "$(valkey-cli -s "$socket" -e FT.CREATE smoke ON HASH PREFIX 1 doc: SCHEMA title TEXT)" = OK
     test "$(valkey-cli -s "$socket" -e HSET doc:1 title hello)" = 1
     result="$(valkey-cli -s "$socket" --raw -e FT.SEARCH smoke hello NOCONTENT)"
-    test "$result" = "$(printf '1\\ndoc:1')"
+    test "$result" = "$(printf '1\ndoc:1')"
     touch "$out"
   '';
 
