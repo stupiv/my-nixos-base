@@ -40,9 +40,11 @@ in {
           && searchModuleVersion != null
           && isSemanticVersion redisPackageVersion
           && isSemanticVersion searchModuleVersion
+          && versionAtLeast searchModuleVersion "1.2.0"
+          && versionOlder searchModuleVersion "1.4.0"
           && (
             (versionAtLeast searchModuleVersion "1.3.0" && versionAtLeast redisPackageVersion "9.1.0")
-            || (versionAtLeast searchModuleVersion "1.2.0" && versionOlder searchModuleVersion "1.3.0" && versionAtLeast redisPackageVersion "9.0.1")
+            || (versionOlder searchModuleVersion "1.3.0" && versionAtLeast redisPackageVersion "9.0.1")
           );
       in [
         {
