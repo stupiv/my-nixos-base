@@ -171,6 +171,12 @@ in {
                   description = "Install this app in the bench.";
                   example = false;
                 };
+                version = mkOption {
+                  type = types.nullOr (types.strMatching "^v?[0-9]+\\.[0-9]+\\.[0-9]+$");
+                  default = null;
+                  description = "Semantic version of this app when its branch is not a version tag.";
+                  example = "1.4.0";
+                };
                 url = mkOption {
                   type = types.singleLineStr;
                   default = "https://github.com/frappe/${name}";
