@@ -63,7 +63,7 @@ stdenv.mkDerivation (finalAttrs: {
         while IFS= read -r layer; do
           if tar -tf "$imageRoot/$layer" |
             grep -Fxq 'usr/lib/valkey/libsearch.so'; then
-            printf '%s\\n' "$layer"
+            printf '%s\n' "$layer"
             break
           fi
         done
@@ -74,7 +74,7 @@ stdenv.mkDerivation (finalAttrs: {
       exit 1
     fi
 
-    tar -xOf "$imageRoot/$layer" usr/lib/valkey/libsearch.so \\
+    tar -xOf "$imageRoot/$layer" usr/lib/valkey/libsearch.so \
       > "$out/lib/libsearch.so"
 
     test -s "$out/lib/libsearch.so"
@@ -89,8 +89,8 @@ stdenv.mkDerivation (finalAttrs: {
     socket="$TMPDIR/valkey.sock"
     trap 'status=$?; valkey-cli -s "$socket" shutdown nosave >/dev/null 2>&1 || true; if test "$status" -ne 0; then cat "$TMPDIR/valkey.log"; fi' EXIT
 
-    valkey-server --port 0 --unixsocket "$socket" --save "" --appendonly no \\
-      --daemonize yes --pidfile "$TMPDIR/valkey.pid" --logfile "$TMPDIR/valkey.log" \\
+    valkey-server --port 0 --unixsocket "$socket" --save "" --appendonly no \
+      --daemonize yes --pidfile "$TMPDIR/valkey.pid" --logfile "$TMPDIR/valkey.log" \
       --loadmodule ${finalAttrs.finalPackage}/lib/libsearch.so
     for attempt in $(seq 1 30); do
       if valkey-cli -s "$socket" ping >/dev/null 2>&1; then break; fi
@@ -100,7 +100,7 @@ stdenv.mkDerivation (finalAttrs: {
     test "$(valkey-cli -s "$socket" -e FT.CREATE smoke ON HASH PREFIX 1 doc: SCHEMA title TEXT)" = OK
     test "$(valkey-cli -s "$socket" -e HSET doc:1 title hello)" = 1
     result="$(valkey-cli -s "$socket" --raw -e FT.SEARCH smoke hello NOCONTENT)"
-    test "$result" = "$(printf '1\\ndoc:1')"
+    test "$result" = "$(printf '1\ndoc:1')"
     touch "$out"
   '';
 
