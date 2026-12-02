@@ -34,9 +34,8 @@ with lib; let
       http_port [${cfg.tcp-to-unix.cfg.origin.host}]:${toString cfg.tcp-to-unix.cfg.origin.port}
       ${optionalString cfg.health-check.enable ''
         acl my_squid_health_check_localhost src 127.0.0.1/32 ::1/128
-        acl my_squid_health_check_info urlpath_regex ^/squid-internal-mgr/info$
-        http_access allow my_squid_health_check_localhost my_squid_health_check_info
-        http_access deny my_squid_health_check_info
+        http_access allow my_squid_health_check_localhost manager
+        http_access deny manager
       ''}
       ${optionalString cfg.egress-restriction.enable ''
         acl my_squid_connect method CONNECT
