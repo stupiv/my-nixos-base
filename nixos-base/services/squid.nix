@@ -84,7 +84,7 @@ in {
         health-check.enable = mkOption {
           type = types.bool;
           default = false;
-          description = "Check Squid's local Cache Manager info endpoint after startup.";
+          description = "Check Squid's local Cache Manager info endpoint before the sleep-on-idle proxy starts forwarding traffic.";
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
