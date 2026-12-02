@@ -72,11 +72,6 @@ let
     highwayhash
   ];
 
-  # The upstream CMake files use find_package() and find_path() directly.
-  # Include all split outputs so both CMake config files and headers are found.
-  cmakePrefixPath =
-    lib.concatStringsSep ":"
-      (map toString (lib.concatMap lib.getOutputs dependencies));
 in
 stdenv.mkDerivation {
   pname = "valkey-search";
@@ -102,7 +97,6 @@ stdenv.mkDerivation {
       -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
       -DBUILD_UNIT_TESTS=OFF \
       -DWITH_SUBMODULES_SYSTEM=ON \
-      -DCMAKE_PREFIX_PATH=${lib.escapeShellArg cmakePrefixPath}
     runHook postConfigure
   '';
 
