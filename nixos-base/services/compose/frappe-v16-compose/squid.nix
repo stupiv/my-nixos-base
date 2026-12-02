@@ -13,6 +13,7 @@ in {
           cfg.modules.squid
           {
             enable = true;
+            health-check.enable = true;
             # enable = !cfg.workaround.no-squid;
             inherit (cfg) netns-id sleep-on-idle-id;
           }
