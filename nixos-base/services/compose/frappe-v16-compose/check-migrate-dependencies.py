@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
+import os
 import sys
 
 import frappe
 import redis
 
 site, cache_socket, queue_socket = sys.argv[1:]
-frappe.init(site, sites_path="sites")
+os.chdir("sites")
+frappe.init(site)
 
 try:
     frappe.connect()

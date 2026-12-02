@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import socket
 import sys
 
@@ -6,6 +7,7 @@ import frappe
 import redis
 
 frappe_socket, site, sites_path, cache_socket, queue_socket = sys.argv[1:]
+os.chdir(sites_path)
 
 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
     connection.settimeout(5)
