@@ -84,14 +84,12 @@ in {
             enable = true;
             health-check.path = "/";
             endpoints.default = {
+              netns-id = cfg.netns-id;
               origin = {
                 host = cfg.oci-container-cfg.environment.CAMOFOX_BIND_HOST;
                 port = toInt cfg.oci-container-cfg.environment.CAMOFOX_PORT;
               };
               proxy = mkMerge [
-                {
-                  inherit (cfg) netns-id;
-                }
                 (optionalAttrs (cfg.netns-id == null) {
                   inherit (cfg.modules.sleep-on-idle.endpoints.default.proxy) port;
                 })
