@@ -298,7 +298,8 @@ in {
           proxy.ip-socket = cfg.unix-socket;
         };
         ${cfg.unix-to-tcp.id} = {
-          proxy = cfg.unix-to-tcp.proxy // {netns-id = cfg.netns-id;};
+          inherit (cfg) netns-id;
+          proxy = cfg.unix-to-tcp.proxy;
           origin = {
             inherit (cfg.tcp-to-unix.cfg.proxy) serviceName ip-socket;
           };

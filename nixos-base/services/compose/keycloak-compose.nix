@@ -134,11 +134,9 @@ in {
             modules.sleep-on-idle = {
               health-check.path = "/";
               endpoints.default = {
+                inherit (cfg) netns-id;
                 origin = {
                   inherit (outerCfg.myOpt.keycloak.${cfg.keycloak-id}) host port;
-                };
-                proxy = {
-                  inherit (cfg) netns-id;
                 };
               };
               set-cgroup-parent.systemd-services = [];

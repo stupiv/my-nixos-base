@@ -4,8 +4,8 @@
 
 ## Shared primitives
 
-- **Network namespaces** (`netns.nix`) create named network namespaces and can attach systemd services and sockets, OCI containers, or NixOS containers.
-- **Socket proxies** (`systemd-socket-proxyd.nix`) bridge Unix or TCP sockets to service endpoints; their proxy service and listening socket can share a network namespace through `proxy.netns-id`.
+- **Network namespaces** (`netns.nix`) create named network namespaces and can attach systemd services and sockets, OCI containers, or NixOS containers. Namespace setup runs before socket activation.
+- **Socket proxies** (`systemd-socket-proxyd.nix`) bridge Unix or TCP sockets to service endpoints; set an endpoint's `netns-id` to place its proxy service and listening socket in a network namespace.
 - **Sleep-on-idle** activates a proxy on demand, checks application readiness, and freezes the workload's cgroup after the idle timeout. See its [dedicated guide](sleep-on-idle/README.md).
 - **Proxy composition** (`proxy-compose.nix`) connects application endpoints to Caddy and optional Cloudflared ingress.
 - **Squid and environment injection** (`squid.nix`, `set-env-vars.nix`) support explicitly configured outbound proxy access for isolated workloads.

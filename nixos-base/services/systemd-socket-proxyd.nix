@@ -8,7 +8,7 @@
 with lib; let
   outerCfg = config;
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.systemd-socket-proxyd;
-  netnsEnabled = filterAttrs (name: cfg: cfg.proxy.netns-id != null) enabled;
+  netnsEnabled = filterAttrs (name: cfg: cfg.netns-id != null) enabled;
   inherit (pkgs.myLib) mkEndpointOpt;
 in {
   imports = [
@@ -35,6 +35,10 @@ in {
               type = types.singleLineStr;
             };
           };
+        netns-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+          default = null;
+        };
         proxy =
           mkEndpointOpt {
             cfg = cfg.proxy;
@@ -44,11 +48,6 @@ in {
             serviceName = mkOption {
               type = types.singleLineStr;
               default = name;
-            };
-            netns-id = mkOption {
-              type = types.nullOr types.singleLineStr;
-              default = null;
-              description = "Network namespace for the proxy service and its listening socket.";
             };
           };
       };
@@ -79,7 +78,7 @@ in {
       enabled);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.proxy.netns-id}.set-network-namespace = {
+        ${cfg.netns-id}.set-network-namespace = {
           systemd-services = [cfg.proxy.serviceName];
           systemd-sockets = [cfg.proxy.serviceName];
         };
