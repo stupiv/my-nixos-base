@@ -76,13 +76,12 @@ in {
       })
       enabled);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg:
-      optionalAttrs (cfg.proxy.netns-id != null) {
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.proxy.netns-id}.set-network-namespace = {
           systemd-services = [cfg.proxy.serviceName];
           systemd-sockets = [cfg.proxy.serviceName];
         };
       })
-      enabled);
+      (filterAttrs (name: cfg: cfg.proxy.netns-id != null) enabled));
   };
 }
