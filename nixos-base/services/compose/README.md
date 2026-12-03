@@ -11,7 +11,7 @@ Before enabling an instance, check the module for required packages, ports, stat
 ## Active compositions
 
 - **Frappe v16** runs a multi-container Frappe/ERPNext stack with readiness-gated startup, active health checks, and a per-instance runner for commands and scripts inside the backend container. Its build, runtime, storage, and read-only deployment behavior are documented in the [Frappe guide](frappe-v16-compose/README.md).
-- **Hermes Agent** wires the agent to supporting services and an on-demand endpoint. Review its required options in `hermes-agent-compose.nix` and `hermes-agent.nix` before enabling it.
+- **Hermes Agent** wires the agent to supporting services and an on-demand endpoint. Its sleep-on-idle endpoint inherits the agent container's `netns-id`, keeping the activation socket and proxy service in the same network namespace. Review its required options in `hermes-agent-compose.nix` and `hermes-agent.nix` before enabling it.
 - **Keycloak** composes Keycloak and PostgreSQL in a NixOS container and can publish the service through the shared proxy modules.
 - **n8n** runs an OCI container with persistent data directories, a SOPS environment file, readiness checking, and proxy configuration. Its instance options include a required schedule workaround setting; configure the image, hostname, port, paths, and secret explicitly.
 - **Plausible** runs Plausible, PostgreSQL, and ClickHouse in a NixOS container. Supply package selections and persistent state paths for all three components.

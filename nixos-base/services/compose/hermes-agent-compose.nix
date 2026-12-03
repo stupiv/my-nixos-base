@@ -55,8 +55,11 @@ in {
           {
             enable = true;
             health-check.path = "/";
-            endpoints.default.origin = {
-              inherit (outerCfg.myOpt.hermes-agent.${cfg.hermes-agent-id}) host port;
+            endpoints.default = {
+              netns-id = cfg.netns-id;
+              origin = {
+                inherit (outerCfg.myOpt.hermes-agent.${cfg.hermes-agent-id}) host port;
+              };
             };
           }
         ];
