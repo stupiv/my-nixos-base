@@ -44,13 +44,13 @@ in {
     enabled;
 
     myOpt.netns = concatMapAttrs (name: cfg:
-      (mapAttrs' (_: endpointCfg: (nameValuePair endpointCfg.proxy.netns-id {
+      (mapAttrs' (_: endpointCfg: (nameValuePair endpointCfg.netns-id {
         set-network-namespace = {
           systemd-services = [endpointCfg.proxy.name];
           systemd-sockets = [endpointCfg.proxy.name];
         };
       })))
-      (filterAttrs (_: endpointCfg: endpointCfg.proxy.netns-id != null) cfg.endpoints))
+      (filterAttrs (_: endpointCfg: endpointCfg.netns-id != null) cfg.endpoints))
     enabled;
   };
 }

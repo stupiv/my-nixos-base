@@ -236,6 +236,11 @@ in {
         in {
           ${cfg.serviceName} = {
             restartTriggers = [up];
+            unitConfig.DefaultDependencies = false;
+            requires = ["sysinit.target"];
+            after = ["sysinit.target"];
+            before = ["shutdown.target"];
+            conflicts = ["shutdown.target"];
             serviceConfig = {
               Type = "oneshot";
               RemainAfterExit = true;

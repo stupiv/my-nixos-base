@@ -18,11 +18,11 @@ in {
             sleep-on-idle = {
               health-check.path = "/api/method/ping";
               endpoints.default = {
+                inherit (cfg) netns-id;
                 origin = {
                   host = "127.0.0.1";
                   port = 8080;
                 };
-                proxy = {inherit (cfg) netns-id;};
               };
               set-cgroup-parent.systemd-services = with cfg.frappe; [
                 build.serviceName

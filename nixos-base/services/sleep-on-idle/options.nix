@@ -42,6 +42,10 @@ in {
           default = {};
           type = types.attrsOf (types.submodule ({name, ...} @ endPointArgs: {
             options = {
+              netns-id = mkOption {
+                type = types.nullOr types.singleLineStr;
+                default = null;
+              };
               origin = mkEndpointOpt {
                 cfg = endPointArgs.config.origin;
                 ipv6-brackets = false; # proxyd dial target: no brackets
@@ -56,10 +60,6 @@ in {
                   name = mkOption {
                     type = types.singleLineStr;
                     default = "sleep-on-idle-proxy-${cfg.sliceName}-${endPointArgs.name}";
-                  };
-                  netns-id = mkOption {
-                    type = types.nullOr types.singleLineStr;
-                    default = null;
                   };
                 };
             };
