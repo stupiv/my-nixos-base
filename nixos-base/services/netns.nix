@@ -80,6 +80,9 @@ in {
               systemd-services = mkOption {
                 type = types.listOf types.singleLineStr;
               };
+              systemd-sockets = mkOption {
+                type = types.listOf types.singleLineStr;
+              };
               oci-containers = mkOption {
                 type = types.listOf types.singleLineStr;
               };
@@ -153,6 +156,15 @@ in {
           networks = ["ns:${cfg.nsPath}"];
         }))
       )
+      enabled
+    );
+    systemd.sockets = mkMerge (
+      mapAttrsToList (name: cfg:
+        genAttrs cfg.set-network-namespace.systemd-sockets (_: {
+          bindsTo = [cfg.serviceUnit];
+          after = [cfg.serviceUnit];
+          socketConfig.NetworkNamespacePath = cfg.nsPath;
+        }))
       enabled
     );
     systemd.services = mkMerge (

@@ -47,6 +47,7 @@ in {
       (mapAttrs' (_: endpointCfg: (nameValuePair endpointCfg.proxy.netns-id {
         set-network-namespace = {
           systemd-services = [endpointCfg.proxy.name];
+          systemd-sockets = [endpointCfg.proxy.name];
         };
       })))
       (filterAttrs (_: endpointCfg: endpointCfg.proxy.netns-id != null) cfg.endpoints))

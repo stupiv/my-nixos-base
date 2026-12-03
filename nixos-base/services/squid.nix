@@ -298,7 +298,7 @@ in {
           proxy.ip-socket = cfg.unix-socket;
         };
         ${cfg.unix-to-tcp.id} = {
-          inherit (cfg.unix-to-tcp) proxy;
+          proxy = cfg.unix-to-tcp.proxy // {netns-id = cfg.netns-id;};
           origin = {
             inherit (cfg.tcp-to-unix.cfg.proxy) serviceName ip-socket;
           };
@@ -308,10 +308,7 @@ in {
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
-          systemd-services = [
-            cfg.unix-to-tcp.cfg.proxy.serviceName
-            cfg.health-check.serviceName
-          ];
+          systemd-services = [cfg.health-check.serviceName];
         };
       })
       enabled);
