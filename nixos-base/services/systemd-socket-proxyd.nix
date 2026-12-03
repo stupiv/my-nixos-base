@@ -13,6 +13,7 @@ with lib; let
 in {
   imports = [
     ../common/myLib/mkEndpointOpt.nix
+    ./netns.nix
   ];
   options.myOpt.systemd-socket-proxyd = mkOption {
     default = {};
@@ -53,39 +54,36 @@ in {
       };
     }));
   };
-  config = mkIf (enabled != {}) (mkMerge [
-    {
-      systemd.sockets = mkMerge (mapAttrsToList (name: cfg: {
-          ${cfg.proxy.serviceName} = {
-            wantedBy = ["sockets.target"];
-            listenStreams = [cfg.proxy.ip-socket];
-          };
-        })
-        enabled);
-      systemd.services = mkMerge (mapAttrsToList (name: cfg: let
-          originUnit = "${cfg.origin.serviceName}.service";
-          socketUnit = "${cfg.proxy.serviceName}.socket";
-          systemd-socket-proxyd = "${outerCfg.systemd.package}/lib/systemd/systemd-socket-proxyd";
-        in {
-          ${cfg.proxy.serviceName} = {
-            requires = [socketUnit originUnit];
-            after = [socketUnit originUnit];
-            serviceConfig.ExecStart = utils.escapeSystemdExecArgs [
-              systemd-socket-proxyd
-              cfg.origin.ip-socket
-            ];
-          };
-        })
-        enabled);
-    }
-    (mkIf (netnsEnabled != {}) {
-      myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-          ${cfg.proxy.netns-id}.set-network-namespace = {
-            systemd-services = [cfg.proxy.serviceName];
-            systemd-sockets = [cfg.proxy.serviceName];
-          };
-        })
-        netnsEnabled);
-    })
-  ]);
+  config = mkIf (enabled != {}) {
+    systemd.sockets = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.proxy.serviceName} = {
+          wantedBy = ["sockets.target"];
+          listenStreams = [cfg.proxy.ip-socket];
+        };
+      })
+      enabled);
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: let
+        originUnit = "${cfg.origin.serviceName}.service";
+        socketUnit = "${cfg.proxy.serviceName}.socket";
+        systemd-socket-proxyd = "${outerCfg.systemd.package}/lib/systemd/systemd-socket-proxyd";
+      in {
+        ${cfg.proxy.serviceName} = {
+          requires = [socketUnit originUnit];
+          after = [socketUnit originUnit];
+          serviceConfig.ExecStart = utils.escapeSystemdExecArgs [
+            systemd-socket-proxyd
+            cfg.origin.ip-socket
+          ];
+        };
+      })
+      enabled);
+
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.proxy.netns-id}.set-network-namespace = {
+          systemd-services = [cfg.proxy.serviceName];
+          systemd-sockets = [cfg.proxy.serviceName];
+        };
+      })
+      netnsEnabled);
+  };
 }
