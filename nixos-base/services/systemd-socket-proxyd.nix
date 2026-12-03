@@ -43,6 +43,11 @@ in {
               type = types.singleLineStr;
               default = name;
             };
+            netns-id = mkOption {
+              type = types.nullOr types.singleLineStr;
+              default = null;
+              description = "Network namespace for the proxy service and its listening socket.";
+            };
           };
       };
     }));
@@ -67,6 +72,15 @@ in {
             systemd-socket-proxyd
             cfg.origin.ip-socket
           ];
+        };
+      })
+      enabled);
+
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg:
+      optionalAttrs (cfg.proxy.netns-id != null) {
+        ${cfg.proxy.netns-id}.set-network-namespace = {
+          systemd-services = [cfg.proxy.serviceName];
+          systemd-sockets = [cfg.proxy.serviceName];
         };
       })
       enabled);
