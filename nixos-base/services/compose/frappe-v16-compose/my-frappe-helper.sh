@@ -332,7 +332,7 @@ copy_bench() {
   local target_host="" host_bench_dir="" host_bench_hash_path=""
   local target_bench_dir="" target_bench_hash_path=""
   local source_bench_path source_hash_path target_bench_path target_hash_path
-  local store_path spec_hash closure_output
+  local store_path spec_hash closure_output remote_command
   local -a closure_paths=()
 
   parse_options "$@"
@@ -389,7 +389,7 @@ receive_bench() {
   require_root
   local target_bench_dir="" target_bench_hash_path=""
   local store_path="" spec_hash=""
-  local target_bench_path target_hash_path actual_store_path
+  local target_bench_path target_hash_path existing_store_path actual_store_path
 
   parse_options "$@"
   [[ -n "$target_bench_dir" ]] || die "--target-bench-dir is required"
