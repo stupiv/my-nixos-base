@@ -29,8 +29,6 @@ Required options:
 Other options:
   -q, --quiet
       Suppress progress messages; errors and password prompts remain visible.
-  -v, --verbose
-      Show detailed progress, including target-side receive steps.
   -h, --help
       Show this help and exit.
 
@@ -46,7 +44,7 @@ fail() {
 }
 
 host="" source_bench="" source_hash="" target_bench="" target_hash=""
-quiet=0 verbose=0
+quiet=0
 declare -A seen=()
 
 log() {
@@ -55,22 +53,10 @@ log() {
   fi
 }
 
-debug() {
-  if ((verbose == 1)); then
-    printf 'DEBUG: %s\n' "$*" >&2
-  fi
-}
-
 while (($#)); do
   case "$1" in
     -q|--quiet)
-      ((verbose == 0)) || fail "--quiet and --verbose cannot be used together."
       quiet=1
-      shift
-      ;;
-    -v|--verbose)
-      ((quiet == 0)) || fail "--quiet and --verbose cannot be used together."
-      verbose=1
       shift
       ;;
     -h|--help)
@@ -119,7 +105,6 @@ sudo -v || { echo "Source sudo authentication failed" >&2; exit 1; }
 log "Resolving source bench..."
 store_path=$(sudo -n readlink -e -- "$source_bench") || store_path=""
 [[ $store_path == /nix/store/* && $store_path != /nix/store/*/* && -d $store_path/apps/frappe ]] || { echo "Invalid source bench" >&2; exit 1; }
-debug "Source store path: $store_path"
 log "Reading source hash marker..."
 hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0) || hash_contents=""
 [[ -n $hash_contents ]] || { echo "Cannot read source hash marker" >&2; exit 1; }
@@ -127,10 +112,15 @@ log "Collecting Nix store closure..."
 closure=$(nix-store --query --requisites "$store_path") || closure=""
 [[ -n $closure ]] || { echo "Empty store closure" >&2; exit 1; }
 mapfile -t paths <<< "$closure"
-debug "Nix store closure contains ${#paths[@]} paths."
+log "Found ${#paths[@]} store paths in the closure."
+log "Measuring the closure size..."
+closure_bytes=$(nix-store --query --size "${paths[@]}" | awk '{ total += $1 } END { printf "%.0f", total }') || closure_bytes=""
+[[ $closure_bytes =~ ^[0-9]+$ ]] || fail "Could not measure the Nix store closure."
+log "Closure NAR size: $(numfmt --to=iec-i --suffix=B "$closure_bytes")."
+log "Preparing the target receiver..."
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
 command="sudo -n -- bash -c \"\$(printf %s '$receiver' | base64 -d)\" --"
-for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$verbose"; do
+for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$quiet"; do
   arg=${arg//\'/\'\\\'\'}
   command+=" '$arg'"
 done
@@ -146,7 +136,7 @@ REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
 remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"'"
-ssh_pid="" ssh_in="" ssh_out=""
+ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid=""
 stop_ssh() {
   if [[ -n $ssh_in ]]; then
     exec {ssh_in}>&- || :
@@ -161,6 +151,10 @@ stop_ssh() {
     wait "$ssh_pid" 2>/dev/null || :
     ssh_pid=""
   fi
+  if [[ -n $ssh_reader_pid ]]; then
+    wait "$ssh_reader_pid" 2>/dev/null || :
+    ssh_reader_pid=""
+  fi
 }
 cleanup() {
   local exit_status=$?
@@ -174,7 +168,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 log "Establishing SSH session with $host..."
-debug "SSH connection timeout: 10 seconds; handshake timeout: 15 seconds."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
 exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
@@ -199,6 +192,7 @@ printf '\n' >/dev/tty
 printf '%s\n' "$target_password" >&"$ssh_in"
 unset target_password
 
+log "Waiting for target sudo authentication..."
 ready=0
 while IFS= read -r -t 30 line <&"$ssh_out"; do
   if [[ $line == READY ]]; then
@@ -212,33 +206,35 @@ if ((ready == 0)); then
   exit 1
 fi
 
-log "Target sudo authenticated; streaming the Nix store closure..."
-debug "Exporting ${#paths[@]} Nix store paths."
-status=0
-if printf '%s\n' "$command" >&"$ssh_in"; then
-  if ((verbose)); then
-    nix-store --export "${paths[@]}" | dd bs=1M status=progress >&"$ssh_in" || status=1
-  else
-    nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
-  fi
-else
-  status=1
-fi
-exec {ssh_in}>&-
-ssh_in=""
-if cat <&"$ssh_out"; then
-  :
-else
-  status=1
-fi
+log "Target sudo authenticated; starting the receiver..."
+cat <&"$ssh_out" >&2 &
+ssh_reader_pid=$!
 exec {ssh_out}<&-
 ssh_out=""
+status=0
+log "Streaming ${#paths[@]} Nix store paths (${closure_bytes} bytes of NAR data)..."
+if printf '%s\n' "$command" >&"$ssh_in"; then
+  nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+else
+  status=1
+fi
+log "Nix store export finished; closing the transfer stream..."
+exec {ssh_in}>&-
+ssh_in=""
+log "Waiting for the target import and GC-root registration to finish..."
 if wait "$ssh_pid"; then
   ssh_status=0
 else
   ssh_status=$?
 fi
 ssh_pid=""
+if wait "$ssh_reader_pid"; then
+  reader_status=0
+else
+  reader_status=$?
+fi
+ssh_reader_pid=""
+((reader_status == 0)) || status=1
 ((ssh_status == 0)) || status=1
 ((status == 0)) || { echo "Bench transfer failed" >&2; exit 1; }
 log "Bench transfer complete."
