@@ -304,9 +304,9 @@ for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$quiet
   receiver_command+=" $quoted_arg"
 done
 if ((reset_stage)); then
-  transfer_command=": > '$stage_file'; cat >> '$stage_file'; $receiver_command"
+  transfer_command=": > '$stage_file' && cat >> '$stage_file' && $receiver_command"
 else
-  transfer_command="cat >> '$stage_file'; $receiver_command"
+  transfer_command="cat >> '$stage_file' && $receiver_command"
 fi
 
 cat <&"$ssh_out" >&2 &
