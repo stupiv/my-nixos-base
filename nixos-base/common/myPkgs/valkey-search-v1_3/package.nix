@@ -84,7 +84,10 @@ stdenv.mkDerivation (finalAttrs: {
 
   doCheck = false;
 
-  passthru.tests.native = runCommand "valkey-search-native-test" {
+  passthru = {
+    minimumValkeyVersion = "9.1.0";
+
+    tests.native = runCommand "valkey-search-native-test" {
     nativeBuildInputs = [ valkey ];
   } ''
     socket="$TMPDIR/valkey.sock"
@@ -103,7 +106,8 @@ stdenv.mkDerivation (finalAttrs: {
     result="$(valkey-cli -s "$socket" --raw -e FT.SEARCH smoke hello NOCONTENT)"
     test "$result" = "$(printf '1\ndoc:1')"
     touch "$out"
-  '';
+    '';
+  };
 
   meta = {
     description = "Valkey Search module extracted from the official Valkey Bundle image";
