@@ -182,10 +182,11 @@ remote_script=$(cat <<'REMOTE'
 set -euo pipefail
 umask 077
 cache_key=$1
-[[ $cache_key =~ ^[[:xdigit:]]{64}$ ]] || exit 1
+quiet=$2
+[[ $cache_key =~ ^[[:xdigit:]]{64}$ && ( $quiet == 0 || $quiet == 1 ) ]] || exit 1
 printf 'CONNECTED\n'
 head -n 1 | sudo -S -p "" -v || exit 1
-stage_dir="/tmp/my-frappe-helper-$UID"
+stage_dir="/var/tmp/my-frappe-helper-$UID"
 if [[ ! -e $stage_dir && ! -L $stage_dir ]]; then
   mkdir -m 0700 -- "$stage_dir" || exit 1
 fi
@@ -200,7 +201,11 @@ stage_size=0
 stage_hash=-
 if [[ -f $stage_file ]]; then
   stage_size=$(stat -c '%s' -- "$stage_file") || exit 1
-  stage_hash=$(sha256sum -- "$stage_file" | cut -d ' ' -f 1) || exit 1
+  if ((quiet)); then
+    stage_hash=$(sha256sum -- "$stage_file" | cut -d ' ' -f 1) || exit 1
+  else
+    stage_hash=$(dd if="$stage_file" bs=1M status=progress | sha256sum | cut -d ' ' -f 1) || exit 1
+  fi
 fi
 printf 'STAGE_FILE=%s\n' "$stage_file"
 printf 'STAGE_SIZE=%s\n' "$stage_size"
@@ -215,7 +220,7 @@ fi
 REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key"
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $quiet"
 log "Establishing SSH session with $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
@@ -255,10 +260,10 @@ if ((ready == 0)); then
   exit 1
 fi
 
-log "Inspecting any previous partial transfer..."
+log "Target sudo authenticated; inspecting any previous partial transfer..."
 IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging path."
 stage_file=${stage_line#STAGE_FILE=}
-[[ $stage_line == STAGE_FILE=* && $stage_file == /tmp/my-frappe-helper-[0-9]*/$cache_key.export ]] || fail "Invalid target staging path."
+[[ $stage_line == STAGE_FILE=* && $stage_file == /var/tmp/my-frappe-helper-[0-9]*/$cache_key.export ]] || fail "Invalid target staging path."
 IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging size."
 stage_size=${stage_line#STAGE_SIZE=}
 [[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] || fail "Invalid target staging size."
@@ -273,7 +278,11 @@ if ((stage_size <= archive_size)); then
     stage_offset=0
   else
     log "Verifying the existing target-side partial archive..."
-    prefix_hash=$(head -c "$stage_size" -- "$archive" | sha256sum)
+    if ((quiet)); then
+      prefix_hash=$(head -c "$stage_size" -- "$archive" | sha256sum)
+    else
+      prefix_hash=$(head -c "$stage_size" -- "$archive" | dd bs=1M status=progress | sha256sum)
+    fi
     prefix_hash=${prefix_hash%% *}
     if [[ $prefix_hash == "$stage_hash" ]]; then
       stage_offset=$stage_size
