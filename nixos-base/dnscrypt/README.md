@@ -9,7 +9,7 @@ Set `myOpt.dnscrypt.ipv6.disable` explicitly; it has no default. The value contr
 When enabled, the module:
 
 - Sets NetworkManager's DNS mode to `none`.
-- Listens only on `127.0.0.1:53` and `[::1]:53`.
+- Listens only on `127.0.0.1:53` and `[::1]:53`; the Podman module asserts that these addresses never occupy port 53 on a Podman network gateway, which aardvark-dns binds.
 - Requires DNSSEC and unfiltered upstream resolvers, and enables IPv6 resolver servers.
 - Reads `domainswild_big.txt` from the pinned `oisd` flake input and writes the configured filter into the Nix store.
 

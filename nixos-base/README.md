@@ -9,6 +9,7 @@ The active imports cover:
 - Administrative user creation and OpenSSH policy.
 - GRUB/EFI defaults, firmware, NetworkManager, IPv6, time and locale settings.
 - Nix flakes, trusted users and substituters; `nix-ld`; SOPS; and Podman pruning.
+- A dual-stack Podman default network (`172.25.0.0/16` and `fda4:8a96:3871::/64`, both randomly chosen outside the ranges `netns.nix` draws from) with DNS enabled, so rootful containers get an IPv6 route and resolve through the host resolver instead of falling back to IPv4-only public DNS. An assertion fails evaluation if `dnscrypt-proxy` listens on port 53 of a Podman gateway while Podman DNS is enabled.
 - DNSCrypt with the repository's blocklist, plus terminal and service modules.
 - Systemd shell checks, core-dump policy, VM variants and zram swap settings.
 
