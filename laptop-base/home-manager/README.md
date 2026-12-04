@@ -4,7 +4,7 @@ This directory defines the user-facing profile imported for `myOpt.admin.usernam
 
 ## Active profile
 
-`default.nix` imports the common settings and the following profile modules:
+`default.nix` imports the following profile modules:
 
 - `alacritty.nix` configures the Alacritty terminal.
 - `clipboard.nix` enables clipboard persistence and CopyQ.
@@ -17,6 +17,10 @@ This directory defines the user-facing profile imported for `myOpt.admin.usernam
 ActivityWatch currently needs `pkgs.pkgs-2611`, and EasyEffects needs `pkgs.pkgs-2605` when enabled. The repository declares the corresponding flake inputs but does not expose either package set as `pkgs` attributes. Supply the scopes in the host or update these modules before relying on them. ActivityWatch's server package is built from an x86_64 Linux AppImage, so that part of the profile is not portable to every architecture declared by the flake.
 
 EasyEffects also relies on the laptop system layer's PipeWire and dconf settings. The profile's Flatpak package list is currently empty; add applications in `packages.nix` or through the Flatpak module as needed.
+
+## Nix daemon settings
+
+Nix daemon settings belong to the NixOS system configuration, not this per-user Home Manager profile. The laptop system layer imports `laptop-base/common/` separately, so its system-level substituters and trusted public keys remain available to Home Manager builds without writing `nix.settings` into the user's configuration. This avoids relying on the administrator being listed in `nix.settings.trusted-users`.
 
 ## State and file handling
 
