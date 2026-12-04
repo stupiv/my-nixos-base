@@ -145,7 +145,6 @@ exit "$result"
 REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-# Execute the handshake with Bash; do not depend on the remote login shell.
 remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"'"
 ssh_pid="" ssh_in="" ssh_out=""
 stop_ssh() {
