@@ -2,7 +2,7 @@ set -euo pipefail
 umask 077
 [[ $EUID -eq 0 && $# -eq 4 ]] || { echo "Expected root and four arguments" >&2; exit 1; }
 bench=$1 hash=$2 store=$3 hash_contents=$4
-jq -e --arg bench "$bench" --arg hash "$hash" 'any(.[]; .benchDir == $bench and .benchHashPath == $hash)' /etc/my-frappe-helper/bench-targets.json >/dev/null || { echo "Target paths do not match a configured instance" >&2; exit 1; }
+grep -qxF "$bench"$'\t'"$hash" /etc/my-frappe-helper/bench-targets.conf || { echo "Target paths do not match a configured instance" >&2; exit 1; }
 [[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid store path" >&2; exit 1; }
 [[ $bench != "$hash" && $hash != "$bench/"* ]] || { echo "Hash must be outside the bench" >&2; exit 1; }
 for path in "$bench" "$hash"; do

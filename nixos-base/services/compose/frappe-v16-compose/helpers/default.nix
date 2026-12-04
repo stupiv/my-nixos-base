@@ -7,12 +7,8 @@
 with lib; let
   enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.frappe-v16-compose;
 
-  target-config = pkgs.writeText "my-frappe-helper-targets.json" (builtins.toJSON (
-    mapAttrsToList (name: cfg: {
-      inherit name;
-      benchDir = cfg.frappe.benchDir;
-      benchHashPath = cfg.frappe.bench-hash-path;
-    }) enabled
+  target-config = pkgs.writeText "my-frappe-helper-targets.conf" (concatStringsSep "\n" (
+    mapAttrsToList (name: cfg: "${cfg.frappe.benchDir}\t${cfg.frappe.bench-hash-path}") enabled
   ));
 
   receiver = pkgs.writeShellScriptBin "my-frappe-helper-receive-bench" (builtins.readFile ./receive-bench.sh);
@@ -28,7 +24,7 @@ with lib; let
   };
 in {
   config = mkIf (enabled != {}) {
-    environment.systemPackages = [my-frappe-helper pkgs.jq];
-    environment.etc."my-frappe-helper/bench-targets.json".source = target-config;
+    environment.systemPackages = [my-frappe-helper];
+    environment.etc."my-frappe-helper/bench-targets.conf".source = target-config;
   };
 }
