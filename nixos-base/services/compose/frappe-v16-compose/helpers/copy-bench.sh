@@ -27,6 +27,10 @@ Required options:
       SSH destination, such as user@host or an SSH config alias.
 
 Other options:
+  -q, --quiet
+      Suppress progress messages; errors and password prompts remain visible.
+  -v, --verbose
+      Show detailed progress, including target-side receive steps.
   -h, --help
       Show this help and exit.
 
@@ -42,10 +46,33 @@ fail() {
 }
 
 host="" source_bench="" source_hash="" target_bench="" target_hash=""
+quiet=0 verbose=0
 declare -A seen=()
+
+log() {
+  if ((quiet == 0)); then
+    printf '%s\n' "$*" >&2
+  fi
+}
+
+debug() {
+  if ((verbose == 1)); then
+    printf 'DEBUG: %s\n' "$*" >&2
+  fi
+}
 
 while (($#)); do
   case "$1" in
+    -q|--quiet)
+      ((verbose == 0)) || fail "--quiet and --verbose cannot be used together."
+      quiet=1
+      shift
+      ;;
+    -v|--verbose)
+      ((quiet == 0)) || fail "--quiet and --verbose cannot be used together."
+      verbose=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -85,22 +112,29 @@ done
 [[ -n $host && $host != -* && $host != *[[:space:]]* && $host != *://* ]] || fail "Invalid --target-host value."
 [[ $target_bench != *$'\n'* && $target_hash != *$'\n'* && $target_bench != *$'\r'* && $target_hash != *$'\r'* ]] || fail "Target paths must not contain newline characters."
 
+log "Validating source bench configuration..."
 grep -qxF "$source_bench"$'\t'"$source_hash" /etc/my-frappe-helper/bench-targets.conf || { echo "Source paths do not match a configured instance" >&2; exit 1; }
+log "Authenticating source sudo..."
 sudo -v || { echo "Source sudo authentication failed" >&2; exit 1; }
+log "Resolving source bench..."
 store_path=$(sudo -n readlink -e -- "$source_bench") || store_path=""
 [[ $store_path == /nix/store/* && $store_path != /nix/store/*/* && -d $store_path/apps/frappe ]] || { echo "Invalid source bench" >&2; exit 1; }
+debug "Source store path: $store_path"
+log "Reading source hash marker..."
 hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0) || hash_contents=""
 [[ -n $hash_contents ]] || { echo "Cannot read source hash marker" >&2; exit 1; }
+log "Collecting Nix store closure..."
 closure=$(nix-store --query --requisites "$store_path") || closure=""
 [[ -n $closure ]] || { echo "Empty store closure" >&2; exit 1; }
 mapfile -t paths <<< "$closure"
+debug "Nix store closure contains ${#paths[@]} paths."
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
 command="sudo -n -- bash -c \"\$(printf %s '$receiver' | base64 -d)\" --"
-for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents"; do
+for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$verbose"; do
   arg=${arg//\'/\'\\\'\'}
   command+=" '$arg'"
 done
-remote=$(cat <<'REMOTE'
+remote_script=$(cat <<'REMOTE'
 printf 'CONNECTED\n'
 head -n 1 | sudo -S -p "" -v || exit 1
 printf 'READY\n'
@@ -110,6 +144,9 @@ result=$?
 exit "$result"
 REMOTE
 )
+remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
+# Execute the handshake with Bash; do not depend on the remote login shell.
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"'"
 ssh_pid="" ssh_in="" ssh_out=""
 stop_ssh() {
   if [[ -n $ssh_in ]]; then
@@ -137,6 +174,8 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+log "Establishing SSH session with $host..."
+debug "SSH connection timeout: 10 seconds; handshake timeout: 15 seconds."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
 exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
@@ -155,6 +194,7 @@ if ((connected == 0)); then
   exit 1
 fi
 
+log "SSH session established; authenticating target sudo..."
 IFS= read -r -s -p "Target sudo password for $host: " target_password </dev/tty
 printf '\n' >/dev/tty
 printf '%s\n' "$target_password" >&"$ssh_in"
@@ -173,6 +213,8 @@ if ((ready == 0)); then
   exit 1
 fi
 
+log "Target sudo authenticated; streaming the Nix store closure..."
+debug "Exporting ${#paths[@]} Nix store paths."
 status=0
 if printf '%s\n' "$command" >&"$ssh_in"; then
   nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
@@ -196,4 +238,4 @@ fi
 ssh_pid=""
 ((ssh_status == 0)) || status=1
 ((status == 0)) || { echo "Bench transfer failed" >&2; exit 1; }
-echo "Bench transfer complete" >&2
+log "Bench transfer complete."
