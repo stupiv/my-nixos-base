@@ -66,16 +66,16 @@ with lib; let
     text = builtins.readFile ./frappe-bench-store.sh;
   });
 
-  bench-init-script = pkgs.writeScript "bench-init.sh" (builtins.readFile ./bench-init.sh);
-  create-site-script = pkgs.writeScript "create-site.sh" (builtins.readFile ./create-site.sh);
-  migrate-script = pkgs.writeScript "migrate.sh" (builtins.readFile ./migrate.sh);
-  configurator-script = pkgs.writeScript "configurator.sh" (builtins.readFile ./configurator.sh);
-  check-create-site-dependencies-script = pkgs.writeText "check-create-site-dependencies.py" (builtins.readFile ./check-create-site-dependencies.py);
-  diagnose-create-site-script = pkgs.writeText "diagnose-create-site.py" (builtins.readFile ./diagnose-create-site.py);
-  check-migrate-dependencies-script = pkgs.writeText "check-migrate-dependencies.py" (builtins.readFile ./check-migrate-dependencies.py);
-  healthcheck-redis-script = pkgs.writeText "healthcheck-redis.py" (builtins.readFile ./healthcheck-redis.py);
-  healthcheck-backend-script = pkgs.writeText "healthcheck-backend.py" (builtins.readFile ./healthcheck-backend.py);
-  healthcheck-frontend-script = pkgs.writeText "healthcheck-frontend.py" (builtins.readFile ./healthcheck-frontend.py);
+  bench-init-script = "${./bench-init.sh}";
+  create-site-script = "${./create-site.sh}";
+  migrate-script = "${./migrate.sh}";
+  configurator-script = "${./configurator.sh}";
+  check-create-site-dependencies-script = "${./check-create-site-dependencies.py}";
+  diagnose-create-site-script = "${./diagnose-create-site.py}";
+  check-migrate-dependencies-script = "${./check-migrate-dependencies.py}";
+  healthcheck-redis-script = "${./healthcheck-redis.py}";
+  healthcheck-backend-script = "${./healthcheck-backend.py}";
+  healthcheck-frontend-script = "${./healthcheck-frontend.py}";
 in {
   config = mkIf (enabled != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg:
