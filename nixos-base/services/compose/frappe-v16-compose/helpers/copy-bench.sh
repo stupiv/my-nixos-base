@@ -156,7 +156,7 @@ cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/my-frappe-helper/closures"
 mkdir -p -m 0700 -- "$cache_dir"
 [[ -d $cache_dir && ! -L $cache_dir ]] || fail "Unsafe local transfer cache directory."
 chmod 0700 -- "$cache_dir"
-cache_key=$(printf '%s\\n%s\\n%s\\n%s' "$host" "$target_bench" "$target_hash" "$store_path" | sha256sum | cut -d ' ' -f 1)
+cache_key=$(printf '%s\n%s\n%s\n%s' "$host" "$target_bench" "$target_hash" "$store_path" | sha256sum | cut -d ' ' -f 1)
 archive="$cache_dir/$cache_key.export"
 if [[ -e $archive || -L $archive ]]; then
   [[ -f $archive && ! -L $archive ]] || fail "Invalid cached transfer archive."
@@ -182,7 +182,7 @@ set -euo pipefail
 umask 077
 cache_key=$1
 [[ $cache_key =~ ^[[:xdigit:]]{64}$ ]] || exit 1
-printf 'CONNECTED\\n'
+printf 'CONNECTED\n'
 head -n 1 | sudo -S -p "" -v || exit 1
 stage_dir="/tmp/my-frappe-helper-$UID"
 if [[ ! -e $stage_dir && ! -L $stage_dir ]]; then
@@ -194,16 +194,16 @@ stage_owner=$(stat -c '%u' -- "$stage_dir") || exit 1
 chmod 0700 -- "$stage_dir" || exit 1
 stage_file="$stage_dir/$cache_key.export"
 [[ ! -L $stage_file && ( ! -e $stage_file || -f $stage_file ) ]] || exit 1
-printf 'READY\\n'
+printf 'READY\n'
 stage_size=0
 stage_hash=-
 if [[ -f $stage_file ]]; then
   stage_size=$(stat -c '%s' -- "$stage_file") || exit 1
   stage_hash=$(sha256sum -- "$stage_file" | cut -d ' ' -f 1) || exit 1
 fi
-printf 'STAGE_FILE=%s\\n' "$stage_file"
-printf 'STAGE_SIZE=%s\\n' "$stage_size"
-printf 'STAGE_SHA256=%s\\n' "$stage_hash"
+printf 'STAGE_FILE=%s\n' "$stage_file"
+printf 'STAGE_SIZE=%s\n' "$stage_size"
+printf 'STAGE_SHA256=%s\n' "$stage_hash"
 IFS= read -r cmd || exit 1
 if eval "$cmd"; then
   exit 0
@@ -215,7 +215,6 @@ REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
 remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key"
-ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid=""
 log "Establishing SSH session with $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
@@ -255,22 +254,68 @@ if ((ready == 0)); then
   exit 1
 fi
 
-log "Target sudo authenticated; starting the receiver..."
+log "Inspecting any previous partial transfer..."
+IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging path."
+stage_file=${stage_line#STAGE_FILE=}
+[[ $stage_line == STAGE_FILE=* && $stage_file == /tmp/my-frappe-helper-[0-9]*/$cache_key.export ]] || fail "Invalid target staging path."
+IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging size."
+stage_size=${stage_line#STAGE_SIZE=}
+[[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] || fail "Invalid target staging size."
+IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging checksum."
+stage_hash=${stage_line#STAGE_SHA256=}
+[[ $stage_line == STAGE_SHA256=* && ( $stage_hash == - || $stage_hash =~ ^[[:xdigit:]]{64}$ ) ]] || fail "Invalid target staging checksum."
+
+stage_offset=0
+reset_stage=0
+if ((stage_size <= archive_size)); then
+  if ((stage_size == 0)); then
+    stage_offset=0
+  else
+    log "Verifying the existing target-side partial archive..."
+    prefix_hash=$(head -c "$stage_size" -- "$archive" | sha256sum)
+    prefix_hash=${prefix_hash%% *}
+    if [[ $prefix_hash == "$stage_hash" ]]; then
+      stage_offset=$stage_size
+    else
+      reset_stage=1
+      log "The target partial archive does not match; restarting this transfer."
+    fi
+  fi
+else
+  reset_stage=1
+  log "The target partial archive is larger than the source archive; restarting this transfer."
+fi
+
+remaining_bytes=$((archive_size - stage_offset))
+log "Transferring $(numfmt --to=iec-i --suffix=B "$remaining_bytes") of $(numfmt --to=iec-i --suffix=B "$archive_size") to $host."
+receiver_command="printf %s '$receiver' | base64 -d | sudo -n bash -s --"
+for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$quiet" "$stage_file"; do
+  printf -v quoted_arg '%q' "$arg"
+  receiver_command+=" $quoted_arg"
+done
+if ((reset_stage)); then
+  transfer_command=": > '$stage_file'; cat >> '$stage_file'; $receiver_command"
+else
+  transfer_command="cat >> '$stage_file'; $receiver_command"
+fi
+
 cat <&"$ssh_out" >&2 &
 ssh_reader_pid=$!
 exec {ssh_out}<&-
 ssh_out=""
 status=0
-log "Streaming ${#paths[@]} Nix store paths (${closure_bytes} bytes of NAR data)..."
-if printf '%s\n' "$command" >&"$ssh_in"; then
-  nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+if printf '%s\n' "$transfer_command" >&"$ssh_in"; then
+  if ((quiet)); then
+    tail -c "+$((stage_offset + 1))" -- "$archive" >&"$ssh_in" || status=1
+  else
+    tail -c "+$((stage_offset + 1))" -- "$archive" | dd bs=1M status=progress >&"$ssh_in" || status=1
+  fi
 else
   status=1
 fi
-log "Nix store export finished; closing the transfer stream..."
+log "Source transfer stream finished; waiting for target import and GC-root registration..."
 exec {ssh_in}>&-
 ssh_in=""
-log "Waiting for the target import and GC-root registration to finish..."
 if wait "$ssh_pid"; then
   ssh_status=0
 else
@@ -285,5 +330,11 @@ fi
 ssh_reader_pid=""
 ((reader_status == 0)) || status=1
 ((ssh_status == 0)) || status=1
-((status == 0)) || { echo "Bench transfer failed" >&2; exit 1; }
-log "Bench transfer complete."
+if ((status == 0)); then
+  rm -f -- "$archive"
+  log "Bench transfer complete."
+else
+  log "Transfer did not complete; the source archive and target partial file were retained. Rerun the same command to resume."
+  echo "Bench transfer failed" >&2
+  exit 1
+filog "Bench transfer complete."
