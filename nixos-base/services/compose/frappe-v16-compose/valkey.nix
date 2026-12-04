@@ -16,17 +16,29 @@ in {
         redisPackage = cfg.modules.valkey.modules.services.redis.package;
         redisPackageName = redisPackage.pname or (getName redisPackage);
         redisPackageVersion = redisPackage.version or "0";
+        valkeySearchPackage = cfg.valkey-search.package;
+        minimumValkeyVersion = valkeySearchPackage.minimumValkeyVersion or null;
+        minimumValkeyVersionText = if minimumValkeyVersion == null
+          then "the version required by the selected Valkey Search package"
+          else minimumValkeyVersion;
         compatibleSearchPackage =
           (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
-          || (redisPackageName == "valkey" && versionAtLeast redisPackageVersion "9.1");
+          || (redisPackageName == "valkey" && minimumValkeyVersion != null
+            && versionAtLeast redisPackageVersion minimumValkeyVersion);
       in [
         {
           assertion = !helpdeskEnabled || builtins.match "^v16\\.[0-9]+\\.[0-9]+$" helpdesk.branch != null;
           message = "Helpdesk must use a v16.x.y version tag, for example v16.2.2.";
         }
         {
-          assertion = !helpdeskEnabled || compatibleSearchPackage;
-          message = "Helpdesk requires Redis 8.0 or newer, or Valkey 9.1.0 or newer; got ${redisPackageName} ${redisPackageVersion}.";
+          assertion = !helpdeskEnabled || redisPackageName != "valkey" || minimumValkeyVersion != null;
+          message = "The selected Valkey Search package must expose minimumValkeyVersion.";
+        }
+        {
+          assertion = !helpdeskEnabled
+            || (redisPackageName == "valkey" && minimumValkeyVersion == null)
+            || compatibleSearchPackage;
+          message = "Helpdesk requires Redis 8.0 or newer, or Valkey ${minimumValkeyVersionText} or newer; got ${redisPackageName} ${redisPackageVersion}.";
         }
       ]
     ) enabled);
@@ -87,7 +99,7 @@ in {
                 unixSocketPerm = 770;
                 save = [];
                 settings.loadmodule = optional cfg.valkey.cache.search.enable
-                  "${pkgs.myPkgs.valkey-search-v1_3}/lib/libsearch.so";
+                  "${cfg.valkey-search.package}/lib/libsearch.so";
               };
               ${queueServerName} = {
                 enable = true;
