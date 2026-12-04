@@ -39,6 +39,7 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 grep -qxF "$bench"$'\t'"$hash" /etc/my-frappe-helper/bench-targets.conf || { echo "Target paths do not match a configured instance" >&2; exit 1; }
