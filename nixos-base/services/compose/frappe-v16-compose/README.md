@@ -12,6 +12,41 @@ The composition creates the Frappe frontend, backend, websocket, scheduler, queu
 
 Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host.
 
+## Bench transfer helper
+
+When at least one Frappe v16 instance is enabled, the host installs the shared `my-frappe-helper` command. Both the bench root and its hash marker are explicit per-instance settings with no defaults: `frappe.benchDir` and `frappe.bench-hash-path`. Both paths must resolve below `/var/lib`.
+
+`copy-bench` transfers the complete Nix store closure and its matching hash marker:
+
+```sh
+my-frappe-helper copy-bench \
+  --target-host admin@target-host \
+  --host-bench-dir /var/lib/frappe-bench \
+  --host-bench-hash-path /var/lib/frappe-bench.hash \
+  --target-bench-dir /var/lib/frappe-bench \
+  --target-bench-hash-path /var/lib/frappe-bench.hash
+```
+
+The command may be run normally or with local `sudo`. When run through `sudo`, it uses root only for local path inspection and permission changes, and runs SSH as the original `SUDO_USER` so it uses that account's SSH configuration and keys. Reports list each directory component's owner, mode, and world-search status, as well as every created directory and permission change. For safety, existing ancestors must be root-owned and not group- or other-writable; the helper will report and stop on an unsafe ancestor rather than taking ownership or loosening its write permissions. It only adds `o+x` when a root-owned, non-writable directory needs public traversal for the hash file.
+
+The target SSH account needs a narrowly scoped passwordless sudo rule for the fixed `receive-bench` operation. The target host generates an allowlist from its enabled Frappe instances, and the receiver accepts only an exact configured `benchDir`/`bench-hash-path` pair. It imports the incoming Nix export stream as root, registers that GC root, and writes the hash marker. It can create parent directories and add only the required world-search (`o+x`) permission to hash-path ancestors, with before/after reports. Hash files are written as `0644`. This does not add the account to `nix.settings.trusted-users`.
+
+Add this to the target host and replace `YOUR_SSH_USER`:
+
+```nix
+security.sudo.extraRules = [{
+  users = [ "YOUR_SSH_USER" ];
+  commands = [{
+    command = "/run/current-system/sw/bin/my-frappe-helper receive-bench *";
+    options = [ "NOPASSWD" ];
+  }];
+}];
+```
+
+The source exports the full requisites closure with `nix-store --query --requisites` and streams it over SSH to the fixed root-side receiver. This avoids requiring the target Nix daemon to accept unsigned imports from an untrusted user. The receiver validates that all configured paths resolve below `/var/lib`, reports ownership and modes, imports the closure, registers the GC root, and writes the hash marker. Set the target instance's `frappe.benchDir` and `frappe.bench-hash-path` to exactly match the two target arguments.
+
+The operation copies only the bench store closure and its hash marker. It does not copy `sites`, logs, database contents, secrets, or runtime configuration.
+
 ## First deployment and upgrades
 
 `frappe.readOnlyMode` defaults to `false`. Leave it disabled for an initial deployment so the bench can be built and the site can be created and migrated. The bench builder stores the generated bench and uses a GC root so runtime containers can mount a stable path. That path is a Nix store path, so the containers see it as read-only even though it is mounted as an overlay; the module backs `<bench>/config` with a tmpfs because Frappe keeps its bench-global file locks there, and the containers otherwise fail with `Permission denied` on `config/site_config.lock`.
