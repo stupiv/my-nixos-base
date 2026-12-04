@@ -100,18 +100,31 @@ for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents"; do
   command+=" '$arg'"
 done
 remote=$(cat <<'REMOTE'
+printf 'CONNECTED\\n'
 head -n 1 | sudo -S -p "" -v || exit 1
-printf 'READY\n'
+printf 'READY\\n'
 IFS= read -r cmd || exit 1
 eval "$cmd"
 result=$?
 exit "$result"
 REMOTE
 )
-coproc TRANSFER { ssh -T -o BatchMode=yes "$host" "$remote"; }
+coproc TRANSFER { ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
 exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
 eval "exec ${TRANSFER[1]}>&- ${TRANSFER[0]}<&-"
+connected=0
+while IFS= read -r line <&"$ssh_out"; do
+  if [[ $line == CONNECTED ]]; then
+    connected=1
+    break
+  fi
+done
+if ((connected == 0)); then
+  wait "$ssh_pid" || :
+  echo "Could not establish SSH connection to $host" >&2
+  exit 1
+fi
 terminal_settings=$(stty -g </dev/tty)
 trap 'stty "$terminal_settings" </dev/tty' EXIT
 stty -echo </dev/tty
@@ -119,7 +132,7 @@ printf 'Target sudo password for %s: ' "$host" >&2
 head -n 1 </dev/tty >&"$ssh_in"
 stty "$terminal_settings" </dev/tty
 trap - EXIT
-printf '\n' >&2
+printf '\\n' >&2
 ready=0
 while IFS= read -r line <&"$ssh_out"; do
   if [[ $line == READY ]]; then
@@ -127,15 +140,16 @@ while IFS= read -r line <&"$ssh_out"; do
     break
   fi
 done
-((ready == 1)) || { echo "Target sudo authentication failed" >&2; exit 1; }
+((ready == 1)) || { wait "$ssh_pid" || :; echo "Target sudo authentication failed" >&2; exit 1; }
 status=0
-printf '%s\n' "$command" >&"$ssh_in" || status=1
+printf '%s\\n' "$command" >&"$ssh_in" || status=1
 nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
 exec {ssh_in}>&-
 cat <&"$ssh_out" || status=1
-if ! wait "$ssh_pid"; then
-  ssh_status=$?
-  ((ssh_status == 127)) || status=1
+if wait "$ssh_pid"; then
+  :
+else
+  status=1
 fi
 ((status == 0)) || { echo "Bench transfer failed" >&2; exit 1; }
 echo "Bench transfer complete" >&2
