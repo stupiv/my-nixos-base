@@ -41,8 +41,8 @@ REMOTE
 )
 coproc TRANSFER { ssh -T -o BatchMode=yes "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
-exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
-eval "exec ${TRANSFER[1]}>&- ${TRANSFER[0]}<&-"
+ssh_in=${TRANSFER[1]}
+ssh_out=${TRANSFER[0]}
 terminal_settings=$(stty -g </dev/tty)
 trap 'stty "$terminal_settings" </dev/tty' EXIT
 stty -echo </dev/tty
