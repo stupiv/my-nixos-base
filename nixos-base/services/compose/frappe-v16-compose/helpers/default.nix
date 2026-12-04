@@ -15,26 +15,20 @@ with lib; let
     }) enabled
   ));
 
-  command = name: pkgs.writeShellApplication {
-    name = "my-frappe-helper-${name}";
-    runtimeInputs = with pkgs; [coreutils jq nix openssh sudo];
-    text = builtins.readFile (./. + "/${name}.sh");
+  receiver = pkgs.writeShellScriptBin "my-frappe-helper-receive-bench" (builtins.readFile ./receive-bench.sh);
+  copy-bench = pkgs.writeShellApplication {
+    name = "my-frappe-helper-copy-bench";
+    runtimeInputs = with pkgs; [coreutils jq nix openssh sudo receiver];
+    text = builtins.readFile ./copy-bench.sh;
   };
-  copy-bench = command "copy-bench";
-  receive-bench = command "receive-bench";
   my-frappe-helper = pkgs.writeShellApplication {
     name = "my-frappe-helper";
-    text = ''
-      case "''${1:-}" in
-        copy-bench) shift; exec ${copy-bench}/bin/my-frappe-helper-copy-bench "$@" ;;
-        receive-bench) shift; exec ${receive-bench}/bin/my-frappe-helper-receive-bench "$@" ;;
-        *) echo "Usage: my-frappe-helper {copy-bench|receive-bench} [options]" >&2; exit 2 ;;
-      esac
-    '';
+    runtimeInputs = [copy-bench];
+    text = builtins.readFile ./my-frappe-helper.sh;
   };
 in {
   config = mkIf (enabled != {}) {
-    environment.systemPackages = [my-frappe-helper];
+    environment.systemPackages = [my-frappe-helper pkgs.jq];
     environment.etc."my-frappe-helper/bench-targets.json".source = target-config;
   };
 }

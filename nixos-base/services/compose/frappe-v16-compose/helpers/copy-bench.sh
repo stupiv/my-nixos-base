@@ -15,16 +15,19 @@ done
 [[ $EUID -ne 0 && -n $host && $host != -* && $host != *[[:space:]]* && $host != *://* && -n $source_bench && -n $source_hash && -n $target_bench && -n $target_hash ]] || { echo "Run as a normal user with all five options." >&2; exit 1; }
 [[ $target_bench != *$'\n'* && $target_hash != *$'\n'* && $target_bench != *$'\r'* && $target_hash != *$'\r'* ]] || { echo "Invalid target path" >&2; exit 1; }
 sudo -v
-printf 'Target sudo password for %s: ' "$host" >&2
-IFS= read -r -s password </dev/tty
-printf '\n' >&2
-remote='IFS= read -r pw || exit 1; printf "%s\n" "$pw" | sudo -S -p "" -v || exit 1; unset pw; printf "READY\n"; IFS= read -r cmd || exit 1; eval "$cmd"; result=$?; exit "$result"'
+remote='head -n 1 | sudo -S -p "" -v || exit 1; printf "READY\n"; IFS= read -r cmd || exit 1; eval "$cmd"; result=$?; exit "$result"'
 coproc TRANSFER { ssh -T -o BatchMode=yes "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
 ssh_in=${TRANSFER[1]}
 ssh_out=${TRANSFER[0]}
-printf '%s\n' "$password" >&"$ssh_in"
-unset password
+terminal_settings=$(stty -g </dev/tty)
+trap 'stty "$terminal_settings" </dev/tty' EXIT
+stty -echo </dev/tty
+printf 'Target sudo password for %s: ' "$host" >&2
+head -n 1 </dev/tty >&"$ssh_in"
+stty "$terminal_settings" </dev/tty
+trap - EXIT
+printf '\n' >&2
 if ! IFS= read -r ready <&"$ssh_out" || [[ $ready != READY ]]; then
   echo "Target sudo authentication failed" >&2
   exit 1
@@ -37,7 +40,8 @@ hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0)
 closure=$(nix-store --query --requisites "$store_path")
 [[ -n $closure ]] || { echo "Empty store closure" >&2; exit 1; }
 mapfile -t paths <<< "$closure"
-command="sudo -n -- /run/current-system/sw/bin/my-frappe-helper receive-bench"
+receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
+command="sudo -n -- bash -c \"\$(printf %s '$receiver' | base64 -d)\" --"
 for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents"; do
   arg=${arg//\'/\'\\\'\'}
   command+=" '$arg'"

@@ -1,3 +1,4 @@
+set -euo pipefail
 umask 077
 [[ $EUID -eq 0 && $# -eq 4 ]] || { echo "Expected root and four arguments" >&2; exit 1; }
 bench=$1 hash=$2 store=$3 hash_contents=$4
