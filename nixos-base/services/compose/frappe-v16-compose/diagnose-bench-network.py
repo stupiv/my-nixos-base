@@ -3,7 +3,11 @@ import urllib.error
 import urllib.request
 
 
-for host, path in (("pypi.org", "/simple/pip/"), ("files.pythonhosted.org", "/")):
+for host, path in (
+    ("pypi.org", "/simple/pip/"),
+    ("files.pythonhosted.org", "/"),
+    ("github.com", "/frappe/frappe.git/info/refs?service=git-upload-pack"),
+):
     print(f"HTTPS probe: {host}{path}", flush=True)
     try:
         with urllib.request.urlopen(f"https://{host}{path}", timeout=10) as response:
