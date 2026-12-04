@@ -2,6 +2,7 @@
   imports = [
     ../nixos-base
     ./common
+    ./nix.nix
     # ./home-manager
     ./appimage.nix
     ./bluetooth.nix
