@@ -142,8 +142,11 @@ while IFS= read -r line <&"$ssh_out"; do
 done
 ((ready == 1)) || { wait "$ssh_pid" || :; echo "Target sudo authentication failed" >&2; exit 1; }
 status=0
-printf '%s\\n' "$command" >&"$ssh_in" || status=1
-nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+if printf '%s\\n' "$command" >&"$ssh_in"; then
+  nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+else
+  status=1
+fi
 exec {ssh_in}>&-
 cat <&"$ssh_out" || status=1
 if wait "$ssh_pid"; then
