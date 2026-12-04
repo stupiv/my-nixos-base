@@ -1,20 +1,89 @@
 #!/usr/bin/env bash
 umask 077
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  my-frappe-helper copy-bench \
+    --host-bench-dir PATH \
+    --host-bench-hash-path PATH \
+    --target-bench-dir PATH \
+    --target-bench-hash-path PATH \
+    --target-host HOST
+
+Copy a configured Frappe bench and its hash marker to another host.
+
+Required options:
+  --host-bench-dir PATH
+      Source bench directory on this host.
+  --host-bench-hash-path PATH
+      Source bench hash marker on this host.
+  --target-bench-dir PATH
+      Destination bench directory on the target host.
+  --target-bench-hash-path PATH
+      Destination hash marker on the target host.
+  --target-host HOST
+      SSH destination, such as user@host or an SSH config alias.
+
+Other options:
+  -h, --help
+      Show this help and exit.
+
+Run as a normal user, not root. The helper authenticates source sudo,
+then prompts for the target sudo password before transferring anything.
+SSH key authentication and a trusted host key must already be configured.
+USAGE
+}
+
+fail() {
+  printf 'Error: %s\n' "$1" >&2
+  exit 2
+}
+
 host="" source_bench="" source_hash="" target_bench="" target_hash=""
+declare -A seen=()
+
 while (($#)); do
-  [[ $# -ge 2 ]] || { echo "Missing option value" >&2; exit 1; }
   case "$1" in
-    --target-host) host=$2 ;;
-    --host-bench-dir) source_bench=$2 ;;
-    --host-bench-hash-path) source_hash=$2 ;;
-    --target-bench-dir) target_bench=$2 ;;
-    --target-bench-hash-path) target_hash=$2 ;;
-    *) echo "Unknown option: $1" >&2; exit 1 ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --target-host|--host-bench-dir|--host-bench-hash-path|--target-bench-dir|--target-bench-hash-path)
+      option=$1
+      (($# >= 2)) || fail "$option requires a value."
+      [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
+      [[ -z ${seen[$option]+x} ]] || fail "$option was specified more than once."
+      seen[$option]=1
+      case "$option" in
+        --target-host) host=$2 ;;
+        --host-bench-dir) source_bench=$2 ;;
+        --host-bench-hash-path) source_hash=$2 ;;
+        --target-bench-dir) target_bench=$2 ;;
+        --target-bench-hash-path) target_hash=$2 ;;
+      esac
+      shift 2
+      ;;
+    *)
+      fail "Unknown option: $1 (use --help for usage)."
+      ;;
   esac
-  shift 2
 done
-[[ $EUID -ne 0 && -n $host && $host != -* && $host != *[[:space:]]* && $host != *://* && -n $source_bench && -n $source_hash && -n $target_bench && -n $target_hash ]] || { echo "Run as a normal user with all five options." >&2; exit 1; }
-[[ $target_bench != *$'\n'* && $target_hash != *$'\n'* && $target_bench != *$'\r'* && $target_hash != *$'\r'* ]] || { echo "Invalid target path" >&2; exit 1; }
+
+for option in \
+  --target-host \
+  --host-bench-dir \
+  --host-bench-hash-path \
+  --target-bench-dir \
+  --target-bench-hash-path
+do
+  [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
+done
+
+[[ $EUID -ne 0 ]] || fail "Run this command as a normal user, not root."
+[[ -n $host && $host != -* && $host != *[[:space:]]* && $host != *://* ]] || fail "Invalid --target-host value."
+[[ $target_bench != *$'\n'* && $target_hash != *$'\n'* && $target_bench != *$'\r'* && $target_hash != *$'\r'* ]] || fail "Target paths must not contain newline characters."
+
 grep -qxF "$source_bench"$'\t'"$source_hash" /etc/my-frappe-helper/bench-targets.conf || { echo "Source paths do not match a configured instance" >&2; exit 1; }
 sudo -v || { echo "Source sudo authentication failed" >&2; exit 1; }
 store_path=$(sudo -n readlink -e -- "$source_bench") || store_path=""
