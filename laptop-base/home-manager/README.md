@@ -20,7 +20,7 @@ EasyEffects also relies on the laptop system layer's PipeWire and dconf settings
 
 ## Nix daemon settings
 
-Nix daemon settings belong to the NixOS system configuration, not this per-user Home Manager profile. The laptop system layer imports `laptop-base/common/` separately, so its system-level substituters and trusted public keys remain available to Home Manager builds without writing `nix.settings` into the user's configuration. This avoids relying on the administrator being listed in `nix.settings.trusted-users`.
+Nix daemon settings belong to the NixOS system configuration, not this per-user Home Manager profile. The laptop system layer imports `laptop-base/common/` and `laptop-base/nix.nix` separately. The common profile remains imported by Home Manager, but Nix daemon settings are defined only by the NixOS layer. This avoids relying on the administrator being listed in `nix.settings.trusted-users`.
 
 ## State and file handling
 
