@@ -72,6 +72,11 @@ in {
         is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
       in [
         {
+          assertion = cfg.frappe.bench-hash-path != cfg.frappe.benchDir
+            && !(hasPrefix "${cfg.frappe.benchDir}/" cfg.frappe.bench-hash-path);
+          message = "frappe.bench-hash-path must be outside the read-only frappe.benchDir store tree.";
+        }
+        {
           assertion = cfg.frappe.base.tag == cfg.frappe.branch && cfg.frappe.branch == cfg.frappe.build.tag;
           message = "Frappe base image tag, framework ref, and build image tag must match. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
         }
@@ -131,6 +136,7 @@ in {
           before = [configuratorUnit];
           environment = {
             GCROOT = cfg.frappe.benchDir;
+            HASH_FILE = cfg.frappe.bench-hash-path;
             APPS_JSON = cfg.appsJson;
             FRAPPE_BRANCH = cfg.frappe.branch;
             BUILD_IMAGE_TAG = cfg.frappe.build.tag;

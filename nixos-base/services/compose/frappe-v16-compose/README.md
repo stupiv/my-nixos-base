@@ -12,6 +12,23 @@ The composition creates the Frappe frontend, backend, websocket, scheduler, queu
 
 Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host.
 
+## Reusing a bench on another host
+
+When a Frappe v16 instance is enabled, `my-frappe-helper` can copy its bench store closure and hash marker to another host. Configure `frappe.bench-hash-path` on both instances, along with `frappe.benchDir`, before using the helper.
+
+```sh
+my-frappe-helper copy-bench \
+  --target-host admin@target-host \
+  --host-bench-dir /var/lib/frappe-bench \
+  --host-bench-hash-path /var/lib/frappe-bench.hash \
+  --target-bench-dir /var/lib/frappe-bench \
+  --target-bench-hash-path /var/lib/frappe-bench.hash
+```
+
+Run this as a normal user. It authenticates source sudo and prompts for the target sudo password before starting the transfer. SSH uses the invoking user's configuration and requires noninteractive key authentication and an already trusted host key. The target user must be able to authenticate with `sudo -v` without a TTY and run Bash with sudo; its sudo credential must remain valid until the receiver starts. The source sends the receiver script over SSH rather than invoking a target-side helper. The target sudo password is piped from the terminal to sudo without being stored in a shell variable. Source sudo is used to read the bench link and hash marker; closure export and SSH run without sudo. The receiver imports the closure, registers its GC root, and copies the hash marker. The marker contains a hash of the apps specification, Frappe branch, and build image tag, so matching target configuration is needed to reuse the bench without rebuilding it.
+
+The path pairs must match enabled Frappe instances on their respective hosts. Target paths must be below `/var/lib`, and their parent directories must be root-owned, not group- or world-writable, and not symlinks. The helper creates missing target parents. It does not copy sites, logs, databases, secrets, or runtime configuration.
+
 ## First deployment and upgrades
 
 `frappe.readOnlyMode` defaults to `false`. Leave it disabled for an initial deployment so the bench can be built and the site can be created and migrated. The bench builder stores the generated bench and uses a GC root so runtime containers can mount a stable path. That path is a Nix store path, so the containers see it as read-only even though it is mounted as an overlay; the module backs `<bench>/config` with a tmpfs because Frappe keeps its bench-global file locks there, and the containers otherwise fail with `Permission denied` on `config/site_config.lock`.
