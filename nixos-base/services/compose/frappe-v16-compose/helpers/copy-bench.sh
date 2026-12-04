@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -euo pipefail
 umask 077
 
 usage() {
@@ -100,6 +101,7 @@ for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents"; do
   command+=" '$arg'"
 done
 remote=$(cat <<'REMOTE'
+printf 'CONNECTED\n'
 head -n 1 | sudo -S -p "" -v || exit 1
 printf 'READY\n'
 IFS= read -r cmd || exit 1
@@ -108,34 +110,90 @@ result=$?
 exit "$result"
 REMOTE
 )
-coproc TRANSFER { ssh -T -o BatchMode=yes "$host" "$remote"; }
+ssh_pid="" ssh_in="" ssh_out=""
+stop_ssh() {
+  if [[ -n $ssh_in ]]; then
+    exec {ssh_in}>&- || :
+    ssh_in=""
+  fi
+  if [[ -n $ssh_out ]]; then
+    exec {ssh_out}<&- || :
+    ssh_out=""
+  fi
+  if [[ -n $ssh_pid ]]; then
+    kill "$ssh_pid" 2>/dev/null || :
+    wait "$ssh_pid" 2>/dev/null || :
+    ssh_pid=""
+  fi
+}
+cleanup() {
+  local exit_status=$?
+  trap - EXIT
+  stop_ssh
+  exit "$exit_status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
 exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
 eval "exec ${TRANSFER[1]}>&- ${TRANSFER[0]}<&-"
-terminal_settings=$(stty -g </dev/tty)
-trap 'stty "$terminal_settings" </dev/tty' EXIT
-stty -echo </dev/tty
-printf 'Target sudo password for %s: ' "$host" >&2
-head -n 1 </dev/tty >&"$ssh_in"
-stty "$terminal_settings" </dev/tty
-trap - EXIT
-printf '\n' >&2
+
+connected=0
+while IFS= read -r -t 15 line <&"$ssh_out"; do
+  if [[ $line == CONNECTED ]]; then
+    connected=1
+    break
+  fi
+done
+if ((connected == 0)); then
+  stop_ssh
+  echo "Could not establish SSH session with $host" >&2
+  exit 1
+fi
+
+IFS= read -r -s -p "Target sudo password for $host: " target_password </dev/tty
+printf '\n' >/dev/tty
+printf '%s\n' "$target_password" >&"$ssh_in"
+unset target_password
+
 ready=0
-while IFS= read -r line <&"$ssh_out"; do
+while IFS= read -r -t 30 line <&"$ssh_out"; do
   if [[ $line == READY ]]; then
     ready=1
     break
   fi
 done
-((ready == 1)) || { echo "Target sudo authentication failed" >&2; exit 1; }
-status=0
-printf '%s\n' "$command" >&"$ssh_in" || status=1
-nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
-exec {ssh_in}>&-
-cat <&"$ssh_out" || status=1
-if ! wait "$ssh_pid"; then
-  ssh_status=$?
-  ((ssh_status == 127)) || status=1
+if ((ready == 0)); then
+  stop_ssh
+  echo "Target sudo authentication failed or timed out" >&2
+  exit 1
 fi
+
+status=0
+if printf '%s\n' "$command" >&"$ssh_in"; then
+  nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+else
+  status=1
+fi
+exec {ssh_in}>&-
+ssh_in=""
+if cat <&"$ssh_out"; then
+  :
+else
+  status=1
+fi
+exec {ssh_out}<&-
+ssh_out=""
+if wait "$ssh_pid"; then
+  ssh_status=0
+else
+  ssh_status=$?
+fi
+ssh_pid=""
+((ssh_status == 0)) || status=1
 ((status == 0)) || { echo "Bench transfer failed" >&2; exit 1; }
 echo "Bench transfer complete" >&2
