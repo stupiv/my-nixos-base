@@ -299,7 +299,7 @@ fi
 remaining_bytes=$((archive_size - stage_offset))
 log "Transferring $(numfmt --to=iec-i --suffix=B "$remaining_bytes") of $(numfmt --to=iec-i --suffix=B "$archive_size") to $host."
 receiver_command="printf %s '$receiver' | base64 -d | sudo -n bash -s --"
-for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$quiet" "$stage_file"; do
+for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$quiet" "$stage_file" "$archive_size"; do
   printf -v quoted_arg '%q' "$arg"
   receiver_command+=" $quoted_arg"
 done
