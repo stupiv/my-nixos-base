@@ -4,7 +4,7 @@ umask 077
 [[ $EUID -eq 0 && $# -eq 6 ]] || { echo "Expected root and six arguments" >&2; exit 1; }
 bench=$1 hash=$2 store=$3 hash_contents=$4 quiet=$5 archive=$6
 [[ $quiet == 0 || $quiet == 1 ]] || { echo "Invalid quiet setting" >&2; exit 1; }
-[[ $archive =~ ^/tmp/my-frappe-helper-([0-9]+)/([a-f0-9]{64})\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
+[[ $archive =~ ^/var/tmp/my-frappe-helper-([0-9]+)/([a-f0-9]{64})\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
 archive_uid=${BASH_REMATCH[1]}
 archive_dir=${archive%/*}
 [[ -d $archive_dir && ! -L $archive_dir && -f $archive && ! -L $archive ]] || { echo "Transfer archive is missing or unsafe" >&2; exit 1; }
