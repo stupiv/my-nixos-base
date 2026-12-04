@@ -216,7 +216,11 @@ log "Target sudo authenticated; streaming the Nix store closure..."
 debug "Exporting ${#paths[@]} Nix store paths."
 status=0
 if printf '%s\n' "$command" >&"$ssh_in"; then
-  nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+  if ((verbose)); then
+    nix-store --export "${paths[@]}" | dd bs=1M status=progress >&"$ssh_in" || status=1
+  else
+    nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+  fi
 else
   status=1
 fi
