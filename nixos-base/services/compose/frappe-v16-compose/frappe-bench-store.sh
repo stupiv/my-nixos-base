@@ -2,12 +2,12 @@
 set -euo pipefail
 
 : "${GCROOT:?GCROOT is required}"
+: "${HASH_FILE:?HASH_FILE is required}"
 : "${APPS_JSON:?APPS_JSON is required}"
 : "${FRAPPE_BRANCH:?FRAPPE_BRANCH is required}"
 : "${BUILD_IMAGE_TAG:?BUILD_IMAGE_TAG is required}"
 : "${BENCH_INIT_SCRIPT:?BENCH_INIT_SCRIPT is required}"
 FORCE="${FORCE:-0}"
-HASH_FILE="${HASH_FILE:-${GCROOT}-hash}"
 
 mkdir -p "$(dirname "$GCROOT")" "$(dirname "$HASH_FILE")"
 
@@ -74,6 +74,7 @@ nix-store --add-root "$GCROOT" --realise "$storePath" >/dev/null
 
 tmp="$(mktemp "${HASH_FILE}.XXXXXX")"
 printf '%s\n' "$SPEC_HASH" > "$tmp"
+chmod 0644 -- "$tmp"
 mv -f "$tmp" "$HASH_FILE"
 
 echo "==> Store path: ${storePath}" >&2

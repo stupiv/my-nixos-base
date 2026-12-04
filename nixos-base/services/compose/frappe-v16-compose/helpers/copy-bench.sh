@@ -1,0 +1,52 @@
+umask 077
+host="" source_bench="" source_hash="" target_bench="" target_hash=""
+while (($#)); do
+  [[ $# -ge 2 ]] || { echo "Missing option value" >&2; exit 1; }
+  case "$1" in
+    --target-host) host=$2 ;;
+    --host-bench-dir) source_bench=$2 ;;
+    --host-bench-hash-path) source_hash=$2 ;;
+    --target-bench-dir) target_bench=$2 ;;
+    --target-bench-hash-path) target_hash=$2 ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+  shift 2
+done
+[[ $EUID -ne 0 && -n $host && $host != -* && $host != *[[:space:]]* && $host != *://* && -n $source_bench && -n $source_hash && -n $target_bench && -n $target_hash ]] || { echo "Run as a normal user with all five options." >&2; exit 1; }
+[[ $target_bench != *$'\n'* && $target_hash != *$'\n'* && $target_bench != *$'\r'* && $target_hash != *$'\r'* ]] || { echo "Invalid target path" >&2; exit 1; }
+sudo -v
+printf 'Target sudo password for %s: ' "$host" >&2
+IFS= read -r -s password </dev/tty
+printf '\n' >&2
+remote='IFS= read -r pw || exit 1; printf "%s\n" "$pw" | sudo -S -p "" -v || exit 1; unset pw; printf "READY\n"; IFS= read -r cmd || exit 1; eval "$cmd"; result=$?; exit "$result"'
+coproc TRANSFER { ssh -T -o BatchMode=yes "$host" "$remote"; }
+ssh_pid=$TRANSFER_PID
+ssh_in=${TRANSFER[1]}
+ssh_out=${TRANSFER[0]}
+printf '%s\n' "$password" >&"$ssh_in"
+unset password
+if ! IFS= read -r ready <&"$ssh_out" || [[ $ready != READY ]]; then
+  echo "Target sudo authentication failed" >&2
+  exit 1
+fi
+
+jq -e --arg bench "$source_bench" --arg hash "$source_hash" 'any(.[]; .benchDir == $bench and .benchHashPath == $hash)' /etc/my-frappe-helper/bench-targets.json >/dev/null || { echo "Source paths do not match a configured instance" >&2; exit 1; }
+store_path=$(sudo -n readlink -e -- "$source_bench")
+hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0)
+[[ $store_path == /nix/store/* && $store_path != /nix/store/*/* && -d $store_path/apps/frappe ]] || { echo "Invalid source bench" >&2; exit 1; }
+closure=$(nix-store --query --requisites "$store_path")
+[[ -n $closure ]] || { echo "Empty store closure" >&2; exit 1; }
+mapfile -t paths <<< "$closure"
+command="sudo -n -- /run/current-system/sw/bin/my-frappe-helper receive-bench"
+for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents"; do
+  arg=${arg//\'/\'\\\'\'}
+  command+=" '$arg'"
+done
+printf '%s\n' "$command" >&"$ssh_in"
+status=0
+nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
+exec {ssh_in}>&-
+cat <&"$ssh_out" || status=1
+wait "$ssh_pid" || status=1
+((status == 0)) || { echo "Bench transfer failed" >&2; exit 1; }
+echo "Bench transfer complete" >&2

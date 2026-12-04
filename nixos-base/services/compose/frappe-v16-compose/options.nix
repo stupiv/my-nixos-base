@@ -156,6 +156,11 @@ in {
             description = "Host path of the gcroot symlink that the bench builder publishes and the containers mount as the bench.";
             example = "/var/lib/frappe-bench";
           };
+          bench-hash-path = mkOption {
+            type = types.strMatching "^/var/lib/.+[^/]$";
+            description = "Host path of the bench specification hash marker; must be below /var/lib, with every parent directory traversable by all users and the file created with mode 0644.";
+            example = "/var/lib/frappe-bench.hash";
+          };
           apps = mkOption {
             type = types.attrsOf (types.submodule ({name, ...}: {
               options = {
