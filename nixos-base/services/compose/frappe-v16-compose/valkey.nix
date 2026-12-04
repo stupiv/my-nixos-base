@@ -65,10 +65,7 @@ in {
       })
       enabled);
 
-    myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: let
-        cacheServerName = cfg.valkey.cache.serverName;
-        queueServerName = cfg.valkey.queue.serverName;
-      in {
+    myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: {
         ${name} = mkMerge [
           cfg.modules.valkey
           {
@@ -76,7 +73,7 @@ in {
             inherit (cfg) sleep-on-idle-id;
             container.name = cfg.nixos-container.name;
             modules.services.redis.servers = {
-              ${cacheServerName} = {
+              ${cfg.valkey.cache.serverName} = {
                 enable = true;
                 user = "root";
                 group = "root";
@@ -87,7 +84,7 @@ in {
                 settings.loadmodule = optional cfg.valkey.cache.search.enable
                   "${cfg.valkey-search.package}/lib/libsearch.so";
               };
-              ${queueServerName} = {
+              ${cfg.valkey.queue.serverName} = {
                 enable = true;
                 user = "root";
                 group = "root";
