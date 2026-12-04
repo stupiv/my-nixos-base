@@ -10,6 +10,8 @@ The Frappe environment secret must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWOR
 
 The composition creates the Frappe frontend, backend, websocket, scheduler, queue workers, configurator, site-creation, and migration containers. Database and Valkey services run inside the associated NixOS container and communicate with Frappe over Unix sockets. Host state directories preserve site data and logs outside the container's ephemeral root. The frontend is reached through the shared proxy and sleep-on-idle modules; configure the proxy hostname and required service options in the instance.
 
+Mounted shell and Python scripts use their source files directly in the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host.
+
 ## First deployment and upgrades
 
 `frappe.readOnlyMode` defaults to `false`. Leave it disabled for an initial deployment so the bench can be built and the site can be created and migrated. The bench builder stores the generated bench and uses a GC root so runtime containers can mount a stable path. That path is a Nix store path, so the containers see it as read-only even though it is mounted as an overlay; the module backs `<bench>/config` with a tmpfs because Frappe keeps its bench-global file locks there, and the containers otherwise fail with `Permission denied` on `config/site_config.lock`.
