@@ -41,7 +41,28 @@ podman run --rm \
   -e "FRAPPE_BRANCH=${FRAPPE_BRANCH}" \
   "${USERNS_ARGS[@]}" \
   "$IMAGE" \
-  bash /opt/bench-init.sh
+  bash /opt/bench-init.sh || {
+  build_status=$?
+  if [[ -n "${DEBUG_LOG_FILE:-}" && -n "${BENCH_NETWORK_DIAGNOSTIC:-}" ]]; then
+    {
+      echo "==> Bench build failed (exit $build_status); $(date -u +%FT%TZ)"
+      for network in default host; do
+        echo "==> HTTPS connectivity using $network container networking"
+        network_args=()
+        if [[ $network == host ]]; then
+          network_args=(--network=host)
+        fi
+        timeout 45 podman run --rm --pull=never \
+          --security-opt=no-new-privileges --pids-limit=128 \
+          "${network_args[@]}" \
+          -v "$(realpath "$BENCH_NETWORK_DIAGNOSTIC")":/opt/diagnose-bench-network.py:ro \
+          --entrypoint python3 "$IMAGE" /opt/diagnose-bench-network.py \
+          || echo "Diagnostic container failed or timed out ($?)"
+      done
+    } 2>&1 | tee "$DEBUG_LOG_FILE" || true
+  fi
+  exit "$build_status"
+}
 
 if [[ ! -d "$work/apps/frappe" ]]; then
   echo "ERROR: bench init did not produce apps/frappe — aborting" >&2

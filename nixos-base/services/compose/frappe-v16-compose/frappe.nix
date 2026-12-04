@@ -149,8 +149,14 @@ in {
             BUILD_IMAGE_TAG = cfg.frappe.build.tag;
             BENCH_INIT_SCRIPT = toString bench-init-script;
             BENCH_DIR = cfg.frappe.benchDir;
+          } // optionalAttrs (cfg.debug-log-file != null) {
+            DEBUG_LOG_FILE = cfg.debug-log-file;
+            BENCH_NETWORK_DIAGNOSTIC = toString (pkgs.writeText "diagnose-bench-network.py" (builtins.readFile ./diagnose-bench-network.py));
           };
           serviceConfig = {
+            ExecStartPre = optionals (cfg.debug-log-file != null && !cfg.frappe.readOnlyMode) [
+              (toString (prepare-debug-log-file cfg.debug-log-file))
+            ];
             Type = "oneshot";
             RemainAfterExit = true;
             ExecStart =

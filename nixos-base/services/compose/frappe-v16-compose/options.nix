@@ -28,7 +28,7 @@ in {
           type = types.nullOr (types.strMatching "^/.+[^/]$");
           default = null;
           example = "/var/log/${name}-debug.log";
-          description = "Host file the create-site container appends the site database diagnostics to when site creation fails; null disables them.";
+          description = "Host file replaced with diagnostics when bench building or site creation fails. Bench diagnostics compare PyPI HTTPS connectivity using default container and host networking; site diagnostics inspect database accounts. Null disables diagnostics.";
         };
         modules = {
           proxy-compose = mkOption {
