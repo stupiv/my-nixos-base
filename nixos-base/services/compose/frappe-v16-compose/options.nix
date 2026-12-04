@@ -152,9 +152,14 @@ in {
             description = "Resolved host path of the logs directory.";
           };
           benchDir = mkOption {
-            type = types.singleLineStr;
-            description = "Host path of the gcroot symlink that the bench builder publishes and the containers mount as the bench.";
+            type = types.strMatching "^/var/lib/.+[^/]$";
+            description = "Host path of the GC-root symlink that the bench builder publishes and the containers mount as the bench; must be below /var/lib.";
             example = "/var/lib/frappe-bench";
+          };
+          bench-hash-path = mkOption {
+            type = types.strMatching "^/var/lib/.+[^/]$";
+            description = "Host path of the bench specification hash marker; must be below /var/lib, with every parent directory traversable by all users and the file created with mode 0644.";
+            example = "/var/lib/frappe-bench.hash";
           };
           apps = mkOption {
             type = types.attrsOf (types.submodule ({name, ...}: {
