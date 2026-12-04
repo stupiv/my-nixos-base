@@ -301,7 +301,7 @@ in {
         valkey-search = {
           package = mkOption {
             type = types.package;
-            example = pkgs.myPkgs.valkey-search-v1_3;
+            example = literalExpression ''pkgs.myPkgs.valkey-search-v1_3'';
             description = "Valkey Search module package loaded by the cache server when Helpdesk uses Valkey.";
           };
         };
