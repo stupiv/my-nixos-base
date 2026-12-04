@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID -eq 0 && $# -eq 5 ]] || { echo "Expected root and five arguments" >&2; exit 1; }
-bench=$1 hash=$2 store=$3 hash_contents=$4 quiet=$5
+[[ $EUID -eq 0 && $# -eq 6 ]] || { echo "Expected root and six arguments" >&2; exit 1; }
+bench=$1 hash=$2 store=$3 hash_contents=$4 quiet=$5 archive=$6
 [[ $quiet == 0 || $quiet == 1 ]] || { echo "Invalid quiet setting" >&2; exit 1; }
+[[ $archive =~ ^/tmp/my-frappe-helper-([0-9]+)/([a-f0-9]{64})\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
+archive_uid=${BASH_REMATCH[1]}
+archive_dir=${archive%/*}
+[[ -d $archive_dir && ! -L $archive_dir && -f $archive && ! -L $archive ]] || { echo "Transfer archive is missing or unsafe" >&2; exit 1; }
+read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$archive_dir")
+[[ $dir_owner == "$archive_uid" && $dir_mode == 700 ]] || { echo "Unsafe transfer archive directory" >&2; exit 1; }
+read -r file_owner file_mode < <(stat -c '%u %a' -- "$archive")
+[[ $file_owner == "$archive_uid" ]] && (( (8#$file_mode & 077) == 0 )) || { echo "Unsafe transfer archive permissions" >&2; exit 1; }
 progress() {
   if ((quiet == 0)); then
     printf '%s\n' "$*"
@@ -80,11 +88,11 @@ if [[ -L $bench ]]; then
   bench_original_link=$(readlink -- "$bench")
 fi
 [[ ! -L $hash && ( ! -e $hash || -f $hash ) ]] || { echo "Invalid hash file" >&2; exit 1; }
-progress "Receiving and importing Nix store closure..."
+progress "Importing the completed Nix store archive..."
 if ((quiet)); then
-  nix-store --import >/dev/null
+  nix-store --import < "$archive" >/dev/null
 else
-  dd bs=1M status=progress | nix-store --import >/dev/null
+  dd if="$archive" bs=1M status=progress | nix-store --import >/dev/null
 fi
 progress "Nix store closure import complete."
 [[ -d $store/apps/frappe ]] || { echo "Imported bench is missing apps/frappe" >&2; exit 1; }
@@ -101,4 +109,5 @@ chmod 0644 "$tmp"
 mv -f -- "$tmp" "$hash"
 tmp=""
 transaction_complete=1
+rm -f -- "$archive"
 progress "Target bench receive complete."
