@@ -10,7 +10,7 @@ The Frappe environment secret must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWOR
 
 The composition creates the Frappe frontend, backend, websocket, scheduler, queue workers, configurator, site-creation, and migration containers. Database and Valkey services run inside the associated NixOS container and communicate with Frappe over Unix sockets. Host state directories preserve site data and logs outside the container's ephemeral root. The frontend is reached through the shared proxy and sleep-on-idle modules; configure the proxy hostname and required service options in the instance.
 
-Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host.
+Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host. Every shell script in this directory, including the three `helpers/` fragments, carries a shebang and the executable bit; `writeShellApplication` adds its own interpreter line and `PATH` ahead of the fragment, so the fragment's line 1 is only a comment in the wrapper, and `patchShebangs` rewrites the wrapper's line 1 to the store bash. Nix modules keep `default.nix` as an import list: `default.nix` imports `helpers.nix`, and the composition imports `./helpers/helpers.nix` directly.
 
 ## Reusing a bench on another host
 

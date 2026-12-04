@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 umask 077
 [[ $EUID -eq 0 && $# -eq 4 ]] || { echo "Expected root and four arguments" >&2; exit 1; }

@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 umask 077
 host="" source_bench="" source_hash="" target_bench="" target_hash=""
 while (($#)); do
