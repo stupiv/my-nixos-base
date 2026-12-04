@@ -47,9 +47,9 @@ in {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.nixos-container.name} = {
           extraFlags = [
-            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:/run/redis-${cfg.valkey.cache.serverName}:rootidmap"
-            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:/run/redis-${cfg.valkey.queue.serverName}:rootidmap"
-            "--bind=${cfg.valkey.queue.stateDir}:/var/lib/redis-${cfg.valkey.queue.serverName}:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:${cfg.valkey.cache.socketDir}:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:${cfg.valkey.queue.socketDir}:rootidmap"
+            "--bind=${cfg.valkey.queue.stateDir}:${cfg.valkey.queue.dataDir}:rootidmap"
           ];
         };
       })
@@ -81,7 +81,7 @@ in {
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = "/run/redis-${cacheServerName}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
+                unixSocket = "${cfg.valkey.cache.socketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
                 settings.loadmodule = optional cfg.valkey.cache.search.enable
@@ -92,7 +92,7 @@ in {
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = "/run/redis-${queueServerName}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
+                unixSocket = "${cfg.valkey.queue.socketDir}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
                 unixSocketPerm = 770;
               };
             };
