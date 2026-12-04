@@ -53,7 +53,7 @@ while (($#)); do
       option=$1
       (($# >= 2)) || fail "$option requires a value."
       [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
-      [[ -z \${seen[$option]+x} ]] || fail "$option was specified more than once."
+      [[ -z ${seen[$option]+x} ]] || fail "$option was specified more than once."
       seen[$option]=1
       case "$option" in
         --target-host) host=$2 ;;
@@ -77,7 +77,7 @@ for option in \
   --target-bench-dir \
   --target-bench-hash-path
 do
-  [[ -n \${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
+  [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
 done
 
 [[ $EUID -ne 0 ]] || fail "Run this command as a normal user, not root."
@@ -96,7 +96,7 @@ mapfile -t paths <<< "$closure"
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
 command="sudo -n -- bash -c \"\$(printf %s '$receiver' | base64 -d)\" --"
 for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents"; do
-  arg=\${arg//\'/\'\\\'\'}
+  arg=${arg//\'/\'\\\'\'}
   command+=" '$arg'"
 done
 remote=$(cat <<'REMOTE'
@@ -110,8 +110,8 @@ REMOTE
 )
 coproc TRANSFER { ssh -T -o BatchMode=yes "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
-exec {ssh_in}>&"\${TRANSFER[1]}" {ssh_out}< &"\${TRANSFER[0]}"
-eval "exec \${TRANSFER[1]}>&- \${TRANSFER[0]}<&-"
+exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
+eval "exec ${TRANSFER[1]}>&- ${TRANSFER[0]}<&-"
 terminal_settings=$(stty -g </dev/tty)
 trap 'stty "$terminal_settings" </dev/tty' EXIT
 stty -echo </dev/tty
@@ -130,7 +130,7 @@ done
 ((ready == 1)) || { echo "Target sudo authentication failed" >&2; exit 1; }
 status=0
 printf '%s\n' "$command" >&"$ssh_in" || status=1
-nix-store --export "\${paths[@]}" >&"$ssh_in" || status=1
+nix-store --export "${paths[@]}" >&"$ssh_in" || status=1
 exec {ssh_in}>&-
 cat <&"$ssh_out" || status=1
 if ! wait "$ssh_pid"; then
