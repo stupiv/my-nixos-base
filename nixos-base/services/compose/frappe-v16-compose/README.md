@@ -10,11 +10,15 @@ The Frappe environment secret must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWOR
 
 The composition creates the Frappe frontend, backend, websocket, scheduler, queue workers, configurator, site-creation, and migration containers. Database and Valkey services run inside the associated NixOS container and communicate with Frappe over Unix sockets. Host state directories preserve site data and logs outside the container's ephemeral root. The frontend is reached through the shared proxy and sleep-on-idle modules; configure the proxy hostname and required service options in the instance.
 
+Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host.
+
 ## First deployment and upgrades
 
 `frappe.readOnlyMode` defaults to `false`. Leave it disabled for an initial deployment so the bench can be built and the site can be created and migrated. The bench builder stores the generated bench and uses a GC root so runtime containers can mount a stable path. That path is a Nix store path, so the containers see it as read-only even though it is mounted as an overlay; the module backs `<bench>/config` with a tmpfs because Frappe keeps its bench-global file locks there, and the containers otherwise fail with `Permission denied` on `config/site_config.lock`.
 
 After a successful deployment, `readOnlyMode = true` makes the module use the existing bench, prevents automatic site creation, and skips app synchronization and migrations. Disable read-only mode deliberately for an upgrade, monitor the build and migration units, then restore it after verification. Read the scripts before manually removing site markers or database data.
+
+With `debug-log-file` set, a failed bench build replaces that host file with HTTPS connectivity diagnostics for `pypi.org/simple/pip/` and `files.pythonhosted.org`, comparing default Podman networking with host networking. Each diagnostic container is limited to 45 seconds; diagnostics preserve the original build exit status and do not change build networking. Successful builds do not write diagnostics. Site-creation diagnostics use the same file and can replace a previous bench report; successful site creation leaves its contents unchanged. With `debug-log-file = null`, no bench diagnostic containers run.
 
 ## Readiness and the container runner
 
