@@ -28,7 +28,6 @@ in {
         }
         {
           assertion = !helpdeskEnabled
-            || (redisPackageName == "valkey" && minimumValkeyVersion == null)
             || (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
             || (redisPackageName == "valkey" && minimumValkeyVersion != null
               && versionAtLeast redisPackageVersion minimumValkeyVersion);
