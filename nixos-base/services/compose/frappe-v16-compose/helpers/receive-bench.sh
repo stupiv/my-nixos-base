@@ -2,10 +2,10 @@
 set -euo pipefail
 umask 077
 [[ $EUID -eq 0 && $# -eq 5 ]] || { echo "Expected root and five arguments" >&2; exit 1; }
-bench=$1 hash=$2 store=$3 hash_contents=$4 verbose=$5
-[[ $verbose == 0 || $verbose == 1 ]] || { echo "Invalid verbosity setting" >&2; exit 1; }
+bench=$1 hash=$2 store=$3 hash_contents=$4 quiet=$5
+[[ $quiet == 0 || $quiet == 1 ]] || { echo "Invalid quiet setting" >&2; exit 1; }
 progress() {
-  if ((verbose == 1)); then
+  if ((quiet == 0)); then
     printf '%s\n' "$*"
   fi
 }
@@ -80,8 +80,13 @@ if [[ -L $bench ]]; then
   bench_original_link=$(readlink -- "$bench")
 fi
 [[ ! -L $hash && ( ! -e $hash || -f $hash ) ]] || { echo "Invalid hash file" >&2; exit 1; }
-progress "Importing Nix store closure..."
-nix-store --import >/dev/null
+progress "Receiving and importing Nix store closure..."
+if ((quiet)); then
+  nix-store --import >/dev/null
+else
+  dd bs=1M status=progress | nix-store --import >/dev/null
+fi
+progress "Nix store closure import complete."
 [[ -d $store/apps/frappe ]] || { echo "Imported bench is missing apps/frappe" >&2; exit 1; }
 progress "Verifying imported bench..."
 nix-store --verify-path "$store"
