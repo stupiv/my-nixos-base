@@ -21,8 +21,8 @@ in {
     ipv6_enabled = true;
     subnets = [
       {
-        subnet = "10.88.0.0/16";
-        gateway = "10.88.0.1";
+        subnet = "172.25.0.0/16";
+        gateway = "172.25.0.1";
       }
       {
         subnet = "fda4:8a96:3871::/64";
