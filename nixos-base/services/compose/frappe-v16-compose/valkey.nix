@@ -16,15 +16,7 @@ in {
         redisPackage = cfg.modules.valkey.modules.services.redis.package;
         redisPackageName = redisPackage.pname or (getName redisPackage);
         redisPackageVersion = redisPackage.version or "0";
-        valkeySearchPackage = cfg.valkey-search.package;
-        minimumValkeyVersion = valkeySearchPackage.minimumValkeyVersion or null;
-        minimumValkeyVersionText = if minimumValkeyVersion == null
-          then "the version required by the selected Valkey Search package"
-          else minimumValkeyVersion;
-        compatibleSearchPackage =
-          (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
-          || (redisPackageName == "valkey" && minimumValkeyVersion != null
-            && versionAtLeast redisPackageVersion minimumValkeyVersion);
+        minimumValkeyVersion = cfg.valkey-search.package.minimumValkeyVersion or null;
       in [
         {
           assertion = !helpdeskEnabled || builtins.match "^v16\\.[0-9]+\\.[0-9]+$" helpdesk.branch != null;
@@ -37,8 +29,10 @@ in {
         {
           assertion = !helpdeskEnabled
             || (redisPackageName == "valkey" && minimumValkeyVersion == null)
-            || compatibleSearchPackage;
-          message = "Helpdesk requires Redis 8.0 or newer, or Valkey ${minimumValkeyVersionText} or newer; got ${redisPackageName} ${redisPackageVersion}.";
+            || (redisPackageName == "redis" && versionAtLeast redisPackageVersion "8.0")
+            || (redisPackageName == "valkey" && minimumValkeyVersion != null
+              && versionAtLeast redisPackageVersion minimumValkeyVersion);
+          message = "Helpdesk requires Redis 8.0 or newer, or Valkey ${if minimumValkeyVersion == null then "the version required by the selected Valkey Search package" else minimumValkeyVersion} or newer; got ${redisPackageName} ${redisPackageVersion}.";
         }
       ]
     ) enabled);
@@ -51,26 +45,21 @@ in {
       ])
       enabled);
 
-    containers = mkMerge (mapAttrsToList (name: cfg: let
-        cacheSocketDir = "/run/redis-${cfg.valkey.cache.serverName}";
-        queueSocketDir = "/run/redis-${cfg.valkey.queue.serverName}";
-        queueDataDir = "/var/lib/redis-${cfg.valkey.queue.serverName}";
-      in {
+    containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.nixos-container.name} = {
           extraFlags = [
-            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:${cacheSocketDir}:rootidmap"
-            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:${queueSocketDir}:rootidmap"
-            "--bind=${cfg.valkey.queue.stateDir}:${queueDataDir}:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.cache.socket-path}:/run/redis-${cfg.valkey.cache.serverName}:rootidmap"
+            "--bind=${builtins.dirOf cfg.valkey.queue.socket-path}:/run/redis-${cfg.valkey.queue.serverName}:rootidmap"
+            "--bind=${cfg.valkey.queue.stateDir}:/var/lib/redis-${cfg.valkey.queue.serverName}:rootidmap"
           ];
         };
       })
       enabled);
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
-        configuratorServiceName = outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName;
         valkeyUnit = "container@${cfg.nixos-container.name}.service";
       in {
-        ${configuratorServiceName} = {
+        ${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName} = {
           requires = [valkeyUnit];
           after = [valkeyUnit];
         };
@@ -80,8 +69,6 @@ in {
     myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: let
         cacheServerName = cfg.valkey.cache.serverName;
         queueServerName = cfg.valkey.queue.serverName;
-        cacheSocketDir = "/run/redis-${cacheServerName}";
-        queueSocketDir = "/run/redis-${queueServerName}";
       in {
         ${name} = mkMerge [
           cfg.modules.valkey
@@ -95,7 +82,7 @@ in {
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = "${cacheSocketDir}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
+                unixSocket = "/run/redis-${cacheServerName}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
                 unixSocketPerm = 770;
                 save = [];
                 settings.loadmodule = optional cfg.valkey.cache.search.enable
@@ -106,7 +93,7 @@ in {
                 user = "root";
                 group = "root";
                 port = 0;
-                unixSocket = "${queueSocketDir}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
+                unixSocket = "/run/redis-${queueServerName}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
                 unixSocketPerm = 770;
               };
             };
