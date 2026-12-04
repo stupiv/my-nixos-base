@@ -298,6 +298,13 @@ in {
           readOnly = true;
           description = "MariaDB options of the NixOS container, read from myOpt.mariadb.";
         };
+        valkey-search = {
+          package = mkOption {
+            type = types.package;
+            default = pkgs.myPkgs.valkey-search-v1_3;
+            description = "Valkey Search module package loaded by the cache server when Helpdesk uses Valkey.";
+          };
+        };
         valkey = {
           cache = {
             serverName = mkOption {
