@@ -151,7 +151,7 @@ in {
             BENCH_DIR = cfg.frappe.benchDir;
           } // optionalAttrs (cfg.debug-log-file != null) {
             DEBUG_LOG_FILE = cfg.debug-log-file;
-            BENCH_NETWORK_DIAGNOSTIC = toString (pkgs.writeText "diagnose-bench-network.py" (builtins.readFile ./diagnose-bench-network.py));
+            BENCH_NETWORK_DIAGNOSTIC = "${./diagnose-bench-network.py}";
           };
           serviceConfig = {
             ExecStartPre = optionals (cfg.debug-log-file != null && !cfg.frappe.readOnlyMode) [
