@@ -261,13 +261,13 @@ if ((ready == 0)); then
 fi
 
 log "Target sudo authenticated; inspecting any previous partial transfer..."
-IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging path."
+IFS= read -r stage_line <&"$ssh_out" || fail "Could not read the target staging path."
 stage_file=${stage_line#STAGE_FILE=}
 [[ $stage_line == STAGE_FILE=* && $stage_file == /var/tmp/my-frappe-helper-[0-9]*/$cache_key.export ]] || fail "Invalid target staging path."
-IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging size."
+IFS= read -r stage_line <&"$ssh_out" || fail "Could not read the target staging size."
 stage_size=${stage_line#STAGE_SIZE=}
 [[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] || fail "Invalid target staging size."
-IFS= read -r -t 300 stage_line <&"$ssh_out" || fail "Could not read the target staging checksum."
+IFS= read -r stage_line <&"$ssh_out" || fail "Could not read the target staging checksum."
 stage_hash=${stage_line#STAGE_SHA256=}
 [[ $stage_line == STAGE_SHA256=* && ( $stage_hash == - || $stage_hash =~ ^[[:xdigit:]]{64}$ ) ]] || fail "Invalid target staging checksum."
 
