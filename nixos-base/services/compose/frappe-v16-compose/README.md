@@ -19,7 +19,7 @@ When at least one Frappe v16 instance is enabled, the host installs the shared `
 `copy-bench` transfers the complete Nix store closure and its matching hash marker:
 
 ```sh
-my-frappe-helper copy-bench \
+sudo my-frappe-helper copy-bench \
   --target-host admin@target-host \
   --host-bench-dir /var/lib/frappe-bench \
   --host-bench-hash-path /var/lib/frappe-bench.hash \
