@@ -8,6 +8,7 @@
     # ./configurator.sh
     ./container-run.nix
     ./frappe.nix
+    ./helper.nix
     ./mariadb.nix
     ./netns.nix
     ./nixos-container.nix
