@@ -178,6 +178,16 @@ validate_separate_paths() {
   esac
 }
 
+validate_store_path() {
+  local path=$1 spec_hash=$2 name
+  path=$(realpath -m -- "$path" 2>/dev/null) || die "cannot resolve store path"
+  [[ "$(dirname -- "$path")" == /nix/store ]] || die "store path must be a direct child of /nix/store"
+  name=$(basename -- "$path")
+  [[ "$name" == *-frappe-bench-*-"$spec_hash" ]] \
+    || die "store path is not a Frappe bench matching the specification hash: $path"
+  printf '%s\\n' "$path"
+}
+
 secure_hash_file() {
   local path=$1 links owner_uid mode
   if [[ -L "$path" ]]; then
@@ -283,13 +293,14 @@ shell_quote() {
 }
 
 ssh_as_invoker() {
-  local target_host=$1 ssh_bin
+  local target_host=$1 ssh_bin env_bin
   shift
   ssh_bin=$(command -v ssh) || die "ssh is not available"
 
   if [[ "${SUDO_UID:-0}" =~ ^[1-9][0-9]*$ && -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]; then
     if [[ -n "${SSH_AUTH_SOCK:-}" ]]; then
-      sudo -H -u "$SUDO_USER" -- env "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" \
+      env_bin=$(command -v env) || die "env is not available"
+      sudo -H -u "$SUDO_USER" -- "$env_bin" "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" \
         "$ssh_bin" -T -o BatchMode=yes "$target_host" "$@"
     else
       sudo -H -u "$SUDO_USER" -- "$ssh_bin" -T -o BatchMode=yes "$target_host" "$@"
@@ -391,11 +402,7 @@ receive_bench() {
   target_hash_path=$(validate_managed_path "--target-bench-hash-path" "$target_bench_hash_path")
   validate_separate_paths "$target_bench_path" "$target_hash_path" "target"
 
-  store_path=$(realpath -m -- "$store_path" 2>/dev/null) || die "cannot resolve store path"
-  [[ "$store_path" == /nix/store/* && "$store_path" != /nix/store/ ]] \
-    || die "--store-path must be inside /nix/store: $store_path"
-  [[ "${store_path##*-}" == "$spec_hash" ]] \
-    || die "--spec-hash does not match the store path"
+  store_path=$(validate_store_path "$store_path" "$spec_hash")
 
   printf 'REPORT target-bench-parent\n' >&2
   target_bench_path=$(prepare_path_parent "$target_bench_path" 0)
