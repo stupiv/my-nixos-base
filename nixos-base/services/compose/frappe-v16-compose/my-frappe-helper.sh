@@ -368,8 +368,7 @@ copy_bench() {
   spec_hash=$(<"$source_hash_path")
   [[ "$spec_hash" =~ ^[a-f0-9]{12}$ ]] \
     || die "source hash file must contain exactly 12 lowercase hexadecimal characters"
-  [[ "${store_path##*-}" == "$spec_hash" ]] \
-    || die "source hash file does not match the bench store path"
+  store_path=$(validate_store_path "$store_path" "$spec_hash")
 
   closure_output=$(nix-store --query --requisites "$store_path") \
     || die "could not query the source Nix store closure"
