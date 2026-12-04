@@ -116,7 +116,7 @@ log "Found ${#paths[@]} store paths in the closure."
 log "Measuring the closure size..."
 closure_bytes=$(nix-store --query --size "${paths[@]}" | awk '{ total += $1 } END { printf "%.0f", total }') || closure_bytes=""
 [[ $closure_bytes =~ ^[0-9]+$ ]] || fail "Could not measure the Nix store closure."
-log "Closure NAR size: $(numfmt --to=iec-i --suffix=B "$closure_bytes")."
+log "Closure size on disk: $(numfmt --to=iec-i --suffix=B "$closure_bytes")."
 ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid="" archive_tmp=""
 stop_ssh() {
   if [[ -n $ssh_in ]]; then
@@ -175,6 +175,7 @@ else
 fi
 archive_size=$(stat -c '%s' -- "$archive") || fail "Could not read the cached archive size."
 [[ $archive_size =~ ^[0-9]+$ && $archive_size -gt 0 ]] || fail "The cached Nix export archive is empty."
+log "Nix export archive size: $(numfmt --to=iec-i --suffix=B "$archive_size")."
 
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
 remote_script=$(cat <<'REMOTE'
@@ -337,4 +338,4 @@ else
   log "Transfer did not complete; the source archive and target partial file were retained. Rerun the same command to resume."
   echo "Bench transfer failed" >&2
   exit 1
-filog "Bench transfer complete."
+fi
