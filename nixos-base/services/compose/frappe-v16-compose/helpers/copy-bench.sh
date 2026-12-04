@@ -117,26 +117,7 @@ log "Measuring the closure size..."
 closure_bytes=$(nix-store --query --size "${paths[@]}" | awk '{ total += $1 } END { printf "%.0f", total }') || closure_bytes=""
 [[ $closure_bytes =~ ^[0-9]+$ ]] || fail "Could not measure the Nix store closure."
 log "Closure NAR size: $(numfmt --to=iec-i --suffix=B "$closure_bytes")."
-log "Preparing the target receiver..."
-receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
-command="sudo -n -- bash -c \"\$(printf %s '$receiver' | base64 -d)\" --"
-for arg in "$target_bench" "$target_hash" "$store_path" "$hash_contents" "$quiet"; do
-  arg=${arg//\'/\'\\\'\'}
-  command+=" '$arg'"
-done
-remote_script=$(cat <<'REMOTE'
-printf 'CONNECTED\n'
-head -n 1 | sudo -S -p "" -v || exit 1
-printf 'READY\n'
-IFS= read -r cmd || exit 1
-eval "$cmd"
-result=$?
-exit "$result"
-REMOTE
-)
-remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"'"
-ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid=""
+ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid="" archive_tmp=""
 stop_ssh() {
   if [[ -n $ssh_in ]]; then
     exec {ssh_in}>&- || :
@@ -159,6 +140,9 @@ stop_ssh() {
 cleanup() {
   local exit_status=$?
   trap - EXIT
+  if [[ -n $archive_tmp ]]; then
+    rm -f -- "$archive_tmp" || :
+  fi
   stop_ssh
   exit "$exit_status"
 }
@@ -167,6 +151,71 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/my-frappe-helper/closures"
+[[ $cache_dir == /* ]] || fail "The local cache directory must be absolute."
+mkdir -p -m 0700 -- "$cache_dir"
+[[ -d $cache_dir && ! -L $cache_dir ]] || fail "Unsafe local transfer cache directory."
+chmod 0700 -- "$cache_dir"
+cache_key=$(printf '%s\\n%s\\n%s\\n%s' "$host" "$target_bench" "$target_hash" "$store_path" | sha256sum | cut -d ' ' -f 1)
+archive="$cache_dir/$cache_key.export"
+if [[ -e $archive || -L $archive ]]; then
+  [[ -f $archive && ! -L $archive ]] || fail "Invalid cached transfer archive."
+  log "Reusing the cached Nix export archive."
+else
+  log "Creating a resumable Nix export archive..."
+  archive_tmp=$(mktemp -- "$cache_dir/$cache_key.XXXXXX")
+  if ((quiet)); then
+    nix-store --export "${paths[@]}" > "$archive_tmp" || fail "Could not create the Nix export archive."
+  else
+    nix-store --export "${paths[@]}" | dd bs=1M status=progress > "$archive_tmp" || fail "Could not create the Nix export archive."
+  fi
+  chmod 0600 -- "$archive_tmp"
+  mv -f -- "$archive_tmp" "$archive"
+  archive_tmp=""
+fi
+archive_size=$(stat -c '%s' -- "$archive") || fail "Could not read the cached archive size."
+[[ $archive_size =~ ^[0-9]+$ && $archive_size -gt 0 ]] || fail "The cached Nix export archive is empty."
+
+receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
+remote_script=$(cat <<'REMOTE'
+set -euo pipefail
+umask 077
+cache_key=$1
+[[ $cache_key =~ ^[[:xdigit:]]{64}$ ]] || exit 1
+printf 'CONNECTED\\n'
+head -n 1 | sudo -S -p "" -v || exit 1
+stage_dir="/tmp/my-frappe-helper-$UID"
+if [[ ! -e $stage_dir && ! -L $stage_dir ]]; then
+  mkdir -m 0700 -- "$stage_dir" || exit 1
+fi
+[[ -d $stage_dir && ! -L $stage_dir ]] || exit 1
+stage_owner=$(stat -c '%u' -- "$stage_dir") || exit 1
+[[ $stage_owner == "$UID" ]] || exit 1
+chmod 0700 -- "$stage_dir" || exit 1
+stage_file="$stage_dir/$cache_key.export"
+[[ ! -L $stage_file && ( ! -e $stage_file || -f $stage_file ) ]] || exit 1
+printf 'READY\\n'
+stage_size=0
+stage_hash=-
+if [[ -f $stage_file ]]; then
+  stage_size=$(stat -c '%s' -- "$stage_file") || exit 1
+  stage_hash=$(sha256sum -- "$stage_file" | cut -d ' ' -f 1) || exit 1
+fi
+printf 'STAGE_FILE=%s\\n' "$stage_file"
+printf 'STAGE_SIZE=%s\\n' "$stage_size"
+printf 'STAGE_SHA256=%s\\n' "$stage_hash"
+IFS= read -r cmd || exit 1
+if eval "$cmd"; then
+  exit 0
+else
+  result=$?
+  exit "$result"
+fi
+REMOTE
+)
+remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key"
+ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid=""
 log "Establishing SSH session with $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
