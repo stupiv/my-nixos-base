@@ -25,8 +25,8 @@ in {
         gateway = "10.88.0.1";
       }
       {
-        subnet = "fd00::/64";
-        gateway = "fd00::1";
+        subnet = "fda4:8a96:3871::/64";
+        gateway = "fda4:8a96:3871::1";
       }
     ];
   };
