@@ -31,8 +31,8 @@ cleanup() {
       fi
     fi
 
-    for ((i=\${#created_dirs[@]} - 1; i >= 0; i--)); do
-      rmdir -- "\${created_dirs[i]}" 2>/dev/null || :
+    for ((i=${#created_dirs[@]} - 1; i >= 0; i--)); do
+      rmdir -- "${created_dirs[i]}" 2>/dev/null || :
     done
   fi
 
