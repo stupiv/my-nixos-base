@@ -319,6 +319,12 @@ in {
               description = "Host path of the Valkey cache socket shared with the containers.";
               example = "/run/erpnext/valkey-cache/valkey-cache.sock";
             };
+            socketDir = mkOption {
+              type = types.singleLineStr;
+              default = "/run/redis-${cfg.valkey.cache.serverName}";
+              readOnly = true;
+              description = "In-container directory for the Valkey cache socket.";
+            };
             search.enable = mkOption {
               type = types.bool;
               default = let
@@ -342,12 +348,25 @@ in {
               description = "Host directory that keeps the Valkey queue data.";
               example = "/var/lib/valkey-queue";
             };
+            dataDir = mkOption {
+              type = types.singleLineStr;
+              default = "/var/lib/redis-${cfg.valkey.queue.serverName}";
+              readOnly = true;
+              description = "In-container directory for the Valkey queue data.";
+            };
             socket-path = mkOption {
               type = types.strMatching "^/run/.+/[^/]+\.sock$";
               default = "/run/${cfg.nixos-container.name}/valkey-queue/valkey-queue.sock";
               description = "Host path of the Valkey queue socket shared with the containers.";
               example = "/run/erpnext/valkey-queue/valkey-queue.sock";
             };
+            socketDir = mkOption {
+              type = types.singleLineStr;
+              default = "/run/redis-${cfg.valkey.queue.serverName}";
+              readOnly = true;
+              description = "In-container directory for the Valkey queue socket.";
+            };
+
           };
         };
       };
