@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID -eq 0 && $# -eq 4 ]] || { echo "Expected root and four arguments" >&2; exit 1; }
-bench=$1 hash=$2 store=$3 hash_contents=$4
+[[ $EUID -eq 0 && $# -eq 5 ]] || { echo "Expected root and five arguments" >&2; exit 1; }
+bench=$1 hash=$2 store=$3 hash_contents=$4 verbose=$5
+[[ $verbose == 0 || $verbose == 1 ]] || { echo "Invalid verbosity setting" >&2; exit 1; }
+progress() {
+  if ((verbose == 1)); then
+    printf '%s\n' "$*"
+  fi
+}
 tmp=""
 created_dirs=()
 bench_root_pending=0
@@ -42,9 +48,11 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+progress "Validating target bench configuration..."
 grep -qxF "$bench"$'\t'"$hash" /etc/my-frappe-helper/bench-targets.conf || { echo "Target paths do not match a configured instance" >&2; exit 1; }
 [[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid store path" >&2; exit 1; }
 [[ $bench != "$hash" && $hash != "$bench/"* ]] || { echo "Hash must be outside the bench" >&2; exit 1; }
+progress "Preparing target directories..."
 for path in "$bench" "$hash"; do
   [[ $path == /var/lib/* && $path != */ && $path != *//* && $path != *$'\n'* && $path != *$'\r'* ]] || { echo "Invalid target path: $path" >&2; exit 1; }
   case "$path/" in */../*|*/./*) echo "Invalid target path: $path" >&2; exit 1 ;; esac
@@ -72,15 +80,20 @@ if [[ -L $bench ]]; then
   bench_original_link=$(readlink -- "$bench")
 fi
 [[ ! -L $hash && ( ! -e $hash || -f $hash ) ]] || { echo "Invalid hash file" >&2; exit 1; }
+progress "Importing Nix store closure..."
 nix-store --import >/dev/null
 [[ -d $store/apps/frappe ]] || { echo "Imported bench is missing apps/frappe" >&2; exit 1; }
+progress "Verifying imported bench..."
 nix-store --verify-path "$store"
+progress "Registering target bench GC root..."
 bench_root_pending=1
 nix-store --add-root "$bench" --realise "$store" >/dev/null
 [[ $(readlink -e -- "$bench") == "$store" ]] || { echo "GC root does not point to the imported bench" >&2; exit 1; }
+progress "Installing bench hash marker..."
 tmp=$(mktemp -- "${hash}.XXXXXX")
 printf '%s' "$hash_contents" | base64 -d > "$tmp"
 chmod 0644 "$tmp"
 mv -f -- "$tmp" "$hash"
 tmp=""
 transaction_complete=1
+progress "Target bench receive complete."
