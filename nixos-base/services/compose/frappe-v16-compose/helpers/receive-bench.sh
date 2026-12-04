@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID -eq 0 && $# -eq 6 ]] || { echo "Expected root and six arguments" >&2; exit 1; }
-bench=$1 hash=$2 store=$3 hash_contents=$4 quiet=$5 archive=$6
+[[ $EUID -eq 0 && $# -eq 7 ]] || { echo "Expected root and seven arguments" >&2; exit 1; }
+bench=$1 hash=$2 store=$3 hash_contents=$4 quiet=$5 archive=$6 expected_size=$7
 [[ $quiet == 0 || $quiet == 1 ]] || { echo "Invalid quiet setting" >&2; exit 1; }
+[[ $expected_size =~ ^[0-9]+$ && $expected_size -gt 0 ]] || { echo "Invalid expected archive size" >&2; exit 1; }
 [[ $archive =~ ^/var/tmp/my-frappe-helper-([0-9]+)/([a-f0-9]{64})\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
 archive_uid=${BASH_REMATCH[1]}
 archive_dir=${archive%/*}
@@ -12,6 +13,8 @@ read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$archive_dir")
 [[ $dir_owner == "$archive_uid" && $dir_mode == 700 ]] || { echo "Unsafe transfer archive directory" >&2; exit 1; }
 read -r file_owner file_mode < <(stat -c '%u %a' -- "$archive")
 [[ $file_owner == "$archive_uid" ]] && (( (8#$file_mode & 077) == 0 )) || { echo "Unsafe transfer archive permissions" >&2; exit 1; }
+actual_size=$(stat -c '%s' -- "$archive") || { echo "Could not read transfer archive size" >&2; exit 1; }
+[[ $actual_size == "$expected_size" ]] || { printf 'Incomplete transfer archive: received %s of %s bytes\\n' "$actual_size" "$expected_size" >&2; exit 1; }
 progress() {
   if ((quiet == 0)); then
     printf '%s\n' "$*"
