@@ -66,16 +66,6 @@ with lib; let
     text = builtins.readFile ./frappe-bench-store.sh;
   });
 
-  bench-init-script = "${./bench-init.sh}";
-  create-site-script = "${./create-site.sh}";
-  migrate-script = "${./migrate.sh}";
-  configurator-script = "${./configurator.sh}";
-  check-create-site-dependencies-script = "${./check-create-site-dependencies.py}";
-  diagnose-create-site-script = "${./diagnose-create-site.py}";
-  check-migrate-dependencies-script = "${./check-migrate-dependencies.py}";
-  healthcheck-redis-script = "${./healthcheck-redis.py}";
-  healthcheck-backend-script = "${./healthcheck-backend.py}";
-  healthcheck-frontend-script = "${./healthcheck-frontend.py}";
 in {
   config = mkIf (enabled != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg:
@@ -147,7 +137,7 @@ in {
             APPS_JSON = cfg.appsJson;
             FRAPPE_BRANCH = cfg.frappe.branch;
             BUILD_IMAGE_TAG = cfg.frappe.build.tag;
-            BENCH_INIT_SCRIPT = toString bench-init-script;
+            BENCH_INIT_SCRIPT = "${./bench-init.sh}";
             BENCH_DIR = cfg.frappe.benchDir;
           } // optionalAttrs (cfg.debug-log-file != null) {
             DEBUG_LOG_FILE = cfg.debug-log-file;
@@ -268,12 +258,12 @@ in {
           backend-health-check = "${in-container-bench-dir}/env/bin/python /opt/healthcheck-backend.py ${escapeShellArgs [frappe-socket cfg.frappe.siteName in-container-sites-dir valkey-cache-socket valkey-queue-socket]}";
           websocket-health-check = "${redis-health-check valkey-queue-socket} && node -e 'const net=require(\"net\"); const socket=net.connect(${socketio_port}, \"127.0.0.1\"); socket.setTimeout(5000); socket.on(\"connect\", () => process.exit(0)); socket.on(\"error\", () => process.exit(1)); socket.on(\"timeout\", () => process.exit(1));'";
           frontend-health-check = "${in-container-bench-dir}/env/bin/python /opt/healthcheck-frontend.py";
-          check-create-site-dependencies-volume = "${toString check-create-site-dependencies-script}:/opt/check-create-site-dependencies.py:ro";
-          diagnose-create-site-volume = "${toString diagnose-create-site-script}:/opt/diagnose-create-site.py:ro";
-          check-migrate-dependencies-volume = "${toString check-migrate-dependencies-script}:/opt/check-migrate-dependencies.py:ro";
-          healthcheck-redis-volume = "${toString healthcheck-redis-script}:/opt/healthcheck-redis.py:ro";
-          healthcheck-backend-volume = "${toString healthcheck-backend-script}:/opt/healthcheck-backend.py:ro";
-          healthcheck-frontend-volume = "${toString healthcheck-frontend-script}:/opt/healthcheck-frontend.py:ro";
+          check-create-site-dependencies-volume = "${./check-create-site-dependencies.py}:/opt/check-create-site-dependencies.py:ro";
+          diagnose-create-site-volume = "${./diagnose-create-site.py}:/opt/diagnose-create-site.py:ro";
+          check-migrate-dependencies-volume = "${./check-migrate-dependencies.py}:/opt/check-migrate-dependencies.py:ro";
+          healthcheck-redis-volume = "${./healthcheck-redis.py}:/opt/healthcheck-redis.py:ro";
+          healthcheck-backend-volume = "${./healthcheck-backend.py}:/opt/healthcheck-backend.py:ro";
+          healthcheck-frontend-volume = "${./healthcheck-frontend.py}:/opt/healthcheck-frontend.py:ro";
           oci-base = [
             {
               autoStart = false;
@@ -345,7 +335,7 @@ in {
                   )
                   ++ frappe-db-and-valkey-socket-volumes
                   ++ [
-                    "${toString create-site-script}:/opt/create-site.sh:ro"
+                    "${./create-site.sh}:/opt/create-site.sh:ro"
                     check-create-site-dependencies-volume
                   ]
                   ++ optionals (cfg.debug-log-file != null) [
@@ -381,7 +371,7 @@ in {
                       ++ frappe-db-and-valkey-socket-volumes
                     )
                     ++ [
-                      "${toString migrate-script}:/opt/migrate.sh:ro"
+                      "${./migrate.sh}:/opt/migrate.sh:ro"
                       check-migrate-dependencies-volume
                     ];
                   cmd = ["/opt/migrate.sh"];
@@ -412,7 +402,7 @@ in {
                   frappe-rw-state-volumes
                   ++ frappe-db-and-valkey-socket-volumes
                   ++ [
-                    "${toString configurator-script}:/opt/configurator.sh:ro"
+                    "${./configurator.sh}:/opt/configurator.sh:ro"
                   ];
                 cmd = ["/opt/configurator.sh"];
               }
