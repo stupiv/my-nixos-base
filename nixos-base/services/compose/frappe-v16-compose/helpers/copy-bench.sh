@@ -292,21 +292,35 @@ archive_sha=$(run_reading_stdin "checksum computation" "$archive_size" checksum_
 log "Export archive checksum: $archive_sha."
 
 cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
+target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
 remote_script=$(cat <<'REMOTE'
 set -euo pipefail
 umask 077
-cache_key=$1 expected_size=$2
+cache_key=$1 expected_size=$2 target_tmp_dir_input=$3
 [[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ ]] || exit 1
 printf 'CONNECTED\n'
-stage_dir="/var/tmp/my-frappe-helper-$UID"
-if [[ ! -e $stage_dir && ! -L $stage_dir ]]; then
-  mkdir -m 0700 -- "$stage_dir" || exit 1
-fi
-[[ -d $stage_dir && ! -L $stage_dir ]] || exit 1
-[[ $(stat -c '%u' -- "$stage_dir") == "$UID" ]] || exit 1
-chmod 0700 -- "$stage_dir" || exit 1
-stage_file="$stage_dir/$cache_key.export"
+case "$target_tmp_dir_input" in
+  "~") target_tmp_dir=$HOME ;;
+  "~/"*)
+    [[ $HOME == /* ]] || { echo "Target HOME is not an absolute path." >&2; exit 1; }
+    target_tmp_dir="$HOME/$(printf '%s' "$target_tmp_dir_input" | cut -c 3-)"
+    ;;
+  /*) target_tmp_dir=$target_tmp_dir_input ;;
+  *) echo "Target temporary directory must be absolute or start with ~/." >&2; exit 1 ;;
+esac
+[[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* ]] ||
+  { echo "Invalid target temporary directory." >&2; exit 1; }
+case "$target_tmp_dir/" in
+  */../*|*/./*) echo "Dot path components are not allowed in the target temporary directory." >&2; exit 1 ;;
+esac
+mkdir -p -- "$target_tmp_dir" || { echo "Could not create target temporary directory $target_tmp_dir." >&2; exit 1; }
+target_tmp_dir=$(realpath -e -- "$target_tmp_dir") || exit 1
+[[ -d $target_tmp_dir && ! -L $target_tmp_dir ]] || exit 1
+read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$target_tmp_dir") || exit 1
+[[ $dir_owner == "$UID" ]] || { echo "Target temporary directory is not owned by the SSH user: $target_tmp_dir." >&2; exit 1; }
+(( (8#$dir_mode & 022) == 0 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
+stage_file="$target_tmp_dir/$cache_key.export"
 [[ ! -L $stage_file && ( ! -e $stage_file || -f $stage_file ) ]] || exit 1
 stage_size=0
 if [[ -f $stage_file ]]; then
@@ -325,7 +339,7 @@ exec bash -c "$cmd"
 REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size"
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_payload"
 
 log "Connecting to $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
