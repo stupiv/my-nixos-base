@@ -14,7 +14,7 @@ with lib; let
   receiver = pkgs.writeShellScriptBin "my-frappe-helper-receive-bench" (builtins.readFile ./receive-bench.sh);
   copy-bench = pkgs.writeShellApplication {
     name = "my-frappe-helper-copy-bench";
-    runtimeInputs = with pkgs; [coreutils nix openssh receiver];
+    runtimeInputs = with pkgs; [coreutils nix openssh rsync receiver];
     text = builtins.readFile ./copy-bench.sh;
   };
   my-frappe-helper = pkgs.writeShellApplication {
