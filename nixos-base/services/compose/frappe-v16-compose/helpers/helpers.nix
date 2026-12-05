@@ -8,7 +8,7 @@ with lib; let
   enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.frappe-v16-compose;
 
   target-config = pkgs.writeText "my-frappe-helper-targets.conf" (concatStringsSep "\n" (
-    mapAttrsToList (name: cfg: "${cfg.frappe.benchDir}\t${cfg.frappe.bench-hash-path}") enabled
+    mapAttrsToList (name: cfg: "${name}\t${cfg.frappe.benchDir}\t${cfg.frappe.bench-hash-path}") enabled
   ));
 
   receiver = pkgs.writeShellScriptBin "my-frappe-helper-receive-bench" (builtins.readFile ./receive-bench.sh);
