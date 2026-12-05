@@ -22,6 +22,7 @@
     ./sops.nix
     ./specialisation.nix
     ./time.nix
+    ./tmp.nix
     ./vmVariant.nix
     ./zramSwap.nix
   ];
