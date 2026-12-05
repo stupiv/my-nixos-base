@@ -9,7 +9,7 @@ Usage:
     --host-instance NAME \
     --target-instance NAME \
     --target-host HOST \
-    --tmp-dir PATH
+    --target-tmp-dir PATH
 
 Copy a configured Frappe bench and its hash marker to another host.
 
@@ -20,9 +20,10 @@ Required options:
       Instance name configured on the target host.
   --target-host HOST
       SSH destination, such as user@host or an SSH config alias.
-  --tmp-dir PATH
-      Existing local directory for the export archive. It needs room for
-      one archive, and it holds no archive after the command exits.
+  --target-tmp-dir PATH
+      Directory on the target host for the resumable transfer archive.
+      It is created automatically; use '~/path' for a path under the
+      target user's home directory (quote it to prevent local expansion).
 
 Other options:
   -h, --help
@@ -44,7 +45,7 @@ fail() {
 config=/etc/my-frappe-helper/bench-targets.conf
 progress_interval=15
 child_pid=""
-host="" source_instance="" target_instance="" tmp_dir=""
+host="" source_instance="" target_instance="" target_tmp_dir=""
 declare -A seen=()
 
 log() {
@@ -146,7 +147,7 @@ while (($#)); do
       usage
       exit 0
       ;;
-    --target-host|--host-instance|--target-instance|--tmp-dir)
+    --target-host|--host-instance|--target-instance|--target-tmp-dir)
       option=$1
       (($# >= 2)) || fail "$option requires a value."
       [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
@@ -156,7 +157,7 @@ while (($#)); do
         --target-host) host=$2 ;;
         --host-instance) source_instance=$2 ;;
         --target-instance) target_instance=$2 ;;
-        --tmp-dir) tmp_dir=$2 ;;
+        --target-tmp-dir) target_tmp_dir=$2 ;;
       esac
       shift 2
       ;;
@@ -166,7 +167,7 @@ while (($#)); do
   esac
 done
 
-for option in --target-host --host-instance --target-instance --tmp-dir; do
+for option in --target-host --host-instance --target-instance --target-tmp-dir; do
   [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
 done
 
@@ -175,8 +176,15 @@ done
 for value in "$source_instance" "$target_instance"; do
   [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
 done
-[[ $tmp_dir == /* && $tmp_dir != */ && $tmp_dir != *$'\n'* && $tmp_dir != *$'\r'* && $tmp_dir != *//* ]] ||
-  fail "Invalid --tmp-dir value; it must be an absolute path without a trailing slash."
+case "$target_tmp_dir" in
+  "~"|"~/"*|/*) ;;
+  *) fail "Invalid --target-tmp-dir value; use an absolute path or a quoted ~/ path." ;;
+esac
+[[ $target_tmp_dir != */ && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* && $target_tmp_dir != *//* ]] ||
+  fail "Invalid --target-tmp-dir value; it must not have a trailing slash or repeated separators."
+case "$target_tmp_dir/" in
+  */../*|*/./*) fail "Invalid --target-tmp-dir value; dot path components are not allowed." ;;
+esac
 [[ -r $config ]] || fail "Cannot read $config."
 
 log "Reading the instance configuration from $config..."
@@ -193,9 +201,7 @@ for path in "$source_bench" "$source_hash"; do
 done
 log "Source instance $source_instance uses $source_bench and $source_hash."
 
-[[ -d $tmp_dir && ! -L $tmp_dir ]] || fail "The transfer directory $tmp_dir does not exist or is a symlink."
-[[ -w $tmp_dir ]] || fail "The transfer directory $tmp_dir is not writable."
-log "Transfer directory $tmp_dir is ready."
+log "Target transfer directory requested: $target_tmp_dir."
 
 log "Authenticating source sudo..."
 sudo -v || fail "Source sudo authentication failed."
@@ -218,10 +224,13 @@ closure_bytes=$(run_logged "closure size measurement" nix-store --query --size "
 [[ $closure_bytes =~ ^[0-9]+$ && $closure_bytes -gt 0 ]] || fail "Could not measure the Nix store closure."
 log "Closure size on disk: $(human_bytes "$closure_bytes")."
 
-read -r avail_kib < <(df -Pk -- "$tmp_dir" | awk 'NR == 2 { print $4 }')
-[[ $avail_kib =~ ^[0-9]+$ ]] || fail "Could not determine the free space of $tmp_dir."
+source_tmp_dir=${TMPDIR:-/tmp}
+[[ -d $source_tmp_dir && -w $source_tmp_dir ]] ||
+  fail "The local temporary directory $source_tmp_dir does not exist or is not writable."
+read -r avail_kib < <(df -Pk -- "$source_tmp_dir" | awk 'NR == 2 { print $4 }')
+[[ $avail_kib =~ ^[0-9]+$ ]] || fail "Could not determine the free space of $source_tmp_dir."
 ((avail_kib * 1024 >= closure_bytes)) ||
-  fail "The transfer directory needs $(human_bytes "$closure_bytes") free but has $(human_bytes $((avail_kib * 1024)))."
+  fail "The local temporary directory needs $(human_bytes "$closure_bytes") free but has $(human_bytes $((avail_kib * 1024)))."
 
 ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid="" archive="" stage_file="" remote_partial=0
 stop_ssh() {
@@ -267,8 +276,8 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-log "Creating the export archive in $tmp_dir..."
-archive=$(mktemp -- "$tmp_dir/my-frappe-helper.XXXXXX") || fail "Could not create the export archive in $tmp_dir."
+log "Creating the local export archive in $source_tmp_dir..."
+archive=$(mktemp -- "$source_tmp_dir/my-frappe-helper.XXXXXX") || fail "Could not create the local export archive in $source_tmp_dir."
 export_archive() {
   nix-store --export "${paths[@]}" > "$archive"
 }
@@ -287,21 +296,35 @@ archive_sha=$(run_reading_stdin "checksum computation" "$archive_size" checksum_
 log "Export archive checksum: $archive_sha."
 
 cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
+target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
 remote_script=$(cat <<'REMOTE'
 set -euo pipefail
 umask 077
-cache_key=$1 expected_size=$2
+cache_key=$1 expected_size=$2 target_tmp_dir_input=$3
 [[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ ]] || exit 1
 printf 'CONNECTED\n'
-stage_dir="/var/tmp/my-frappe-helper-$UID"
-if [[ ! -e $stage_dir && ! -L $stage_dir ]]; then
-  mkdir -m 0700 -- "$stage_dir" || exit 1
-fi
-[[ -d $stage_dir && ! -L $stage_dir ]] || exit 1
-[[ $(stat -c '%u' -- "$stage_dir") == "$UID" ]] || exit 1
-chmod 0700 -- "$stage_dir" || exit 1
-stage_file="$stage_dir/$cache_key.export"
+case "$target_tmp_dir_input" in
+  "~") target_tmp_dir=$HOME ;;
+  "~/"*)
+    [[ $HOME == /* ]] || { echo "Target HOME is not an absolute path." >&2; exit 1; }
+    target_tmp_dir="$HOME/$(printf '%s' "$target_tmp_dir_input" | cut -c 3-)"
+    ;;
+  /*) target_tmp_dir=$target_tmp_dir_input ;;
+  *) echo "Target temporary directory must be absolute or start with ~/." >&2; exit 1 ;;
+esac
+[[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
+  { echo "Invalid target temporary directory." >&2; exit 1; }
+case "$target_tmp_dir/" in
+  */../*|*/./*) echo "Dot path components are not allowed in the target temporary directory." >&2; exit 1 ;;
+esac
+mkdir -p -- "$target_tmp_dir" || { echo "Could not create target temporary directory $target_tmp_dir." >&2; exit 1; }
+target_tmp_dir=$(realpath -e -- "$target_tmp_dir") || exit 1
+[[ -d $target_tmp_dir && ! -L $target_tmp_dir ]] || exit 1
+read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$target_tmp_dir") || exit 1
+[[ $dir_owner == "$UID" ]] || { echo "Target temporary directory is not owned by the SSH user: $target_tmp_dir." >&2; exit 1; }
+(( (8#$dir_mode & 022) == 0 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
+stage_file="$target_tmp_dir/$cache_key.export"
 [[ ! -L $stage_file && ( ! -e $stage_file || -f $stage_file ) ]] || exit 1
 stage_size=0
 if [[ -f $stage_file ]]; then
@@ -320,7 +343,7 @@ exec bash -c "$cmd"
 REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size"
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_payload"
 
 log "Connecting to $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
@@ -342,8 +365,10 @@ fi
 
 IFS= read -r stage_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target staging path from $host."; }
 stage_file=${stage_line#STAGE_FILE=}
-[[ $stage_line == STAGE_FILE=* && $stage_file == /var/tmp/my-frappe-helper-[0-9]*/"$cache_key".export ]] ||
+[[ $stage_line == STAGE_FILE=* && $stage_file == /* && $stage_file == */"$cache_key".export &&
+   $stage_file != *//* && $stage_file != *$'\t'* && $stage_file != *$'\r'* && $stage_file != *$'\n'* ]] ||
   { stop_ssh; fail "Invalid target staging path: $stage_line"; }
+log "Target staging directory ready: ${stage_file%/*}."
 IFS= read -r stage_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target staging size from $host."; }
 stage_size=${stage_line#STAGE_SIZE=}
 [[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] ||
@@ -355,7 +380,7 @@ else
 fi
 
 push_archive() {
-  rsync --append-verify --times --perms --chmod=F600 --human-readable \
+  rsync --append-verify --protect-args --times --perms --chmod=F600 --human-readable \
     --info=progress2 --stats --timeout=120 \
     -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
     -- "$archive" "$host:$stage_file" >&2
@@ -418,4 +443,4 @@ remote_partial=0
 stage_file=""
 rm -f -- "$archive"
 archive=""
-log "Bench transfer complete; $tmp_dir holds no archive."
+log "Bench transfer complete; the local export archive was removed."
