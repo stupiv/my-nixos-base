@@ -24,6 +24,7 @@ Required options:
       Directory on the target host for the resumable transfer archive.
       It is created automatically; use '~/path' for a path under the
       target user's home directory (quote it to prevent local expansion).
+
 Other options:
   -h, --help
       Show this help and exit.
