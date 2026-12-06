@@ -543,6 +543,7 @@ stage_size=${stage_line#STAGE_SIZE=}
 [[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] ||
   { stop_ssh; fail "Invalid target staging size: $stage_line"; }
 if ((stage_size > 0)); then
+  remote_partial=1
   log "Target staging file $stage_file holds $(human_bytes "$stage_size") of $(human_bytes "$archive_size"); rsync resumes from there."
 else
   log "Target staging file $stage_file is empty; the transfer starts at the beginning."
