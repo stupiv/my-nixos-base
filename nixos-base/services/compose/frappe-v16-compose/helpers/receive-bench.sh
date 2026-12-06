@@ -7,15 +7,16 @@ config=/etc/my-frappe-helper/bench-targets.conf
 [[ $instance =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid instance name" >&2; exit 1; }
 [[ $expected_size =~ ^[0-9]+$ && $expected_size -gt 0 ]] || { echo "Invalid expected archive size" >&2; exit 1; }
 [[ $expected_sha =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid expected archive checksum" >&2; exit 1; }
-[[ $archive =~ ^/var/tmp/my-frappe-helper-([0-9]+)/([a-f0-9]{64})\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
-archive_uid=${BASH_REMATCH[1]}
+[[ $archive == /* && $archive != *$'\n'* && $archive != *$'\r'* && $archive != *$'\t'* &&
+   ${archive##*/} =~ ^[a-f0-9]{64}\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
 archive_dir=${archive%/*}
-[[ -d $archive_dir && ! -L $archive_dir && -f $archive && ! -L $archive ]] || { echo "Transfer archive is missing or unsafe" >&2; exit 1; }
+[[ -n $archive_dir && -d $archive_dir && ! -L $archive_dir && -f $archive && ! -L $archive ]] || { echo "Transfer archive is missing or unsafe" >&2; exit 1; }
+resolved_archive_dir=$(realpath -e -- "$archive_dir") || { echo "Could not resolve transfer archive directory" >&2; exit 1; }
+[[ $resolved_archive_dir == "$archive_dir" ]] || { echo "Transfer archive directory contains a symlink or non-canonical path" >&2; exit 1; }
 read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$archive_dir")
-[[ $dir_owner == "$archive_uid" && $dir_mode == 700 ]] || { echo "Unsafe transfer archive directory" >&2; exit 1; }
 read -r file_owner file_mode < <(stat -c '%u %a' -- "$archive")
-if [[ $file_owner != "$archive_uid" ]] || (( (8#$file_mode & 077) != 0 )); then
-  echo "Unsafe transfer archive permissions" >&2
+if [[ $dir_owner != "$file_owner" ]] || (( (8#$dir_mode & 022) != 0 || (8#$file_mode & 077) != 0 )); then
+  echo "Unsafe transfer archive directory or file permissions" >&2
   exit 1
 fi
 
