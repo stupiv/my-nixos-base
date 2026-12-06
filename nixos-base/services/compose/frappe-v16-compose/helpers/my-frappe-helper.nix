@@ -17,12 +17,11 @@ with lib; let
 
   my-frappe-helper = pkgs.writeShellApplication {
     name = "my-frappe-helper";
-    text = ''
-      case "''${1:-}" in
-        copy-bench) shift; exec ${getExe copy-bench} "$@" ;;
-        *) echo "Usage: my-frappe-helper copy-bench [options]" >&2; exit 2 ;;
-      esac
-    '';
+    text =
+      ''
+        COPY_BENCH=${escapeShellArg (getExe copy-bench)}
+      ''
+      + builtins.readFile ./my-frappe-helper.sh;
   };
 in {
   config = mkIf (enabled != {}) {

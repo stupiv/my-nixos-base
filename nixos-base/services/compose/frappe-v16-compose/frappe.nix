@@ -115,6 +115,8 @@ in {
       enabled);
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
+        "d '${dirOf cfg.frappe.benchDir}' 0755 root root - -"
+        "d '${dirOf cfg.frappe.bench-hash-path}' 0755 root root - -"
         "d '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
         "z '${cfg.frappe.sitesDir}' 0770 1000 0 - -"
         "d '${cfg.frappe.logsDir}' 0770 1000 0 - -"

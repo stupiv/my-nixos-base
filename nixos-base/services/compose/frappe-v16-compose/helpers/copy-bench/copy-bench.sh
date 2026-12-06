@@ -32,8 +32,7 @@ Required options:
       SSH destination, such as user@host or an SSH config alias.
   --target-tmp-dir PATH
       Directory on the target host for the resumable transfer archive.
-      It is created automatically; use '~/path' for a path under the
-      target user's home directory (quote it to prevent local expansion).
+      It is created automatically.
 
 Other options:
   -h, --help
@@ -182,6 +181,9 @@ for option in --host-instance --host-tmp-dir --target-instance --target-host --t
   [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
 done
 
+[[ $host_tmp_dir_input == /* ]] || fail "Host temporary directory must be absolute."
+[[ $target_tmp_dir == /* ]] || fail "Target temporary directory must be absolute."
+
 [[ $EUID -ne 0 ]] || fail "Run this command as a normal user, not root."
 [[ $host =~ ^[A-Za-z0-9_.@:-]+$ ]] || fail "Invalid --target-host value."
 for value in "$source_instance" "$target_instance"; do
@@ -189,18 +191,7 @@ for value in "$source_instance" "$target_instance"; do
 done
 [[ -r $config ]] || fail "Cannot read $config."
 
-case "$host_tmp_dir_input" in
-  "~")
-    [[ ${HOME:-} == /* ]] || fail "HOME is not an absolute path."
-    source_tmp_dir=$HOME
-    ;;
-  "~/"*)
-    [[ ${HOME:-} == /* ]] || fail "HOME is not an absolute path."
-    source_tmp_dir="$HOME/${host_tmp_dir_input#~/}"
-    ;;
-  /*) source_tmp_dir=$host_tmp_dir_input ;;
-  *) fail "Host temporary directory must be absolute or start with ~/." ;;
-esac
+source_tmp_dir=$host_tmp_dir_input
 [[ $source_tmp_dir != "/" && $source_tmp_dir != *//* &&
    $source_tmp_dir != *$'\n'* && $source_tmp_dir != *$'\r'* && $source_tmp_dir != *$'\t'* ]] ||
   fail "Invalid --host-tmp-dir value."
