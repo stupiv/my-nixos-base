@@ -32,7 +32,7 @@ Other options:
 Run as a normal user, not root. The helper reads the bench paths from the
 instance configuration of each host, authenticates source sudo, creates the
 export archive, transfers it with rsync, and asks for the target sudo
-password once the transfer is complete. SSH key authentication and a
+password before the transfer starts. SSH key authentication and a
 trusted host key must already be configured.
 USAGE
 }
@@ -236,15 +236,24 @@ target_tmp_dir=$(realpath -e -- "$target_tmp_dir") || { echo "Could not resolve 
 [[ -d $target_tmp_dir && ! -L $target_tmp_dir ]] || { echo "Target temporary path is not a directory." >&2; exit 1; }
 read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$target_tmp_dir") || { echo "Could not inspect target temporary directory." >&2; exit 1; }
 [[ $dir_owner == "$UID" ]] || { echo "Target temporary directory is not owned by the SSH user: $target_tmp_dir." >&2; exit 1; }
-(( (8#$dir_mode & 022) == 0 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
+(( (8#$dir_mode & 022) == 0 && (8#$dir_mode & 0700) == 0700 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
 printf 'Target temporary directory ready: %s\n' "$target_tmp_dir" >&2
+printf 'TARGET_TMP_DIR=%s\n' "$target_tmp_dir"
 PREFLIGHT
 )
 preflight_payload=$(printf '%s' "$preflight_script" | base64 -w 0)
 preflight_remote="bash -c 'eval \"\$(printf %s $preflight_payload | base64 -d)\"' _ $target_instance $target_tmp_dir_payload"
 log "Checking the target instance and temporary directory on $host..."
-ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$preflight_remote" >/dev/null ||
+preflight_result=$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$preflight_remote") ||
   fail "Target preflight failed on $host; no archive has been exported or transferred."
+[[ $preflight_result == TARGET_TMP_DIR=* && $preflight_result != *$'\n'* ]] ||
+  fail "Target preflight returned an invalid temporary directory: $preflight_result"
+target_tmp_dir_absolute=${preflight_result#TARGET_TMP_DIR=}
+[[ $target_tmp_dir_absolute == /* && $target_tmp_dir_absolute != *//* &&
+   $target_tmp_dir_absolute != *$'\n'* && $target_tmp_dir_absolute != *$'\r'* &&
+   $target_tmp_dir_absolute != *$'\t'* ]] ||
+  fail "Target preflight returned an unsafe temporary directory: $target_tmp_dir_absolute"
+log "Target temporary directory resolved to $target_tmp_dir_absolute."
 
 log "Authenticating source sudo..."
 sudo -v || fail "Source sudo authentication failed."
@@ -340,38 +349,141 @@ log "Export archive checksum: $archive_sha."
 
 cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
+target_preflight_script=$(cat <<'TARGET_PREFLIGHT'
+set -euo pipefail
+umask 077
+[[ $EUID -eq 0 && $# -eq 6 ]] || { echo "Expected root and six target preflight arguments." >&2; exit 1; }
+instance=$1 store=$2 archive=$3 expected_size=$4 transfer_uid=$5 target_tmp_dir=$6
+config=/etc/my-frappe-helper/bench-targets.conf
+[[ $instance =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid target instance name." >&2; exit 1; }
+[[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid target store path." >&2; exit 1; }
+[[ $expected_size =~ ^[0-9]+$ && $expected_size -gt 0 && $transfer_uid =~ ^[0-9]+$ ]] ||
+  { echo "Invalid target archive size or SSH user ID." >&2; exit 1; }
+[[ $target_tmp_dir == /* && $target_tmp_dir != "/" && $target_tmp_dir != *//* &&
+   $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
+  { echo "Invalid target temporary directory." >&2; exit 1; }
+case "$target_tmp_dir/" in */../*|*/./*) echo "Invalid target temporary directory." >&2; exit 1 ;; esac
+archive_dir=${archive%/*}
+[[ $archive_dir == "$target_tmp_dir" && ${archive##*/} =~ ^[a-f0-9]{64}\.export$ ]] ||
+  { echo "Invalid target transfer archive path." >&2; exit 1; }
+[[ -r $config ]] || { echo "Cannot read target configuration $config." >&2; exit 1; }
+matches=0 target_bench="" target_hash="" configured_instance="" bench_field="" hash_field=""
+while IFS=$'\t' read -r configured_instance bench_field hash_field; do
+  [[ $configured_instance == "$instance" ]] || continue
+  matches=$((matches + 1))
+  target_bench=$bench_field
+  target_hash=$hash_field
+done < "$config"
+[[ $matches == 1 && -n $target_bench && -n $target_hash ]] ||
+  { echo "Target instance $instance is not configured exactly once or has incomplete paths." >&2; exit 1; }
+[[ $target_bench != "$target_hash" && $target_hash != "$target_bench/"* ]] ||
+  { echo "Target hash marker must be outside the bench." >&2; exit 1; }
+created_dirs=()
+preflight_complete=0
+cleanup_preflight() {
+  local status=$? i
+  trap - EXIT
+  if ((status != 0 && preflight_complete == 0)); then
+    for ((i=${#created_dirs[@]} - 1; i >= 0; i--)); do
+      rmdir -- "${created_dirs[i]}" 2>/dev/null || :
+    done
+  fi
+  exit "$status"
+}
+trap cleanup_preflight EXIT
+for path in "$target_bench" "$target_hash"; do
+  [[ $path == /var/lib/* && $path != */ && $path != *//* &&
+     $path != *$'\t'* && $path != *$'\n'* && $path != *$'\r'* ]] ||
+    { echo "Invalid target path in instance configuration: $path" >&2; exit 1; }
+  case "$path/" in */../*|*/./*) echo "Invalid target path in instance configuration: $path" >&2; exit 1 ;; esac
+  parent=$(dirname -- "$path")
+  current=""
+  IFS=/ read -r -a parts <<< "${parent#/}"
+  for part in "${parts[@]}"; do
+    current+=/$part
+    [[ ! -L $current ]] || { echo "Symlinked target parent: $current" >&2; exit 1; }
+    if [[ ! -e $current ]]; then
+      mkdir -m 0755 -- "$current" || { echo "Could not create target directory: $current" >&2; exit 1; }
+      created_dirs+=("$current")
+    fi
+    [[ -d $current ]] || { echo "Target parent is not a directory: $current" >&2; exit 1; }
+    dir_status=$(stat -c '%u %a' -- "$current") || { echo "Could not inspect target parent: $current" >&2; exit 1; }
+    read -r owner dir_mode <<< "$dir_status"
+    [[ $owner == 0 ]] && (( (8#$dir_mode & 022) == 0 && (8#$dir_mode & 0700) == 0700 )) ||
+      { echo "Unsafe target parent directory: $current (owner $owner, mode $dir_mode)" >&2; exit 1; }
+  done
+done
+[[ ! -e $target_bench || -L $target_bench ]] ||
+  { echo "Target bench exists and is not a symlink: $target_bench" >&2; exit 1; }
+if [[ -L $target_bench ]]; then
+  bench_owner=$(stat -c '%u' -- "$target_bench") || { echo "Could not inspect target bench symlink." >&2; exit 1; }
+  [[ $bench_owner == 0 ]] || { echo "Target bench symlink is not root-owned." >&2; exit 1; }
+fi
+if [[ -e $target_hash || -L $target_hash ]]; then
+  [[ -f $target_hash && ! -L $target_hash ]] ||
+    { echo "Target hash marker is not a regular file: $target_hash" >&2; exit 1; }
+  hash_status=$(stat -c '%u %a %h' -- "$target_hash") || { echo "Could not inspect target hash marker." >&2; exit 1; }
+  read -r hash_owner hash_mode hash_links <<< "$hash_status"
+  [[ $hash_owner == 0 && $hash_links == 1 ]] && (( (8#$hash_mode & 022) == 0 && (8#$hash_mode & 0111) == 0 )) ||
+    { echo "Unsafe target hash marker permissions or ownership: $target_hash" >&2; exit 1; }
+fi
+[[ -d $target_tmp_dir && ! -L $target_tmp_dir ]] ||
+  { echo "Target temporary directory is missing or unsafe: $target_tmp_dir" >&2; exit 1; }
+tmp_status=$(stat -c '%u %a' -- "$target_tmp_dir") || { echo "Could not inspect target temporary directory." >&2; exit 1; }
+read -r tmp_owner tmp_mode <<< "$tmp_status"
+resolved_tmp_dir=$(realpath -e -- "$target_tmp_dir") || { echo "Could not resolve target temporary directory." >&2; exit 1; }
+[[ $resolved_tmp_dir == "$target_tmp_dir" ]] || { echo "Target temporary directory is not canonical." >&2; exit 1; }
+[[ $tmp_owner == "$transfer_uid" ]] && (( (8#$tmp_mode & 022) == 0 && (8#$tmp_mode & 0700) == 0700 )) ||
+  { echo "Unsafe target temporary directory ownership or permissions." >&2; exit 1; }
+stage_size=0
+if [[ -e $archive || -L $archive ]]; then
+  [[ -f $archive && ! -L $archive ]] || { echo "Existing transfer archive is not a regular file." >&2; exit 1; }
+  stage_status=$(stat -c '%u %a %h %s' -- "$archive") || { echo "Could not inspect existing transfer archive." >&2; exit 1; }
+  read -r stage_owner stage_mode stage_links stage_size <<< "$stage_status"
+  [[ $stage_owner == "$transfer_uid" && $stage_links == 1 ]] &&
+    (( (8#$stage_mode & 077) == 0 && (8#$stage_mode & 0200) != 0 && (8#$stage_mode & 0400) != 0 && (8#$stage_mode & 0111) == 0 )) ||
+    { echo "Unsafe existing transfer archive ownership or permissions." >&2; exit 1; }
+  ((stage_size <= expected_size)) || { echo "Existing transfer archive is larger than the expected export." >&2; exit 1; }
+fi
+available_kib=$(df -Pk -- "$target_tmp_dir" | awk 'NR == 2 { print $4 }') ||
+  { echo "Could not determine target free space." >&2; exit 1; }
+[[ $available_kib =~ ^[0-9]+$ ]] || { echo "Could not determine target free space." >&2; exit 1; }
+required_bytes=$((expected_size - stage_size))
+((available_kib * 1024 >= required_bytes)) ||
+  { echo "Target temporary directory needs $required_bytes additional bytes but has $((available_kib * 1024)) free." >&2; exit 1; }
+preflight_complete=1
+trap - EXIT
+printf 'Target paths and permissions validated; %s additional staging bytes are available.\n' "$required_bytes" >&2
+TARGET_PREFLIGHT
+)
+target_preflight_payload=$(printf '%s' "$target_preflight_script" | base64 -w 0)
 remote_script=$(cat <<'REMOTE'
 set -euo pipefail
 umask 077
-cache_key=$1 expected_size=$2 target_tmp_dir_payload=$3
-target_tmp_dir_input=$(printf '%s' "$target_tmp_dir_payload" | base64 -d) || { echo "Could not decode the target temporary directory." >&2; exit 1; }
-[[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ ]] || exit 1
+cache_key=$1 expected_size=$2 target_tmp_dir=$3
+[[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ && $target_tmp_dir == /* ]] || exit 1
 printf 'CONNECTED\n'
-case "$target_tmp_dir_input" in
-  "~") target_tmp_dir=$HOME ;;
-  "~/"*)
-    [[ $HOME == /* ]] || { echo "Target HOME is not an absolute path." >&2; exit 1; }
-    target_tmp_dir="$HOME/$(printf '%s' "$target_tmp_dir_input" | cut -c 3-)"
-    ;;
-  /*) target_tmp_dir=$target_tmp_dir_input ;;
-  *) echo "Target temporary directory must be absolute or start with ~/." >&2; exit 1 ;;
-esac
-[[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
+[[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* &&
+   $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
   { echo "Invalid target temporary directory." >&2; exit 1; }
 case "$target_tmp_dir/" in
   */../*|*/./*) echo "Dot path components are not allowed in the target temporary directory." >&2; exit 1 ;;
 esac
 mkdir -p -- "$target_tmp_dir" || { echo "Could not create target temporary directory $target_tmp_dir." >&2; exit 1; }
-target_tmp_dir=$(realpath -e -- "$target_tmp_dir") || exit 1
-[[ -d $target_tmp_dir && ! -L $target_tmp_dir ]] || exit 1
+resolved_target_tmp_dir=$(realpath -e -- "$target_tmp_dir") || exit 1
+[[ $resolved_target_tmp_dir == "$target_tmp_dir" && -d $target_tmp_dir && ! -L $target_tmp_dir ]] || exit 1
 read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$target_tmp_dir") || exit 1
 [[ $dir_owner == "$UID" ]] || { echo "Target temporary directory is not owned by the SSH user: $target_tmp_dir." >&2; exit 1; }
-(( (8#$dir_mode & 022) == 0 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
+(( (8#$dir_mode & 022) == 0 && (8#$dir_mode & 0700) == 0700 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
 stage_file="$target_tmp_dir/$cache_key.export"
 [[ ! -L $stage_file && ( ! -e $stage_file || -f $stage_file ) ]] || exit 1
 stage_size=0
 if [[ -f $stage_file ]]; then
-  stage_size=$(stat -c '%s' -- "$stage_file") || exit 1
+  stage_status=$(stat -c '%u %a %h %s' -- "$stage_file") || exit 1
+  read -r stage_owner stage_mode stage_links stage_size <<< "$stage_status"
+  [[ $stage_owner == "$UID" && $stage_links == 1 ]] &&
+    (( (8#$stage_mode & 077) == 0 && (8#$stage_mode & 0200) != 0 && (8#$stage_mode & 0400) != 0 && (8#$stage_mode & 0111) == 0 )) ||
+    { echo "Unsafe existing transfer archive ownership or permissions: $stage_file." >&2; exit 1; }
   if ((stage_size > expected_size)); then
     : > "$stage_file" || exit 1
     stage_size=0
@@ -379,14 +491,28 @@ if [[ -f $stage_file ]]; then
 fi
 printf 'STAGE_FILE=%s\n' "$stage_file"
 printf 'STAGE_SIZE=%s\n' "$stage_size"
+printf 'TARGET_UID=%s\n' "$UID"
 head -n 1 | sudo -S -p "" -v || exit 1
+(
+  while sleep 60; do
+    sudo -n -v >/dev/null 2>&1 || exit 1
+  done
+) </dev/null >/dev/null 2>&1 &
+sudo_keepalive_pid=$!
+trap 'kill "$sudo_keepalive_pid" 2>/dev/null || :' EXIT
 printf 'READY\n'
+IFS= read -r preflight_cmd || exit 1
+bash -c "$preflight_cmd" || exit 1
+printf 'PREFLIGHT_READY\n'
 IFS= read -r cmd || exit 1
+kill "$sudo_keepalive_pid" 2>/dev/null || :
+trap - EXIT
 exec bash -c "$cmd"
 REMOTE
 )
 remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_payload"
+printf -v quoted_tmp_dir '%q' "$target_tmp_dir_absolute"
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $quoted_tmp_dir"
 
 log "Connecting to $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
@@ -422,22 +548,16 @@ else
   log "Target staging file $stage_file is empty; the transfer starts at the beginning."
 fi
 
-push_archive() {
-  rsync --append-verify --protect-args --times --perms --chmod=F600 --human-readable \
-    --info=progress2 --stats --timeout=120 \
-    -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
-    -- "$archive" "$host:$stage_file" >&2
-}
-remote_partial=1
-run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
-log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
+IFS= read -r uid_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target SSH user ID from $host."; }
+target_uid=$(printf '%s' "$uid_line" | cut -c 12-)
+[[ $uid_line == TARGET_UID=* && $target_uid =~ ^[0-9]+$ ]] ||
+  { stop_ssh; fail "Invalid target SSH user ID: $uid_line"; }
 
-log "Authenticating target sudo..."
+log "Authenticating target sudo before transfer..."
 IFS= read -r -s -p "Target sudo password for $host: " target_password </dev/tty
 printf '\n' >/dev/tty
 printf '%s\n' "$target_password" >&"$ssh_in"
 unset target_password
-
 ready=0
 while IFS= read -r -t 60 line <&"$ssh_out"; do
   if [[ $line == READY ]]; then
@@ -449,7 +569,35 @@ if ((ready == 0)); then
   stop_ssh
   fail "Target sudo authentication failed or timed out."
 fi
-log "Target sudo authenticated; asking $host to verify and import the archive..."
+log "Target sudo authenticated; validating target permissions and preparing directories before transfer..."
+preflight_command="printf %s '$target_preflight_payload' | base64 -d | sudo -n bash -s --"
+for arg in "$target_instance" "$store_path" "$stage_file" "$archive_size" "$target_uid" "$target_tmp_dir_absolute"; do
+  printf -v quoted_arg '%q' "$arg"
+  preflight_command+=" $quoted_arg"
+done
+printf '%s\n' "$preflight_command" >&"$ssh_in" ||
+  { stop_ssh; fail "Could not request target preflight on $host."; }
+preflight_ready=0
+while IFS= read -r -t 120 line <&"$ssh_out"; do
+  if [[ $line == PREFLIGHT_READY ]]; then
+    preflight_ready=1
+    break
+  fi
+done
+if ((preflight_ready == 0)); then
+  stop_ssh
+  fail "Target directory and permission preflight failed; no archive was transferred."
+fi
+
+push_archive() {
+  rsync --append-verify --protect-args --times --perms --chmod=F600 --human-readable \
+    --info=progress2 --stats --timeout=120 \
+    -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
+    -- "$archive" "$host:$stage_file" >&2
+}
+remote_partial=1
+run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
+log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
 
 receiver_command="printf %s '$receiver' | base64 -d | sudo -n bash -s --"
 for arg in "$target_instance" "$store_path" "$hash_contents" "$stage_file" "$archive_size" "$archive_sha"; do

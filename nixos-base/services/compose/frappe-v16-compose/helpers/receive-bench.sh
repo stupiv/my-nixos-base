@@ -14,9 +14,10 @@ archive_dir=${archive%/*}
 resolved_archive_dir=$(realpath -e -- "$archive_dir") || { echo "Could not resolve transfer archive directory" >&2; exit 1; }
 [[ $resolved_archive_dir == "$archive_dir" ]] || { echo "Transfer archive directory contains a symlink or non-canonical path" >&2; exit 1; }
 read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$archive_dir")
-read -r file_owner file_mode < <(stat -c '%u %a' -- "$archive")
-if [[ $dir_owner != "$file_owner" ]] || (( (8#$dir_mode & 022) != 0 || (8#$file_mode & 077) != 0 )); then
-  echo "Unsafe transfer archive directory or file permissions" >&2
+read -r file_owner file_mode file_links < <(stat -c '%u %a %h' -- "$archive")
+if [[ $dir_owner != "$file_owner" || $file_links != 1 ]] ||
+   (( (8#$dir_mode & 022) != 0 || (8#$file_mode & 077) != 0 || (8#$file_mode & 0111) != 0 )); then
+  echo "Unsafe transfer archive directory or file ownership and permissions" >&2
   exit 1
 fi
 
@@ -179,10 +180,19 @@ for path in "$bench" "$hash"; do
 done
 [[ ! -e $bench || -L $bench ]] || { echo "Bench exists and is not a symlink" >&2; exit 1; }
 if [[ -L $bench ]]; then
+  bench_owner=$(stat -c '%u' -- "$bench") || { echo "Could not inspect bench symlink" >&2; exit 1; }
+  [[ $bench_owner == 0 ]] || { echo "Bench symlink is not root-owned" >&2; exit 1; }
   bench_was_symlink=1
-  bench_original_link=$(readlink -- "$bench")
+  bench_original_link=$(readlink -- "$bench") || { echo "Could not read bench symlink" >&2; exit 1; }
 fi
-[[ ! -L $hash && ( ! -e $hash || -f $hash ) ]] || { echo "Invalid hash file" >&2; exit 1; }
+if [[ -e $hash || -L $hash ]]; then
+  [[ -f $hash && ! -L $hash ]] || { echo "Hash marker is not a regular file" >&2; exit 1; }
+  hash_status=$(stat -c '%u %a %h' -- "$hash") || { echo "Could not inspect hash marker" >&2; exit 1; }
+  read -r hash_owner hash_mode hash_links <<< "$hash_status"
+  [[ $hash_owner == 0 && $hash_links == 1 ]] &&
+    (( (8#$hash_mode & 022) == 0 && (8#$hash_mode & 0111) == 0 )) ||
+    { echo "Unsafe hash marker ownership or permissions" >&2; exit 1; }
+fi
 
 log "Verifying the transferred archive..."
 actual_size=$(stat -c '%s' -- "$archive") || { echo "Could not read transfer archive size" >&2; exit 1; }
