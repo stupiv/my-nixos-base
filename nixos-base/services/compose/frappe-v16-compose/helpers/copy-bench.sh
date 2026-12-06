@@ -176,11 +176,6 @@ done
 for value in "$source_instance" "$target_instance"; do
   [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
 done
-[[ $target_tmp_dir != */ && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* && $target_tmp_dir != *//* ]] ||
-  fail "Invalid --target-tmp-dir value; it must not have a trailing slash or repeated separators."
-case "$target_tmp_dir/" in
-  */../*|*/./*) fail "Invalid --target-tmp-dir value; dot path components are not allowed." ;;
-esac
 [[ -r $config ]] || fail "Cannot read $config."
 
 log "Reading the instance configuration from $config..."
