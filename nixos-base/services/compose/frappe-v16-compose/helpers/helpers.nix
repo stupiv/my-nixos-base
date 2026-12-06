@@ -13,10 +13,13 @@ with lib; let
     ) + "\n"
   );
 
+  preflight-tmp = pkgs.writeShellScriptBin "my-frappe-helper-preflight-tmp" (builtins.readFile ./preflight-tmp.sh);
+  preflight-target = pkgs.writeShellScriptBin "my-frappe-helper-preflight-target" (builtins.readFile ./preflight-target.sh);
+  transfer-session = pkgs.writeShellScriptBin "my-frappe-helper-transfer-session" (builtins.readFile ./transfer-session.sh);
   receiver = pkgs.writeShellScriptBin "my-frappe-helper-receive-bench" (builtins.readFile ./receive-bench.sh);
   copy-bench = pkgs.writeShellApplication {
     name = "my-frappe-helper-copy-bench";
-    runtimeInputs = with pkgs; [coreutils nix openssh rsync receiver];
+    runtimeInputs = with pkgs; [coreutils nix openssh rsync preflight-tmp preflight-target transfer-session receiver];
     text = builtins.readFile ./copy-bench.sh;
   };
   my-frappe-helper = pkgs.writeShellApplication {
