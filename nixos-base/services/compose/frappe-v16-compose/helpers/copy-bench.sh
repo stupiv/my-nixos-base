@@ -176,10 +176,6 @@ done
 for value in "$source_instance" "$target_instance"; do
   [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
 done
-case "$target_tmp_dir" in
-  "~"|"~/"*|/*) ;;
-  *) fail "Invalid --target-tmp-dir value; use an absolute path or a quoted ~/ path." ;;
-esac
 [[ $target_tmp_dir != */ && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* && $target_tmp_dir != *//* ]] ||
   fail "Invalid --target-tmp-dir value; it must not have a trailing slash or repeated separators."
 case "$target_tmp_dir/" in
@@ -201,7 +197,6 @@ for path in "$source_bench" "$source_hash"; do
 done
 log "Source instance $source_instance uses $source_bench and $source_hash."
 
-log "Target transfer directory requested: $target_tmp_dir."
 
 log "Authenticating source sudo..."
 sudo -v || fail "Source sudo authentication failed."
