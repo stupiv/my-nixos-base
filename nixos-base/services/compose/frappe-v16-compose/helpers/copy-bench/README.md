@@ -1,10 +1,12 @@
 # `my-frappe-helper copy-bench`
 
-This directory provides the implementation of the `copy-bench` subcommand of `my-frappe-helper`, which transfers a built Frappe bench Nix store closure and hash marker between hosts.
+This directory implements the `copy-bench` subcommand, which transfers a built Frappe bench Nix store closure and its hash marker between hosts without creating an export archive.
 
-- `package.nix` packages `my-frappe-helper-copy-bench` as a `writeShellApplication` with runtime inputs `coreutils`, `gawk`, `nix`, `openssh`, and `rsync`.
-- `copy-bench.sh` is the primary orchestrator that validates arguments, checks target preflight, exports the closure, runs rsync, and invokes remote receive.
-- `preflight-tmp.sh` validates the target instance and creates and inspects the target temporary staging directory over SSH.
-- `preflight-target.sh` performs privileged root preflight checks on the target host before file transfer begins.
-- `transfer-session.sh` maintains the authenticated SSH session and coordinates target staging file allocation.
-- `receive-bench.sh` receives the transferred archive, verifies its checksum and size, imports the closure into the Nix store, and updates GC roots.
+- `package.nix` packages `my-frappe-helper-copy-bench` with runtime inputs `coreutils`, `nix`, `openssh`, and `util-linux`.
+- `copy-bench.sh` validates arguments, checks the configured instances, copies the closure with `nix copy`, and coordinates target finalization.
+- `preflight-instance.sh` validates the target instance configuration over SSH without creating a staging directory.
+- `preflight-target.sh` checks target path ownership and permissions before store copying begins.
+- `transfer-session.sh` maintains the authenticated SSH session for privileged target operations.
+- `receive-bench.sh` verifies the copied store path, registers its GC root, installs the hash marker, and rolls back an incomplete GC-root update.
+
+The target SSH user must be trusted by the target Nix daemon. Interrupted copies log their active phase; rerunning retries missing store paths and repeats target finalization.

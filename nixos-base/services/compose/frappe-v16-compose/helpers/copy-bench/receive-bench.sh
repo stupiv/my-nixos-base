@@ -1,41 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID -eq 0 && $# -eq 6 ]] || { echo "Expected root and six arguments" >&2; exit 1; }
-instance=$1 store=$2 hash_contents=$3 archive=$4 expected_size=$5 expected_sha=$6
+[[ $EUID -eq 0 && $# -eq 3 ]] || { echo "Expected root and three arguments" >&2; exit 1; }
+instance=$1 store=$2 hash_contents=$3
 config=/etc/my-frappe-helper/bench-targets.conf
 [[ $instance =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid instance name" >&2; exit 1; }
-[[ $expected_size =~ ^[0-9]+$ && $expected_size -gt 0 ]] || { echo "Invalid expected archive size" >&2; exit 1; }
-[[ $expected_sha =~ ^[a-f0-9]{64}$ ]] || { echo "Invalid expected archive checksum" >&2; exit 1; }
-[[ $archive == /* && $archive != *$'\n'* && $archive != *$'\r'* && $archive != *$'\t'* &&
-   ${archive##*/} =~ ^[a-f0-9]{64}\.export$ ]] || { echo "Invalid transfer archive path" >&2; exit 1; }
-archive_dir=${archive%/*}
-[[ -n $archive_dir && -d $archive_dir && ! -L $archive_dir && -f $archive && ! -L $archive ]] || { echo "Transfer archive is missing or unsafe" >&2; exit 1; }
-resolved_archive_dir=$(realpath -e -- "$archive_dir") || { echo "Could not resolve transfer archive directory" >&2; exit 1; }
-[[ $resolved_archive_dir == "$archive_dir" ]] || { echo "Transfer archive directory contains a symlink or non-canonical path" >&2; exit 1; }
-read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$archive_dir")
-read -r file_owner file_mode file_links < <(stat -c '%u %a %h' -- "$archive")
-if [[ $dir_owner != "$file_owner" || $file_links != 1 ]] ||
-   (( (8#$dir_mode & 022) != 0 || (8#$file_mode & 077) != 0 || (8#$file_mode & 0111) != 0 )); then
-  echo "Unsafe transfer archive directory or file ownership and permissions" >&2
-  exit 1
-fi
+[[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid store path" >&2; exit 1; }
 
 progress_interval=15
 child_pid=""
+current_step="target configuration validation"
+interrupted_signal=""
+tmp=""
+bench=""
+hash=""
+bench_root_pending=0
+transaction_complete=0
+bench_was_symlink=0
+bench_original_link=""
+
 log() {
   printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >&2
-}
-
-human_bytes() {
-  numfmt --to=iec-i --suffix=B "$1"
 }
 
 run_logged() {
   local label=$1 start=$SECONDS pid status=0 elapsed=0 reported=0
   shift
+  current_step=$label
   log "START $label"
-  "$@" &
+  setsid "$@" &
   pid=$!
   child_pid=$pid
   while kill -0 "$pid" 2>/dev/null; do
@@ -53,68 +46,15 @@ run_logged() {
   return "$status"
 }
 
-run_reading_stdin() {
-  local label=$1 total=$2 start=$SECONDS pid=0 position=0 status=0 elapsed=0 reported=0
-  shift 2
-  log "START $label"
-  "$@" &
-  pid=$!
-  child_pid=$pid
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 1 || break
-    kill -0 "$pid" 2>/dev/null || break
-    elapsed=$((SECONDS - start))
-    ((elapsed - reported >= progress_interval)) || continue
-    reported=$elapsed
-    position=$(awk '$1 == "pos:" { print $2 }' "/proc/$pid/fdinfo/0" 2>/dev/null) || position=""
-    if [[ $position =~ ^[0-9]+$ ]]; then
-      ((position > total)) && position=$total
-      log "PROGRESS $label: $(human_bytes "$position") of $(human_bytes "$total") ($((position * 100 / total))%), ${elapsed}s elapsed"
-    else
-      log "STILL RUNNING $label (${elapsed}s)"
-    fi
-  done
-  wait "$pid" || status=$?
-  child_pid=""
-  log "DONE $label (exit $status, $((SECONDS - start))s)"
-  return "$status"
-}
-
-lookup_instance() {
-  local name=$1 bench="" hash="" matches=0 local_instance="" bench_field="" hash_field=""
-  while IFS=$'\t' read -r local_instance bench_field hash_field; do
-    [[ $local_instance == "$name" ]] || continue
-    matches=$((matches + 1))
-    bench=$bench_field
-    hash=$hash_field
-  done < "$config"
-  ((matches == 1)) || return 1
-  printf '%s\n%s\n' "$bench" "$hash"
-}
-
-log "Reading the instance configuration from $config..."
-target_paths=$(lookup_instance "$instance") ||
-  { echo "Instance $instance is not configured exactly once in $config" >&2; exit 1; }
-mapfile -t target_fields <<< "$target_paths"
-[[ ${#target_fields[@]} == 2 && -n ${target_fields[0]} && -n ${target_fields[1]} ]] ||
-  { echo "Instance $instance has an incomplete configuration" >&2; exit 1; }
-bench=${target_fields[0]}
-hash=${target_fields[1]}
-for path in "$bench" "$hash"; do
-  [[ $path == /* && $path != */ && $path != *$'\t'* && $path != *$'\n'* && $path != *$'\r'* ]] ||
-    { echo "Invalid path in the configuration of instance $instance: $path" >&2; exit 1; }
-done
-log "Target instance $instance uses $bench and $hash."
-
-tmp=""
-bench_root_pending=0
-transaction_complete=0
-bench_was_symlink=0
-bench_original_link=""
 cleanup() {
   local status=$?
   local current_target=""
-  trap - EXIT
+  trap - EXIT HUP INT TERM
+  if [[ -n $interrupted_signal ]]; then
+    log "Target finalization was interrupted during $current_step by $interrupted_signal; rerun copy-bench to finish."
+  elif ((status != 0)); then
+    log "Target finalization failed during $current_step (exit $status)."
+  fi
 
   if [[ -n $child_pid ]]; then
     kill -TERM -- "-$child_pid" "$child_pid" 2>/dev/null || :
@@ -130,6 +70,7 @@ cleanup() {
     if ((bench_root_pending)) && [[ -L $bench ]]; then
       current_target=$(readlink -e -- "$bench" 2>/dev/null || :)
       if [[ $current_target == "$store" ]]; then
+        log "Rolling back the incomplete bench GC root."
         if ((bench_was_symlink)); then
           ln -sfn -- "$bench_original_link" "$bench" || status=1
         else
@@ -141,13 +82,44 @@ cleanup() {
 
   exit "$status"
 }
-trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
-log "Validating the target bench configuration..."
-[[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid store path" >&2; exit 1; }
+handle_signal() {
+  interrupted_signal=$1
+  exit "$2"
+}
+
+lookup_instance() {
+  local name=$1 target_bench="" target_hash="" matches=0 configured_instance="" bench_field="" hash_field=""
+  while IFS=$'\t' read -r configured_instance bench_field hash_field; do
+    [[ $configured_instance == "$name" ]] || continue
+    matches=$((matches + 1))
+    target_bench=$bench_field
+    target_hash=$hash_field
+  done < "$config"
+  ((matches == 1)) || return 1
+  printf '%s\n%s\n' "$target_bench" "$target_hash"
+}
+
+trap cleanup EXIT
+trap 'handle_signal SIGHUP 129' HUP
+trap 'handle_signal SIGINT 130' INT
+trap 'handle_signal SIGTERM 143' TERM
+
+log "Reading the instance configuration from $config..."
+target_paths=$(lookup_instance "$instance") ||
+  { echo "Instance $instance is not configured exactly once in $config" >&2; exit 1; }
+mapfile -t target_fields <<< "$target_paths"
+[[ ${#target_fields[@]} == 2 && -n ${target_fields[0]} && -n ${target_fields[1]} ]] ||
+  { echo "Instance $instance has an incomplete configuration" >&2; exit 1; }
+bench=${target_fields[0]}
+hash=${target_fields[1]}
+for path in "$bench" "$hash"; do
+  [[ $path == /* && $path != */ && $path != *$'\t'* && $path != *$'\n'* && $path != *$'\r'* ]] ||
+    { echo "Invalid path in the configuration of instance $instance: $path" >&2; exit 1; }
+done
+log "Target instance $instance uses $bench and $hash."
+
+current_step="target directories and permission validation"
 [[ $bench != "$hash" && $hash != "$bench/"* ]] || { echo "Hash must be outside the bench" >&2; exit 1; }
 log "Checking the target directories..."
 for path in "$bench" "$hash"; do
@@ -185,32 +157,20 @@ if [[ -e $hash || -L $hash ]]; then
     { echo "Unsafe hash marker ownership or permissions" >&2; exit 1; }
 fi
 
-log "Verifying the transferred archive..."
-actual_size=$(stat -c '%s' -- "$archive") || { echo "Could not read transfer archive size" >&2; exit 1; }
-[[ $actual_size == "$expected_size" ]] ||
-  { printf 'Incomplete transfer archive: received %s of %s bytes\n' "$actual_size" "$expected_size" >&2; exit 1; }
-checksum_archive() {
-  sha256sum < "$archive"
-}
-actual_sha=$(run_reading_stdin "archive checksum" "$expected_size" checksum_archive | cut -d ' ' -f 1) ||
-  { echo "Could not compute the transfer archive checksum" >&2; exit 1; }
-[[ $actual_sha == "$expected_sha" ]] || { echo "Transfer archive checksum mismatch" >&2; exit 1; }
-log "Transfer archive verified: $(human_bytes "$expected_size"), sha256 $actual_sha."
+current_step="imported Nix store path verification"
+[[ -d $store/apps/frappe ]] || { echo "Copied bench is missing apps/frappe" >&2; exit 1; }
+log "Verifying the copied bench $store..."
+run_logged "Nix store path verification" nix-store --verify-path "$store" ||
+  { echo "Copied bench verification failed" >&2; exit 1; }
 
-log "Importing the Nix store archive..."
-import_archive() {
-  nix-store --import < "$archive" >/dev/null
-}
-run_reading_stdin "Nix import" "$expected_size" import_archive ||
-  { echo "Nix store import failed" >&2; exit 1; }
-[[ -d $store/apps/frappe ]] || { echo "Imported bench is missing apps/frappe" >&2; exit 1; }
-log "Nix store archive imported."
-log "Verifying the imported bench $store..."
-run_logged "path verification" nix-store --verify-path "$store" || { echo "Imported bench verification failed" >&2; exit 1; }
+current_step="target bench GC-root registration"
 log "Registering the target bench GC root $bench..."
 bench_root_pending=1
-nix-store --add-root "$bench" --realise "$store" >/dev/null
-[[ $(readlink -e -- "$bench") == "$store" ]] || { echo "GC root does not point to the imported bench" >&2; exit 1; }
+run_logged "GC-root registration" nix-store --add-root "$bench" --realise "$store" >/dev/null ||
+  { echo "GC-root registration failed" >&2; exit 1; }
+[[ $(readlink -e -- "$bench") == "$store" ]] || { echo "GC root does not point to the copied bench" >&2; exit 1; }
+
+current_step="target hash-marker installation"
 log "Installing the bench hash marker $hash..."
 tmp=$(mktemp -- "${hash}.XXXXXX")
 printf '%s' "$hash_contents" | base64 -d > "$tmp"
@@ -218,5 +178,5 @@ chmod 0644 "$tmp"
 mv -f -- "$tmp" "$hash"
 tmp=""
 transaction_complete=1
-rm -f -- "$archive"
-log "Target bench receive complete."
+current_step="completed"
+log "Target bench finalization complete."
