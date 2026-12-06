@@ -43,7 +43,7 @@ sudo_keepalive_pid=$!
 trap 'kill "$sudo_keepalive_pid" 2>/dev/null || :' EXIT
 printf 'READY\n'
 IFS= read -r preflight_cmd || exit 1
-bash -c "$preflight_cmd" || exit 1
+bash -c "$preflight_cmd" 1>&2 || exit 1
 printf 'PREFLIGHT_READY\n'
 IFS= read -r cmd || exit 1
 kill "$sudo_keepalive_pid" 2>/dev/null || :
