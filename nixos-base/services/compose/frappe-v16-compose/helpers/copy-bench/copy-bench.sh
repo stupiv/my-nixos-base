@@ -2,6 +2,11 @@
 set -euo pipefail
 umask 077
 
+: "${preflight_tmp_script:?preflight_tmp_script is required}"
+: "${preflight_target_script:?preflight_target_script is required}"
+: "${transfer_session_script:?transfer_session_script is required}"
+: "${receive_bench_script:?receive_bench_script is required}"
+
 usage() {
   cat <<'USAGE'
 Usage:
@@ -193,7 +198,7 @@ done
 log "Source instance $source_instance uses $source_bench and $source_hash."
 
 target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
-preflight_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-preflight-tmp)")
+preflight_payload=$(base64 -w 0 < "$preflight_tmp_script")
 preflight_remote="bash -c 'eval \"\$(printf %s $preflight_payload | base64 -d)\"' _ $target_instance $target_tmp_dir_payload"
 log "Checking the target instance and temporary directory on $host..."
 preflight_result=$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$preflight_remote") ||
@@ -300,9 +305,9 @@ archive_sha=$(run_reading_stdin "checksum computation" "$archive_size" checksum_
 log "Export archive checksum: $archive_sha."
 
 cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
-receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
-target_preflight_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-preflight-target)")
-remote_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-transfer-session)")
+receiver=$(base64 -w 0 < "$receive_bench_script")
+target_preflight_payload=$(base64 -w 0 < "$preflight_target_script")
+remote_payload=$(base64 -w 0 < "$transfer_session_script")
 printf -v quoted_tmp_dir '%q' "$target_tmp_dir_absolute"
 remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $quoted_tmp_dir"
 
