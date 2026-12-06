@@ -228,5 +228,4 @@ mv -f -- "$tmp" "$hash"
 tmp=""
 transaction_complete=1
 rm -f -- "$archive"
-rmdir -- "$archive_dir" 2>/dev/null || :
 log "Target bench receive complete."

@@ -340,8 +340,8 @@ cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha
 receiver=$(base64 -w 0 < "$receive_bench_script")
 target_preflight_payload=$(base64 -w 0 < "$preflight_target_script")
 remote_payload=$(base64 -w 0 < "$transfer_session_script")
-printf -v quoted_tmp_dir '%q' "$target_tmp_dir_absolute"
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $quoted_tmp_dir"
+target_tmp_dir_absolute_payload=$(printf '%s' "$target_tmp_dir_absolute" | base64 -w 0)
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_absolute_payload"
 
 log "Connecting to $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
@@ -400,7 +400,7 @@ if ((ready == 0)); then
   fail "Target sudo authentication failed or timed out."
 fi
 log "Target sudo authenticated; validating target permissions and preparing directories before transfer..."
-preflight_command="printf %s '$target_preflight_payload' | base64 -d | sudo -n bash -s --"
+preflight_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _"
 for arg in "$target_instance" "$store_path" "$stage_file" "$archive_size" "$target_uid" "$target_tmp_dir_absolute"; do
   printf -v quoted_arg '%q' "$arg"
   preflight_command+=" $quoted_arg"
@@ -429,7 +429,7 @@ remote_partial=1
 run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
 log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
 
-receiver_command="printf %s '$receiver' | base64 -d | sudo -n bash -s --"
+receiver_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $receiver | base64 -d)\"' _"
 for arg in "$target_instance" "$store_path" "$hash_contents" "$stage_file" "$archive_size" "$archive_sha"; do
   printf -v quoted_arg '%q' "$arg"
   receiver_command+=" $quoted_arg"
