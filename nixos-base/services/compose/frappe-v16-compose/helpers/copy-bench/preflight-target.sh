@@ -27,19 +27,6 @@ done < "$config"
   { echo "Target instance $instance is not configured exactly once or has incomplete paths." >&2; exit 1; }
 [[ $target_bench != "$target_hash" && $target_hash != "$target_bench/"* ]] ||
   { echo "Target hash marker must be outside the bench." >&2; exit 1; }
-created_dirs=()
-preflight_complete=0
-cleanup_preflight() {
-  local status=$? i
-  trap - EXIT
-  if ((status != 0 && preflight_complete == 0)); then
-    for ((i=${#created_dirs[@]} - 1; i >= 0; i--)); do
-      rmdir -- "${created_dirs[i]}" 2>/dev/null || :
-    done
-  fi
-  exit "$status"
-}
-trap cleanup_preflight EXIT
 for path in "$target_bench" "$target_hash"; do
   [[ $path == /var/lib/* && $path != */ && $path != *//* &&
      $path != *$'\t'* && $path != *$'\n'* && $path != *$'\r'* ]] ||
@@ -51,10 +38,7 @@ for path in "$target_bench" "$target_hash"; do
   for part in "${parts[@]}"; do
     current+=/$part
     [[ ! -L $current ]] || { echo "Symlinked target parent: $current" >&2; exit 1; }
-    if [[ ! -e $current ]]; then
-      mkdir -m 0755 -- "$current" || { echo "Could not create target directory: $current" >&2; exit 1; }
-      created_dirs+=("$current")
-    fi
+    [[ -e $current ]] || { echo "Target parent directory does not exist: $current" >&2; exit 1; }
     [[ -d $current ]] || { echo "Target parent is not a directory: $current" >&2; exit 1; }
     dir_status=$(stat -c '%u %a' -- "$current") || { echo "Could not inspect target parent: $current" >&2; exit 1; }
     read -r owner dir_mode <<< "$dir_status"
@@ -100,6 +84,4 @@ available_kib=$(df -Pk -- "$target_tmp_dir" | awk 'NR == 2 { print $4 }') ||
 required_bytes=$((expected_size - stage_size))
 ((available_kib * 1024 >= required_bytes)) ||
   { echo "Target temporary directory needs $required_bytes additional bytes but has $((available_kib * 1024)) free." >&2; exit 1; }
-preflight_complete=1
-trap - EXIT
 printf 'Target paths and permissions validated; %s additional staging bytes are available.\n' "$required_bytes" >&2

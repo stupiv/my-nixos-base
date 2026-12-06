@@ -107,7 +107,6 @@ done
 log "Target instance $instance uses $bench and $hash."
 
 tmp=""
-created_dirs=()
 bench_root_pending=0
 transaction_complete=0
 bench_was_symlink=0
@@ -115,7 +114,6 @@ bench_original_link=""
 cleanup() {
   local status=$?
   local current_target=""
-  local i
   trap - EXIT
 
   if [[ -n $child_pid ]]; then
@@ -139,10 +137,6 @@ cleanup() {
         fi
       fi
     fi
-
-    for ((i=${#created_dirs[@]} - 1; i >= 0; i--)); do
-      rmdir -- "${created_dirs[i]}" 2>/dev/null || :
-    done
   fi
 
   exit "$status"
@@ -155,7 +149,7 @@ trap 'exit 143' TERM
 log "Validating the target bench configuration..."
 [[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid store path" >&2; exit 1; }
 [[ $bench != "$hash" && $hash != "$bench/"* ]] || { echo "Hash must be outside the bench" >&2; exit 1; }
-log "Preparing the target directories..."
+log "Checking the target directories..."
 for path in "$bench" "$hash"; do
   [[ $path == /var/lib/* && $path != */ && $path != *//* && $path != *$'\n'* && $path != *$'\r'* ]] ||
     { echo "Invalid target path: $path" >&2; exit 1; }
@@ -166,10 +160,7 @@ for path in "$bench" "$hash"; do
   for part in "${parts[@]}"; do
     current+=/$part
     [[ ! -L $current ]] || { echo "Symlinked parent: $current" >&2; exit 1; }
-    if [[ ! -e $current ]]; then
-      mkdir -m 0755 -- "$current"
-      created_dirs+=("$current")
-    fi
+    [[ -e $current ]] || { echo "Parent directory does not exist: $current" >&2; exit 1; }
     [[ -d $current ]] || { echo "Not a directory: $current" >&2; exit 1; }
     read -r owner mode < <(stat -c '%u %a' -- "$current")
     if [[ $owner != 0 ]] || (( (8#$mode & 022) != 0 || (8#$mode & 0111) != 0111 )); then
