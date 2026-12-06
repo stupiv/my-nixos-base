@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cache_key=$1 expected_size=$2 target_tmp_dir=$3
-[[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ && $target_tmp_dir == /* ]] || exit 1
+cache_key=$1 expected_size=$2 target_tmp_dir_payload=$3
+[[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ ]] || exit 1
+target_tmp_dir=$(printf '%s' "$target_tmp_dir_payload" | base64 -d) || exit 1
+[[ $target_tmp_dir == /* ]] || exit 1
 printf 'CONNECTED\n'
 [[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* &&
    $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
@@ -33,19 +35,11 @@ fi
 printf 'STAGE_FILE=%s\n' "$stage_file"
 printf 'STAGE_SIZE=%s\n' "$stage_size"
 printf 'TARGET_UID=%s\n' "$UID"
-head -n 1 | sudo -S -p "" -v || exit 1
-(
-  while sleep 60; do
-    sudo -n -v >/dev/null 2>&1 || exit 1
-  done
-) </dev/null >/dev/null 2>&1 &
-sudo_keepalive_pid=$!
-trap 'kill "$sudo_keepalive_pid" 2>/dev/null || :' EXIT
+IFS= read -r sudo_password || exit 1
+sudo -S -p "" -v <<< "$sudo_password" || exit 1
 printf 'READY\n'
 IFS= read -r preflight_cmd || exit 1
-bash -c "$preflight_cmd" || exit 1
+bash -c "$preflight_cmd" <<< "$sudo_password" 1>&2 || exit 1
 printf 'PREFLIGHT_READY\n'
 IFS= read -r cmd || exit 1
-kill "$sudo_keepalive_pid" 2>/dev/null || :
-trap - EXIT
-exec bash -c "$cmd"
+exec bash -c "$cmd" <<< "$sudo_password"

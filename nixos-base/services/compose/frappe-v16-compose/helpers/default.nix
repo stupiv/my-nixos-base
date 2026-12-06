@@ -1,5 +1,5 @@
 {
   imports = [
-    ./helpers.nix
+    ./my-frappe-helper.nix
   ];
 }

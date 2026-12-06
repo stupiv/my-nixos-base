@@ -2,11 +2,17 @@
 set -euo pipefail
 umask 077
 
+: "${preflight_tmp_script:?preflight_tmp_script is required}"
+: "${preflight_target_script:?preflight_target_script is required}"
+: "${transfer_session_script:?transfer_session_script is required}"
+: "${receive_bench_script:?receive_bench_script is required}"
+
 usage() {
   cat <<'USAGE'
 Usage:
   my-frappe-helper copy-bench \
     --host-instance NAME \
+    --host-tmp-dir PATH \
     --target-instance NAME \
     --target-host HOST \
     --target-tmp-dir PATH
@@ -16,6 +22,10 @@ Copy a configured Frappe bench and its hash marker to another host.
 Required options:
   --host-instance NAME
       Instance name configured on this host.
+  --host-tmp-dir PATH
+      Directory on this host for the temporary export archive.
+      It is created automatically and left in place; the archive inside it
+      is removed on exit.
   --target-instance NAME
       Instance name configured on the target host.
   --target-host HOST
@@ -45,7 +55,7 @@ fail() {
 config=/etc/my-frappe-helper/bench-targets.conf
 progress_interval=15
 child_pid=""
-host="" source_instance="" target_instance="" target_tmp_dir=""
+host="" source_instance="" host_tmp_dir_input="" target_instance="" target_tmp_dir=""
 declare -A seen=()
 
 log() {
@@ -147,7 +157,7 @@ while (($#)); do
       usage
       exit 0
       ;;
-    --target-host|--host-instance|--target-instance|--target-tmp-dir)
+    --target-host|--host-instance|--host-tmp-dir|--target-instance|--target-tmp-dir)
       option=$1
       (($# >= 2)) || fail "$option requires a value."
       [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
@@ -156,6 +166,7 @@ while (($#)); do
       case "$option" in
         --target-host) host=$2 ;;
         --host-instance) source_instance=$2 ;;
+        --host-tmp-dir) host_tmp_dir_input=$2 ;;
         --target-instance) target_instance=$2 ;;
         --target-tmp-dir) target_tmp_dir=$2 ;;
       esac
@@ -167,7 +178,7 @@ while (($#)); do
   esac
 done
 
-for option in --target-host --host-instance --target-instance --target-tmp-dir; do
+for option in --host-instance --host-tmp-dir --target-instance --target-host --target-tmp-dir; do
   [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
 done
 
@@ -177,6 +188,34 @@ for value in "$source_instance" "$target_instance"; do
   [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
 done
 [[ -r $config ]] || fail "Cannot read $config."
+
+case "$host_tmp_dir_input" in
+  "~")
+    [[ ${HOME:-} == /* ]] || fail "HOME is not an absolute path."
+    source_tmp_dir=$HOME
+    ;;
+  "~/"*)
+    [[ ${HOME:-} == /* ]] || fail "HOME is not an absolute path."
+    source_tmp_dir="$HOME/${host_tmp_dir_input#~/}"
+    ;;
+  /*) source_tmp_dir=$host_tmp_dir_input ;;
+  *) fail "Host temporary directory must be absolute or start with ~/." ;;
+esac
+[[ $source_tmp_dir != "/" && $source_tmp_dir != *//* &&
+   $source_tmp_dir != *$'\n'* && $source_tmp_dir != *$'\r'* && $source_tmp_dir != *$'\t'* ]] ||
+  fail "Invalid --host-tmp-dir value."
+case "$source_tmp_dir/" in
+  */../*|*/./*) fail "Dot path components are not allowed in --host-tmp-dir." ;;
+esac
+mkdir -p -- "$source_tmp_dir" || fail "Could not create host temporary directory $source_tmp_dir."
+source_tmp_dir=$(realpath -e -- "$source_tmp_dir") || fail "Could not resolve host temporary directory."
+[[ -d $source_tmp_dir && ! -L $source_tmp_dir ]] || fail "Host temporary path is not a directory: $source_tmp_dir."
+read -r host_dir_owner host_dir_mode < <(stat -c '%u %a' -- "$source_tmp_dir") ||
+  fail "Could not inspect host temporary directory $source_tmp_dir."
+[[ $host_dir_owner == "$UID" ]] || fail "Host temporary directory is not owned by the invoking user: $source_tmp_dir."
+(( (8#$host_dir_mode & 022) == 0 && (8#$host_dir_mode & 0700) == 0700 )) ||
+  fail "Host temporary directory must not be group- or world-writable: $source_tmp_dir."
+log "Host temporary directory ready: $source_tmp_dir."
 
 log "Reading the instance configuration from $config..."
 source_paths=$(lookup_instance "$source_instance") ||
@@ -192,9 +231,10 @@ for path in "$source_bench" "$source_hash"; do
 done
 log "Source instance $source_instance uses $source_bench and $source_hash."
 
+local_home_payload=$(printf '%s' "${HOME:-}" | base64 -w 0)
 target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
-preflight_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-preflight-tmp)")
-preflight_remote="bash -c 'eval \"\$(printf %s $preflight_payload | base64 -d)\"' _ $target_instance $target_tmp_dir_payload"
+preflight_payload=$(base64 -w 0 < "$preflight_tmp_script")
+preflight_remote="bash -c 'eval \"\$(printf %s $preflight_payload | base64 -d)\"' _ $target_instance $local_home_payload $target_tmp_dir_payload"
 log "Checking the target instance and temporary directory on $host..."
 preflight_result=$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$preflight_remote") ||
   fail "Target preflight failed on $host; no archive has been exported or transferred."
@@ -228,13 +268,10 @@ closure_bytes=$(run_logged "closure size measurement" nix-store --query --size "
 [[ $closure_bytes =~ ^[0-9]+$ && $closure_bytes -gt 0 ]] || fail "Could not measure the Nix store closure."
 log "Closure size on disk: $(human_bytes "$closure_bytes")."
 
-source_tmp_dir=${TMPDIR:-/tmp}
-[[ -d $source_tmp_dir && -w $source_tmp_dir ]] ||
-  fail "The local temporary directory $source_tmp_dir does not exist or is not writable."
 read -r avail_kib < <(df -Pk -- "$source_tmp_dir" | awk 'NR == 2 { print $4 }')
 [[ $avail_kib =~ ^[0-9]+$ ]] || fail "Could not determine the free space of $source_tmp_dir."
 ((avail_kib * 1024 >= closure_bytes)) ||
-  fail "The local temporary directory needs $(human_bytes "$closure_bytes") free but has $(human_bytes $((avail_kib * 1024)))."
+  fail "The host temporary directory $source_tmp_dir needs $(human_bytes "$closure_bytes") free but has $(human_bytes $((avail_kib * 1024)))."
 
 ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid="" archive="" stage_file="" remote_partial=0
 stop_ssh() {
@@ -300,11 +337,11 @@ archive_sha=$(run_reading_stdin "checksum computation" "$archive_size" checksum_
 log "Export archive checksum: $archive_sha."
 
 cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
-receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
-target_preflight_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-preflight-target)")
-remote_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-transfer-session)")
-printf -v quoted_tmp_dir '%q' "$target_tmp_dir_absolute"
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $quoted_tmp_dir"
+receiver=$(base64 -w 0 < "$receive_bench_script")
+target_preflight_payload=$(base64 -w 0 < "$preflight_target_script")
+remote_payload=$(base64 -w 0 < "$transfer_session_script")
+target_tmp_dir_absolute_payload=$(printf '%s' "$target_tmp_dir_absolute" | base64 -w 0)
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_absolute_payload"
 
 log "Connecting to $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
@@ -342,7 +379,7 @@ else
 fi
 
 IFS= read -r uid_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target SSH user ID from $host."; }
-target_uid=$(printf '%s' "$uid_line" | cut -c 12-)
+target_uid=${uid_line#TARGET_UID=}
 [[ $uid_line == TARGET_UID=* && $target_uid =~ ^[0-9]+$ ]] ||
   { stop_ssh; fail "Invalid target SSH user ID: $uid_line"; }
 
@@ -363,7 +400,7 @@ if ((ready == 0)); then
   fail "Target sudo authentication failed or timed out."
 fi
 log "Target sudo authenticated; validating target permissions and preparing directories before transfer..."
-preflight_command="printf %s '$target_preflight_payload' | base64 -d | sudo -n bash -s --"
+preflight_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _"
 for arg in "$target_instance" "$store_path" "$stage_file" "$archive_size" "$target_uid" "$target_tmp_dir_absolute"; do
   printf -v quoted_arg '%q' "$arg"
   preflight_command+=" $quoted_arg"
@@ -392,7 +429,7 @@ remote_partial=1
 run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
 log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
 
-receiver_command="printf %s '$receiver' | base64 -d | sudo -n bash -s --"
+receiver_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $receiver | base64 -d)\"' _"
 for arg in "$target_instance" "$store_path" "$hash_contents" "$stage_file" "$archive_size" "$archive_sha"; do
   printf -v quoted_arg '%q' "$arg"
   receiver_command+=" $quoted_arg"

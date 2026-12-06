@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-target_instance=$1 target_tmp_dir_payload=$2
+target_instance=$1 local_home_payload=$2 target_tmp_dir_payload=$3
 [[ $target_instance =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid target instance name." >&2; exit 1; }
+local_home_input=$(printf '%s' "$local_home_payload" | base64 -d) || { echo "Could not decode the invoking home directory." >&2; exit 1; }
 target_tmp_dir_input=$(printf '%s' "$target_tmp_dir_payload" | base64 -d) || { echo "Could not decode the target temporary directory." >&2; exit 1; }
 target_config=/etc/my-frappe-helper/bench-targets.conf
 [[ -r $target_config ]] || { echo "Cannot read target instance configuration $target_config." >&2; exit 1; }
@@ -22,6 +23,13 @@ for path in "$target_bench" "$target_hash"; do
     */../*|*/./*) echo "Invalid target path in the configuration of instance $target_instance: $path" >&2; exit 1 ;;
   esac
 done
+if [[ -n $local_home_input && $local_home_input == /home/* && $local_home_input != "$HOME" && ! -e $local_home_input ]]; then
+  if [[ $target_tmp_dir_input == "$local_home_input" ]]; then
+    target_tmp_dir_input="~"
+  elif [[ $target_tmp_dir_input == "$local_home_input/"* ]]; then
+    target_tmp_dir_input="~/${target_tmp_dir_input#"$local_home_input/"}"
+  fi
+fi
 case "$target_tmp_dir_input" in
   "~") target_tmp_dir=$HOME ;;
   "~/"*)

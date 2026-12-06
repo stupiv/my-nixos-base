@@ -58,7 +58,7 @@ for path in "$target_bench" "$target_hash"; do
     [[ -d $current ]] || { echo "Target parent is not a directory: $current" >&2; exit 1; }
     dir_status=$(stat -c '%u %a' -- "$current") || { echo "Could not inspect target parent: $current" >&2; exit 1; }
     read -r owner dir_mode <<< "$dir_status"
-    [[ $owner == 0 ]] && (( (8#$dir_mode & 022) == 0 && (8#$dir_mode & 0700) == 0700 )) ||
+    [[ $owner == 0 ]] && (( (8#$dir_mode & 022) == 0 && (8#$dir_mode & 0111) == 0111 )) ||
       { echo "Unsafe target parent directory: $current (owner $owner, mode $dir_mode)" >&2; exit 1; }
   done
 done

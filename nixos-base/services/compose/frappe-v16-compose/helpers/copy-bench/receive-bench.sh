@@ -172,8 +172,8 @@ for path in "$bench" "$hash"; do
     fi
     [[ -d $current ]] || { echo "Not a directory: $current" >&2; exit 1; }
     read -r owner mode < <(stat -c '%u %a' -- "$current")
-    if [[ $owner != 0 ]] || (( (8#$mode & 18) != 0 )); then
-      echo "Unsafe directory: $current" >&2
+    if [[ $owner != 0 ]] || (( (8#$mode & 022) != 0 || (8#$mode & 0111) != 0111 )); then
+      echo "Unsafe directory: $current (owner $owner, mode $mode)" >&2
       exit 1
     fi
   done
@@ -228,5 +228,4 @@ mv -f -- "$tmp" "$hash"
 tmp=""
 transaction_complete=1
 rm -f -- "$archive"
-rmdir -- "$archive_dir" 2>/dev/null || :
 log "Target bench receive complete."
