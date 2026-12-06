@@ -32,7 +32,7 @@ Other options:
 Run as a normal user, not root. The helper reads the bench paths from the
 instance configuration of each host, authenticates source sudo, creates the
 export archive, transfers it with rsync, and asks for the target sudo
-password once the transfer is complete. SSH key authentication and a
+password before the transfer starts. SSH key authentication and a
 trusted host key must already be configured.
 USAGE
 }
@@ -192,6 +192,20 @@ for path in "$source_bench" "$source_hash"; do
 done
 log "Source instance $source_instance uses $source_bench and $source_hash."
 
+target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
+preflight_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-preflight-tmp)")
+preflight_remote="bash -c 'eval \"\$(printf %s $preflight_payload | base64 -d)\"' _ $target_instance $target_tmp_dir_payload"
+log "Checking the target instance and temporary directory on $host..."
+preflight_result=$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$preflight_remote") ||
+  fail "Target preflight failed on $host; no archive has been exported or transferred."
+[[ $preflight_result == TARGET_TMP_DIR=* && $preflight_result != *$'\n'* ]] ||
+  fail "Target preflight returned an invalid temporary directory: $preflight_result"
+target_tmp_dir_absolute=${preflight_result#TARGET_TMP_DIR=}
+[[ $target_tmp_dir_absolute == /* && $target_tmp_dir_absolute != *//* &&
+   $target_tmp_dir_absolute != *$'\n'* && $target_tmp_dir_absolute != *$'\r'* &&
+   $target_tmp_dir_absolute != *$'\t'* ]] ||
+  fail "Target preflight returned an unsafe temporary directory: $target_tmp_dir_absolute"
+log "Target temporary directory resolved to $target_tmp_dir_absolute."
 
 log "Authenticating source sudo..."
 sudo -v || fail "Source sudo authentication failed."
@@ -286,54 +300,11 @@ archive_sha=$(run_reading_stdin "checksum computation" "$archive_size" checksum_
 log "Export archive checksum: $archive_sha."
 
 cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
-target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
 receiver=$(base64 -w 0 < "$(command -v my-frappe-helper-receive-bench)")
-remote_script=$(cat <<'REMOTE'
-set -euo pipefail
-umask 077
-cache_key=$1 expected_size=$2 target_tmp_dir_input=$3
-[[ $cache_key =~ ^[[:xdigit:]]{64}$ && $expected_size =~ ^[0-9]+$ ]] || exit 1
-printf 'CONNECTED\n'
-case "$target_tmp_dir_input" in
-  "~") target_tmp_dir=$HOME ;;
-  "~/"*)
-    [[ $HOME == /* ]] || { echo "Target HOME is not an absolute path." >&2; exit 1; }
-    target_tmp_dir="$HOME/$(printf '%s' "$target_tmp_dir_input" | cut -c 3-)"
-    ;;
-  /*) target_tmp_dir=$target_tmp_dir_input ;;
-  *) echo "Target temporary directory must be absolute or start with ~/." >&2; exit 1 ;;
-esac
-[[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* && $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
-  { echo "Invalid target temporary directory." >&2; exit 1; }
-case "$target_tmp_dir/" in
-  */../*|*/./*) echo "Dot path components are not allowed in the target temporary directory." >&2; exit 1 ;;
-esac
-mkdir -p -- "$target_tmp_dir" || { echo "Could not create target temporary directory $target_tmp_dir." >&2; exit 1; }
-target_tmp_dir=$(realpath -e -- "$target_tmp_dir") || exit 1
-[[ -d $target_tmp_dir && ! -L $target_tmp_dir ]] || exit 1
-read -r dir_owner dir_mode < <(stat -c '%u %a' -- "$target_tmp_dir") || exit 1
-[[ $dir_owner == "$UID" ]] || { echo "Target temporary directory is not owned by the SSH user: $target_tmp_dir." >&2; exit 1; }
-(( (8#$dir_mode & 022) == 0 )) || { echo "Target temporary directory must not be group- or world-writable: $target_tmp_dir." >&2; exit 1; }
-stage_file="$target_tmp_dir/$cache_key.export"
-[[ ! -L $stage_file && ( ! -e $stage_file || -f $stage_file ) ]] || exit 1
-stage_size=0
-if [[ -f $stage_file ]]; then
-  stage_size=$(stat -c '%s' -- "$stage_file") || exit 1
-  if ((stage_size > expected_size)); then
-    : > "$stage_file" || exit 1
-    stage_size=0
-  fi
-fi
-printf 'STAGE_FILE=%s\n' "$stage_file"
-printf 'STAGE_SIZE=%s\n' "$stage_size"
-head -n 1 | sudo -S -p "" -v || exit 1
-printf 'READY\n'
-IFS= read -r cmd || exit 1
-exec bash -c "$cmd"
-REMOTE
-)
-remote_payload=$(printf '%s' "$remote_script" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_payload"
+target_preflight_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-preflight-target)")
+remote_payload=$(base64 -w 0 < "$(command -v my-frappe-helper-transfer-session)")
+printf -v quoted_tmp_dir '%q' "$target_tmp_dir_absolute"
+remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $quoted_tmp_dir"
 
 log "Connecting to $host..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
@@ -364,27 +335,22 @@ stage_size=${stage_line#STAGE_SIZE=}
 [[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] ||
   { stop_ssh; fail "Invalid target staging size: $stage_line"; }
 if ((stage_size > 0)); then
+  remote_partial=1
   log "Target staging file $stage_file holds $(human_bytes "$stage_size") of $(human_bytes "$archive_size"); rsync resumes from there."
 else
   log "Target staging file $stage_file is empty; the transfer starts at the beginning."
 fi
 
-push_archive() {
-  rsync --append-verify --protect-args --times --perms --chmod=F600 --human-readable \
-    --info=progress2 --stats --timeout=120 \
-    -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
-    -- "$archive" "$host:$stage_file" >&2
-}
-remote_partial=1
-run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
-log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
+IFS= read -r uid_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target SSH user ID from $host."; }
+target_uid=$(printf '%s' "$uid_line" | cut -c 12-)
+[[ $uid_line == TARGET_UID=* && $target_uid =~ ^[0-9]+$ ]] ||
+  { stop_ssh; fail "Invalid target SSH user ID: $uid_line"; }
 
-log "Authenticating target sudo..."
+log "Authenticating target sudo before transfer..."
 IFS= read -r -s -p "Target sudo password for $host: " target_password </dev/tty
 printf '\n' >/dev/tty
 printf '%s\n' "$target_password" >&"$ssh_in"
 unset target_password
-
 ready=0
 while IFS= read -r -t 60 line <&"$ssh_out"; do
   if [[ $line == READY ]]; then
@@ -396,7 +362,35 @@ if ((ready == 0)); then
   stop_ssh
   fail "Target sudo authentication failed or timed out."
 fi
-log "Target sudo authenticated; asking $host to verify and import the archive..."
+log "Target sudo authenticated; validating target permissions and preparing directories before transfer..."
+preflight_command="printf %s '$target_preflight_payload' | base64 -d | sudo -n bash -s --"
+for arg in "$target_instance" "$store_path" "$stage_file" "$archive_size" "$target_uid" "$target_tmp_dir_absolute"; do
+  printf -v quoted_arg '%q' "$arg"
+  preflight_command+=" $quoted_arg"
+done
+printf '%s\n' "$preflight_command" >&"$ssh_in" ||
+  { stop_ssh; fail "Could not request target preflight on $host."; }
+preflight_ready=0
+while IFS= read -r -t 120 line <&"$ssh_out"; do
+  if [[ $line == PREFLIGHT_READY ]]; then
+    preflight_ready=1
+    break
+  fi
+done
+if ((preflight_ready == 0)); then
+  stop_ssh
+  fail "Target directory and permission preflight failed; no archive was transferred."
+fi
+
+push_archive() {
+  rsync --append-verify --protect-args --times --perms --chmod=F600 --human-readable \
+    --info=progress2 --stats --timeout=120 \
+    -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
+    -- "$archive" "$host:$stage_file" >&2
+}
+remote_partial=1
+run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
+log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
 
 receiver_command="printf %s '$receiver' | base64 -d | sudo -n bash -s --"
 for arg in "$target_instance" "$store_path" "$hash_contents" "$stage_file" "$archive_size" "$archive_sha"; do
