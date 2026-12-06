@@ -30,6 +30,11 @@ in {
           example = "/var/log/${name}-debug.log";
           description = "Host file replaced with diagnostics when bench building or site creation fails. Bench diagnostics compare PyPI HTTPS connectivity using default container and host networking; site diagnostics inspect database accounts. Null disables diagnostics.";
         };
+        allow-egress.exchange-rate = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Allow Squid egress to the free exchange-rate providers used by Frappe CRM. See https://github.com/frappe/crm/blob/develop/crm/api/exchange_rate.py";
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};
