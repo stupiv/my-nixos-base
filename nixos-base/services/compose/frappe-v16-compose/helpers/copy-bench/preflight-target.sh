@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID -eq 0 && $# -eq 2 ]] || { echo "Expected root and two target preflight arguments." >&2; exit 1; }
-instance=$1 store=$2
+[[ $EUID -eq 0 && $# -eq 3 ]] || { echo "Expected root and three target preflight arguments." >&2; exit 1; }
+instance=$1 store=$2 store_name=$3
 config=/etc/my-frappe-helper/bench-targets.conf
 [[ $instance =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid target instance name." >&2; exit 1; }
 [[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid target store path." >&2; exit 1; }
+[[ $store_name =~ ^[[:alnum:]._+?=-]+$ ]] || { echo "Invalid target store name." >&2; exit 1; }
+[[ ${store##*/} == *-"$store_name" ]] || { echo "Target store path and name do not match." >&2; exit 1; }
 [[ -r $config ]] || { echo "Cannot read target configuration $config." >&2; exit 1; }
 matches=0 target_bench="" target_hash="" configured_instance="" bench_field="" hash_field=""
 while IFS=$'\t' read -r configured_instance bench_field hash_field; do
