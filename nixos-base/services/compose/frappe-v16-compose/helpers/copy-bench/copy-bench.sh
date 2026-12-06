@@ -13,7 +13,8 @@ Usage:
   my-frappe-helper copy-bench \
     --host-instance NAME \
     --target-instance NAME \
-    --target-host HOST
+    --target-host HOST \
+    --target-tmp-dir PATH
 
 Copy a configured Frappe bench and its hash marker to another host.
 
@@ -24,16 +25,21 @@ Required options:
       Instance name configured on the target host.
   --target-host HOST
       SSH destination, such as user@host or an SSH config alias.
+  --target-tmp-dir PATH
+      Directory on the target host that stages the bench copy.
+      It is created automatically; use '~/path' for a path under the
+      target user's home directory (quote it to prevent local expansion).
 
 Other options:
   -h, --help
       Show this help and exit.
 
-Run as a normal user, not root. The helper reads the source bench and hash
-marker, copies the Nix store closure directly to the target with nix copy,
-and asks for the target sudo password before privileged target preflight.
-The SSH user must be trusted by the target Nix daemon. SSH key authentication
-and a trusted host key must already be configured.
+Run as a normal user, not root. The helper copies the source bench from the
+local Nix store and its hash marker with rsync into --target-tmp-dir on the
+target, then asks for the target sudo password before importing the staged
+bench into the target Nix store, registering its GC root, and installing the
+hash marker. Nothing is written on this host. SSH key authentication and a
+trusted host key must already be configured.
 USAGE
 }
 
@@ -45,9 +51,9 @@ fail() {
 config=/etc/my-frappe-helper/bench-targets.conf
 progress_interval=15
 child_pid=""
-host="" source_instance="" target_instance=""
+host="" source_instance="" target_instance="" target_tmp_dir=""
 ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid=""
-copy_started=0 copy_complete=0 finalization_complete=0
+transfer_started=0 transfer_complete=0 finalization_complete=0
 operation="argument validation"
 interrupted_signal=""
 declare -A seen=()
@@ -114,11 +120,11 @@ cleanup() {
     child_pid=""
   fi
   stop_ssh
-  if ((exit_status != 0 && copy_started && !finalization_complete)); then
-    if ((copy_complete)); then
-      log "The closure is in the target store, but its GC root or hash marker may be incomplete; rerun copy-bench to finish."
+  if ((exit_status != 0 && transfer_started && !finalization_complete)); then
+    if ((transfer_complete)); then
+      log "The bench copy is staged in --target-tmp-dir, but its GC root or hash marker may be incomplete; rerun copy-bench to finish."
     else
-      log "The Nix store copy did not complete; completed paths remain on the target, and rerunning will retry missing paths."
+      log "The rsync copy did not complete; the staged bench in --target-tmp-dir is reused by the next run."
     fi
   fi
   exit "$exit_status"
@@ -152,7 +158,7 @@ while (($#)); do
       usage
       exit 0
       ;;
-    --target-host|--host-instance|--target-instance)
+    --target-host|--host-instance|--target-instance|--target-tmp-dir)
       option=$1
       (($# >= 2)) || fail "$option requires a value."
       [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
@@ -162,6 +168,7 @@ while (($#)); do
         --target-host) host=$2 ;;
         --host-instance) source_instance=$2 ;;
         --target-instance) target_instance=$2 ;;
+        --target-tmp-dir) target_tmp_dir=$2 ;;
       esac
       shift 2
       ;;
@@ -171,7 +178,7 @@ while (($#)); do
   esac
 done
 
-for option in --host-instance --target-instance --target-host; do
+for option in --host-instance --target-instance --target-host --target-tmp-dir; do
   [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
 done
 
@@ -180,6 +187,14 @@ done
 for value in "$source_instance" "$target_instance"; do
   [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
 done
+[[ $target_tmp_dir != "/" && $target_tmp_dir != *//* && $target_tmp_dir != *$'\n'* &&
+   $target_tmp_dir != *$'\r'* && $target_tmp_dir != *$'\t'* ]] ||
+  fail "Invalid --target-tmp-dir value."
+case "$target_tmp_dir/" in
+  */../*|*/./*) fail "Dot path components are not allowed in --target-tmp-dir." ;;
+esac
+[[ $target_tmp_dir == /* || $target_tmp_dir == "~" || $target_tmp_dir == "~/"* ]] ||
+  fail "Target temporary directory must be absolute or start with ~/."
 [[ -r $config ]] || fail "Cannot read $config."
 
 log "Reading the source instance configuration from $config..."
@@ -196,22 +211,47 @@ for path in "$source_bench" "$source_hash"; do
 done
 log "Source instance $source_instance uses $source_bench and $source_hash."
 
-target_preflight_payload=$(base64 -w 0 < "$preflight_instance_script")
-target_preflight_remote="bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _ $target_instance"
-run_logged "target instance preflight on $host" ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$target_preflight_remote" ||
-  fail "Target instance preflight failed on $host."
-
-operation="source sudo authentication"
-log "Authenticating source sudo..."
-sudo -v || fail "Source sudo authentication failed."
 log "Resolving the source bench..."
-store_path=$(sudo -n readlink -e -- "$source_bench") || store_path=""
+store_path=$(readlink -e -- "$source_bench") || store_path=""
 [[ $store_path == /nix/store/* && $store_path != /nix/store/*/* && -d $store_path/apps/frappe ]] ||
   fail "Instance $source_instance does not point at a built bench."
+store_base=${store_path##*/}
+[[ $store_base =~ ^([0-9a-z]+)-([[:alnum:]._+?=-]+)$ ]] ||
+  fail "Unexpected store path name: $store_base"
+store_hash=${BASH_REMATCH[1]}
+store_name=${BASH_REMATCH[2]}
 log "Source bench resolves to $store_path."
+
+[[ -f $source_hash && ! -L $source_hash && -r $source_hash ]] ||
+  fail "Cannot read the source hash marker $source_hash."
 log "Reading the source hash marker $source_hash..."
-hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0) || hash_contents=""
-[[ -n $hash_contents ]] || fail "Cannot read the source hash marker $source_hash."
+bench_bytes=$(du -s --block-size=1 -- "$store_path" | cut -f 1) || bench_bytes=""
+[[ $bench_bytes =~ ^[0-9]+$ && $bench_bytes -gt 0 ]] || fail "Could not measure the source bench."
+log "Source bench size on disk: $bench_bytes bytes."
+
+target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
+target_preflight_payload=$(base64 -w 0 < "$preflight_instance_script")
+target_preflight_remote="bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _ $target_instance $store_name $target_tmp_dir_payload $bench_bytes"
+operation="target instance preflight on $host"
+preflight_result=$(run_logged "target instance preflight on $host" ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$target_preflight_remote") ||
+  fail "Target instance preflight failed on $host; nothing was copied."
+mapfile -t preflight_fields <<< "$preflight_result"
+[[ ${#preflight_fields[@]} == 3 &&
+   ${preflight_fields[0]} == TARGET_TMP_DIR=* &&
+   ${preflight_fields[1]} == STAGED_BENCH=* &&
+   ${preflight_fields[2]} == STAGED_HASH=* ]] ||
+  fail "Target instance preflight returned unexpected output."
+target_tmp_dir_resolved=${preflight_fields[0]#TARGET_TMP_DIR=}
+staged_bench=${preflight_fields[1]#STAGED_BENCH=}
+staged_hash=${preflight_fields[2]#STAGED_HASH=}
+[[ $target_tmp_dir_resolved == /* && $target_tmp_dir_resolved != *//* ]] ||
+  fail "Target preflight returned an unsafe temporary directory: $target_tmp_dir_resolved"
+for path in "$staged_bench" "$staged_hash"; do
+  [[ $path == "$target_tmp_dir_resolved"/* && $path != *//* && $path != *$'\t'* &&
+     $path != *$'\r'* && $path != *$'\n'* ]] ||
+    fail "Target preflight returned an unsafe staging path: $path"
+done
+log "Target staging directory ready: $target_tmp_dir_resolved."
 
 operation="target sudo authentication"
 transfer_payload=$(base64 -w 0 < "$transfer_session_script")
@@ -235,7 +275,7 @@ if ((connected == 0)); then
 fi
 
 operation="target sudo authentication"
-log "Authenticating target sudo before Nix store copy..."
+log "Authenticating target sudo before transfer..."
 IFS= read -r -s -p "Target sudo password for $host: " target_password </dev/tty
 printf '\n' >/dev/tty
 printf '%s\n' "$target_password" >&"$ssh_in"
@@ -252,14 +292,15 @@ if ((ready == 0)); then
   fail "Target sudo authentication failed or timed out."
 fi
 
+operation="target path and permission preflight"
 target_preflight_payload=$(base64 -w 0 < "$preflight_target_script")
 preflight_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _"
-for arg in "$target_instance" "$store_path"; do
+expected_store="/nix/store/$store_hash-$store_name"
+for arg in "$target_instance" "$expected_store" "$store_name"; do
   printf -v quoted_arg '%q' "$arg"
   preflight_command+=" $quoted_arg"
 done
-operation="target path and permission preflight"
-log "Validating target paths and permissions before Nix store copy..."
+log "Validating target paths and permissions before transfer..."
 printf '%s\n' "$preflight_command" >&"$ssh_in" ||
   { stop_ssh; fail "Could not request target preflight on $host."; }
 preflight_ready=0
@@ -271,18 +312,29 @@ while IFS= read -r -t 120 line <&"$ssh_out"; do
 done
 if ((preflight_ready == 0)); then
   stop_ssh
-  fail "Target path and permission preflight failed; no store paths were copied."
+  fail "Target path and permission preflight failed; nothing was copied."
 fi
 
-log "The Nix store closure will be copied directly to $host with nix copy, and no local archive will be created."
-copy_started=1
-run_logged "Nix store copy to $host" nix copy --verbose --to "ssh://$host" "$store_path" ||
-  fail "The Nix store copy to $host failed."
-copy_complete=1
+push_bench() {
+  rsync --recursive --links --perms --chmod=D755,Fu+w --times --no-owner --no-group \
+    --delete --protect-args --human-readable --info=progress2 --stats --timeout=120 \
+    -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
+    -- "$store_path/" "$host:$staged_bench/" >&2 &&
+    rsync --perms --chmod=Fu+w,go-w --times --no-owner --no-group --protect-args \
+      --human-readable --stats --timeout=120 \
+      -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
+      -- "$source_hash" "$host:$staged_hash" >&2
+}
+transfer_started=1
+operation="rsync copy to $host"
+log "Copying $store_path and $source_hash into $target_tmp_dir_resolved on $host..."
+run_logged "rsync copy to $host" push_bench ||
+  fail "The rsync copy to $host did not complete; rerun copy-bench to resume."
+transfer_complete=1
 
 receiver=$(base64 -w 0 < "$receive_bench_script")
 receiver_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $receiver | base64 -d)\"' _"
-for arg in "$target_instance" "$store_path" "$hash_contents"; do
+for arg in "$target_instance" "$store_hash" "$store_name" "$staged_bench" "$staged_hash"; do
   printf -v quoted_arg '%q' "$arg"
   receiver_command+=" $quoted_arg"
 done
@@ -296,7 +348,7 @@ printf '%s\n' "$receiver_command" >&"$ssh_in" || status=1
 exec {ssh_in}>&-
 ssh_in=""
 operation="target bench finalization"
-log "Waiting for target store verification, GC-root registration, and hash-marker installation..."
+log "Waiting for target store import, GC-root registration, and hash-marker installation..."
 if wait "$ssh_pid"; then
   ssh_status=0
 else

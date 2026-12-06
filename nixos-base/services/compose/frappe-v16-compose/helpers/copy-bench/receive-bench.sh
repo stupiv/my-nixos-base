@@ -1,17 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-[[ $EUID -eq 0 && $# -eq 3 ]] || { echo "Expected root and three arguments" >&2; exit 1; }
-instance=$1 store=$2 hash_contents=$3
+[[ $EUID -eq 0 && $# -eq 5 ]] || { echo "Expected root and five arguments" >&2; exit 1; }
+instance=$1 store_hash=$2 store_name=$3 staged_bench=$4 staged_hash=$5
 config=/etc/my-frappe-helper/bench-targets.conf
 [[ $instance =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "Invalid instance name" >&2; exit 1; }
-[[ $store == /nix/store/* && $store != /nix/store/*/* ]] || { echo "Invalid store path" >&2; exit 1; }
+[[ $store_hash =~ ^[0-9a-z]+$ ]] || { echo "Invalid store path hash" >&2; exit 1; }
+[[ $store_name =~ ^[[:alnum:]._+?=-]+$ ]] || { echo "Invalid store path name" >&2; exit 1; }
+[[ $staged_bench == /* && $staged_bench != *$'\n'* && $staged_bench != *$'\r'* && $staged_bench != *$'\t'* ]] ||
+  { echo "Invalid staged bench path" >&2; exit 1; }
+[[ $staged_hash == /* && $staged_hash != *$'\n'* && $staged_hash != *$'\r'* && $staged_hash != *$'\t'* ]] ||
+  { echo "Invalid staged hash marker path" >&2; exit 1; }
+staged_dir=${staged_bench%/*}
+[[ $staged_dir == "${staged_hash%/*}" && -d $staged_dir && ! -L $staged_dir ]] ||
+  { echo "Staged bench and hash marker do not share a directory" >&2; exit 1; }
+[[ $(realpath -e -- "$staged_dir") == "$staged_dir" ]] || { echo "Staged directory is not canonical" >&2; exit 1; }
+[[ -d $staged_bench && ! -L $staged_bench && -f $staged_hash && ! -L $staged_hash ]] ||
+  { echo "Staged bench or hash marker is missing or unsafe" >&2; exit 1; }
+staged_status=$(stat -c '%u %a' -- "$staged_bench") || { echo "Could not inspect staged bench" >&2; exit 1; }
+read -r staged_owner staged_mode <<< "$staged_status"
+dir_status=$(stat -c '%u %a' -- "$staged_dir") || { echo "Could not inspect the staging directory" >&2; exit 1; }
+read -r dir_owner dir_mode <<< "$dir_status"
+[[ $staged_owner == "$dir_owner" ]] ||
+  { echo "Staged bench and staging directory have different owners" >&2; exit 1; }
+(( (8#$staged_mode & 022) == 0 && (8#$dir_mode & 022) == 0 )) ||
+  { echo "Staged bench or staging directory is group- or world-writable" >&2; exit 1; }
+[[ $(stat -c '%u' -- "$staged_hash") == "$staged_owner" ]] ||
+  { echo "Staged hash marker has an unsafe owner" >&2; exit 1; }
+hash_contents=$(base64 -w 0 < "$staged_hash") || { echo "Could not read the staged hash marker" >&2; exit 1; }
+[[ $hash_contents =~ ^[A-Za-z0-9+/]+={0,2}$ ]] || { echo "Invalid hash marker contents" >&2; exit 1; }
 
 progress_interval=15
 child_pid=""
 current_step="target configuration validation"
 interrupted_signal=""
 tmp=""
+stored=""
 bench=""
 hash=""
 bench_root_pending=0
@@ -66,10 +90,14 @@ cleanup() {
     rm -f -- "$tmp" || status=1
   fi
 
+  if ((transaction_complete)) && [[ -d $staged_dir && ! -L $staged_dir ]]; then
+    rm -rf -- "$staged_bench" "$staged_hash" "$staged_bench.store" || status=1
+  fi
+
   if ((transaction_complete == 0)); then
     if ((bench_root_pending)) && [[ -L $bench ]]; then
       current_target=$(readlink -e -- "$bench" 2>/dev/null || :)
-      if [[ $current_target == "$store" ]]; then
+      if [[ $current_target == "$stored" ]]; then
         log "Rolling back the incomplete bench GC root."
         if ((bench_was_symlink)); then
           ln -sfn -- "$bench_original_link" "$bench" || status=1
@@ -157,18 +185,36 @@ if [[ -e $hash || -L $hash ]]; then
     { echo "Unsafe hash marker ownership or permissions" >&2; exit 1; }
 fi
 
+current_step="staged bench import"
+expected_store="/nix/store/$store_hash-$store_name"
+if [[ -d $expected_store && ! -L $expected_store ]]; then
+  log "The staged bench is already imported as $expected_store."
+  stored=$expected_store
+  nix-store --check-validity "$stored" ||
+    { echo "The imported store path is registered incorrectly" >&2; exit 1; }
+else
+  stored=$(nix store add-path --name "$store_name" "$staged_bench") ||
+    { echo "Could not import the staged bench into the Nix store" >&2; exit 1; }
+  [[ $stored == "$expected_store" ]] || { echo "Imported store path differs from the staged bench" >&2; exit 1; }
+fi
+
 current_step="imported Nix store path verification"
-[[ -d $store/apps/frappe ]] || { echo "Copied bench is missing apps/frappe" >&2; exit 1; }
-log "Verifying the copied bench $store..."
-run_logged "Nix store path verification" nix-store --verify-path "$store" ||
-  { echo "Copied bench verification failed" >&2; exit 1; }
+[[ -d $stored/apps/frappe ]] || { echo "Imported bench is missing apps/frappe" >&2; exit 1; }
+log "Verifying the imported bench $stored..."
+run_logged "Nix store path verification" nix-store --verify-path "$stored" ||
+  { echo "Imported bench verification failed" >&2; exit 1; }
+references=$(nix-store --query --references "$stored") ||
+  { echo "Could not read the references of the imported bench" >&2; exit 1; }
+for reference in $references; do
+  [[ -e $reference ]] || { echo "Imported bench references a missing store path: $reference" >&2; exit 1; }
+done
 
 current_step="target bench GC-root registration"
 log "Registering the target bench GC root $bench..."
 bench_root_pending=1
-run_logged "GC-root registration" nix-store --add-root "$bench" --realise "$store" >/dev/null ||
+run_logged "GC-root registration" nix-store --add-root "$bench" --realise "$stored" >/dev/null ||
   { echo "GC-root registration failed" >&2; exit 1; }
-[[ $(readlink -e -- "$bench") == "$store" ]] || { echo "GC root does not point to the copied bench" >&2; exit 1; }
+[[ $(readlink -e -- "$bench") == "$stored" ]] || { echo "GC root does not point to the imported bench" >&2; exit 1; }
 
 current_step="target hash-marker installation"
 log "Installing the bench hash marker $hash..."

@@ -4,11 +4,12 @@
   coreutils,
   nix,
   openssh,
+  rsync,
   util-linux,
 }:
 writeShellApplication {
   name = "my-frappe-helper-copy-bench";
-  runtimeInputs = [coreutils nix openssh util-linux];
+  runtimeInputs = [coreutils nix openssh rsync util-linux];
   text =
     ''
       preflight_instance_script=${lib.escapeShellArg ./preflight-instance.sh}

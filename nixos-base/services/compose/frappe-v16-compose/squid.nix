@@ -13,7 +13,6 @@ in {
           cfg.modules.squid
           {
             enable = true;
-            # enable = !cfg.workaround.no-squid;
             inherit (cfg) netns-id sleep-on-idle-id;
             egress-restriction.fqdns = optionals cfg.allow-egress.exchange-rate [
               "api.frankfurter.app"
