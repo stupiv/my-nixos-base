@@ -2,17 +2,16 @@
   lib,
   writeShellApplication,
   coreutils,
-  gawk,
   nix,
   openssh,
-  rsync,
+  util-linux,
 }:
 writeShellApplication {
   name = "my-frappe-helper-copy-bench";
-  runtimeInputs = [coreutils gawk nix openssh rsync];
+  runtimeInputs = [coreutils nix openssh util-linux];
   text =
     ''
-      preflight_tmp_script=${lib.escapeShellArg ./preflight-tmp.sh}
+      preflight_instance_script=${lib.escapeShellArg ./preflight-instance.sh}
       preflight_target_script=${lib.escapeShellArg ./preflight-target.sh}
       transfer_session_script=${lib.escapeShellArg ./transfer-session.sh}
       receive_bench_script=${lib.escapeShellArg ./receive-bench.sh}

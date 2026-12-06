@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-: "${preflight_tmp_script:?preflight_tmp_script is required}"
+: "${preflight_instance_script:?preflight_instance_script is required}"
 : "${preflight_target_script:?preflight_target_script is required}"
 : "${transfer_session_script:?transfer_session_script is required}"
 : "${receive_bench_script:?receive_bench_script is required}"
@@ -12,37 +12,28 @@ usage() {
 Usage:
   my-frappe-helper copy-bench \
     --host-instance NAME \
-    --host-tmp-dir PATH \
     --target-instance NAME \
-    --target-host HOST \
-    --target-tmp-dir PATH
+    --target-host HOST
 
 Copy a configured Frappe bench and its hash marker to another host.
 
 Required options:
   --host-instance NAME
       Instance name configured on this host.
-  --host-tmp-dir PATH
-      Directory on this host for the temporary export archive.
-      It is created automatically and left in place; the archive inside it
-      is removed on exit.
   --target-instance NAME
       Instance name configured on the target host.
   --target-host HOST
       SSH destination, such as user@host or an SSH config alias.
-  --target-tmp-dir PATH
-      Directory on the target host for the resumable transfer archive.
-      It is created automatically.
 
 Other options:
   -h, --help
       Show this help and exit.
 
-Run as a normal user, not root. The helper reads the bench paths from the
-instance configuration of each host, authenticates source sudo, creates the
-export archive, transfers it with rsync, and asks for the target sudo
-password before the transfer starts. SSH key authentication and a
-trusted host key must already be configured.
+Run as a normal user, not root. The helper reads the source bench and hash
+marker, copies the Nix store closure directly to the target with nix copy,
+and asks for the target sudo password before privileged target preflight.
+The SSH user must be trusted by the target Nix daemon. SSH key authentication
+and a trusted host key must already be configured.
 USAGE
 }
 
@@ -54,22 +45,23 @@ fail() {
 config=/etc/my-frappe-helper/bench-targets.conf
 progress_interval=15
 child_pid=""
-host="" source_instance="" host_tmp_dir_input="" target_instance="" target_tmp_dir=""
+host="" source_instance="" target_instance=""
+ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid=""
+copy_started=0 copy_complete=0 finalization_complete=0
+operation="argument validation"
+interrupted_signal=""
 declare -A seen=()
 
 log() {
   printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >&2
 }
 
-human_bytes() {
-  numfmt --to=iec-i --suffix=B "$1"
-}
-
 run_logged() {
   local label=$1 start=$SECONDS pid status=0 elapsed=0 reported=0
   shift
+  operation=$label
   log "START $label"
-  "$@" &
+  setsid "$@" &
   pid=$!
   child_pid=$pid
   while kill -0 "$pid" 2>/dev/null; do
@@ -87,184 +79,6 @@ run_logged() {
   return "$status"
 }
 
-run_growing_file() {
-  local label=$1 file=$2 total=$3 start=$SECONDS pid=0 size=0 status=0 elapsed=0 reported=0
-  shift 3
-  log "START $label"
-  "$@" &
-  pid=$!
-  child_pid=$pid
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 1 || break
-    kill -0 "$pid" 2>/dev/null || break
-    elapsed=$((SECONDS - start))
-    ((elapsed - reported >= progress_interval)) || continue
-    reported=$elapsed
-    size=$(stat -c '%s' -- "$file" 2>/dev/null) || size=0
-    [[ $size =~ ^[0-9]+$ ]] || size=0
-    ((size > total)) && size=$total
-    log "PROGRESS $label: $(human_bytes "$size") of $(human_bytes "$total") ($((size * 100 / total))%), ${elapsed}s elapsed"
-  done
-  wait "$pid" || status=$?
-  child_pid=""
-  log "DONE $label (exit $status, $((SECONDS - start))s)"
-  return "$status"
-}
-
-run_reading_stdin() {
-  local label=$1 total=$2 start=$SECONDS pid=0 position=0 status=0 elapsed=0 reported=0
-  shift 2
-  log "START $label"
-  "$@" &
-  pid=$!
-  child_pid=$pid
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 1 || break
-    kill -0 "$pid" 2>/dev/null || break
-    elapsed=$((SECONDS - start))
-    ((elapsed - reported >= progress_interval)) || continue
-    reported=$elapsed
-    position=$(awk '$1 == "pos:" { print $2 }' "/proc/$pid/fdinfo/0" 2>/dev/null) || position=""
-    if [[ $position =~ ^[0-9]+$ ]]; then
-      ((position > total)) && position=$total
-      log "PROGRESS $label: $(human_bytes "$position") of $(human_bytes "$total") ($((position * 100 / total))%), ${elapsed}s elapsed"
-    else
-      log "STILL RUNNING $label (${elapsed}s)"
-    fi
-  done
-  wait "$pid" || status=$?
-  child_pid=""
-  log "DONE $label (exit $status, $((SECONDS - start))s)"
-  return "$status"
-}
-
-lookup_instance() {
-  local name=$1 bench="" hash="" matches=0 instance="" bench_field="" hash_field=""
-  while IFS=$'\t' read -r instance bench_field hash_field; do
-    [[ $instance == "$name" ]] || continue
-    matches=$((matches + 1))
-    bench=$bench_field
-    hash=$hash_field
-  done < "$config"
-  ((matches == 1)) || return 1
-  printf '%s\n%s\n' "$bench" "$hash"
-}
-
-while (($#)); do
-  case "$1" in
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    --target-host|--host-instance|--host-tmp-dir|--target-instance|--target-tmp-dir)
-      option=$1
-      (($# >= 2)) || fail "$option requires a value."
-      [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
-      [[ -z ${seen[$option]+x} ]] || fail "$option was specified more than once."
-      seen[$option]=1
-      case "$option" in
-        --target-host) host=$2 ;;
-        --host-instance) source_instance=$2 ;;
-        --host-tmp-dir) host_tmp_dir_input=$2 ;;
-        --target-instance) target_instance=$2 ;;
-        --target-tmp-dir) target_tmp_dir=$2 ;;
-      esac
-      shift 2
-      ;;
-    *)
-      fail "Unknown option: $1 (use --help for usage)."
-      ;;
-  esac
-done
-
-for option in --host-instance --host-tmp-dir --target-instance --target-host --target-tmp-dir; do
-  [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
-done
-
-[[ $host_tmp_dir_input == /* ]] || fail "Host temporary directory must be absolute."
-[[ $target_tmp_dir == /* ]] || fail "Target temporary directory must be absolute."
-
-[[ $EUID -ne 0 ]] || fail "Run this command as a normal user, not root."
-[[ $host =~ ^[A-Za-z0-9_.@:-]+$ ]] || fail "Invalid --target-host value."
-for value in "$source_instance" "$target_instance"; do
-  [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
-done
-[[ -r $config ]] || fail "Cannot read $config."
-
-source_tmp_dir=$host_tmp_dir_input
-[[ $source_tmp_dir != "/" && $source_tmp_dir != *//* &&
-   $source_tmp_dir != *$'\n'* && $source_tmp_dir != *$'\r'* && $source_tmp_dir != *$'\t'* ]] ||
-  fail "Invalid --host-tmp-dir value."
-case "$source_tmp_dir/" in
-  */../*|*/./*) fail "Dot path components are not allowed in --host-tmp-dir." ;;
-esac
-mkdir -p -- "$source_tmp_dir" || fail "Could not create host temporary directory $source_tmp_dir."
-source_tmp_dir=$(realpath -e -- "$source_tmp_dir") || fail "Could not resolve host temporary directory."
-[[ -d $source_tmp_dir && ! -L $source_tmp_dir ]] || fail "Host temporary path is not a directory: $source_tmp_dir."
-read -r host_dir_owner host_dir_mode < <(stat -c '%u %a' -- "$source_tmp_dir") ||
-  fail "Could not inspect host temporary directory $source_tmp_dir."
-[[ $host_dir_owner == "$UID" ]] || fail "Host temporary directory is not owned by the invoking user: $source_tmp_dir."
-(( (8#$host_dir_mode & 022) == 0 && (8#$host_dir_mode & 0700) == 0700 )) ||
-  fail "Host temporary directory must not be group- or world-writable: $source_tmp_dir."
-log "Host temporary directory ready: $source_tmp_dir."
-
-log "Reading the instance configuration from $config..."
-source_paths=$(lookup_instance "$source_instance") ||
-  fail "Instance $source_instance is not configured exactly once in $config."
-mapfile -t source_fields <<< "$source_paths"
-[[ ${#source_fields[@]} == 2 && -n ${source_fields[0]} && -n ${source_fields[1]} ]] ||
-  fail "Instance $source_instance has an incomplete configuration."
-source_bench=${source_fields[0]}
-source_hash=${source_fields[1]}
-for path in "$source_bench" "$source_hash"; do
-  [[ $path == /* && $path != */ && $path != *$'\t'* && $path != *$'\n'* && $path != *$'\r'* ]] ||
-    fail "Invalid path in the configuration of instance $source_instance: $path"
-done
-log "Source instance $source_instance uses $source_bench and $source_hash."
-
-local_home_payload=$(printf '%s' "${HOME:-}" | base64 -w 0)
-target_tmp_dir_payload=$(printf '%s' "$target_tmp_dir" | base64 -w 0)
-preflight_payload=$(base64 -w 0 < "$preflight_tmp_script")
-preflight_remote="bash -c 'eval \"\$(printf %s $preflight_payload | base64 -d)\"' _ $target_instance $local_home_payload $target_tmp_dir_payload"
-log "Checking the target instance and temporary directory on $host..."
-preflight_result=$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$preflight_remote") ||
-  fail "Target preflight failed on $host; no archive has been exported or transferred."
-[[ $preflight_result == TARGET_TMP_DIR=* && $preflight_result != *$'\n'* ]] ||
-  fail "Target preflight returned an invalid temporary directory: $preflight_result"
-target_tmp_dir_absolute=${preflight_result#TARGET_TMP_DIR=}
-[[ $target_tmp_dir_absolute == /* && $target_tmp_dir_absolute != *//* &&
-   $target_tmp_dir_absolute != *$'\n'* && $target_tmp_dir_absolute != *$'\r'* &&
-   $target_tmp_dir_absolute != *$'\t'* ]] ||
-  fail "Target preflight returned an unsafe temporary directory: $target_tmp_dir_absolute"
-log "Target temporary directory resolved to $target_tmp_dir_absolute."
-
-log "Authenticating source sudo..."
-sudo -v || fail "Source sudo authentication failed."
-log "Resolving the source bench..."
-store_path=$(sudo -n readlink -e -- "$source_bench") || store_path=""
-[[ $store_path == /nix/store/* && $store_path != /nix/store/*/* && -d $store_path/apps/frappe ]] ||
-  fail "Instance $source_instance does not point at a built bench."
-log "Source bench resolves to $store_path."
-log "Reading the source hash marker $source_hash..."
-hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0) || hash_contents=""
-[[ -n $hash_contents ]] || fail "Cannot read the source hash marker $source_hash."
-
-log "Collecting the Nix store closure of $store_path..."
-closure=$(run_logged "Nix store closure query" nix-store --query --requisites "$store_path") || closure=""
-[[ -n $closure ]] || fail "The source bench resolves to an empty store closure."
-mapfile -t paths <<< "$closure"
-log "Closure contains ${#paths[@]} store paths; measuring its size..."
-closure_bytes=$(run_logged "closure size measurement" nix-store --query --size "${paths[@]}" |
-  awk '{ total += $1 } END { printf "%.0f", total }') || closure_bytes=""
-[[ $closure_bytes =~ ^[0-9]+$ && $closure_bytes -gt 0 ]] || fail "Could not measure the Nix store closure."
-log "Closure size on disk: $(human_bytes "$closure_bytes")."
-
-read -r avail_kib < <(df -Pk -- "$source_tmp_dir" | awk 'NR == 2 { print $4 }')
-[[ $avail_kib =~ ^[0-9]+$ ]] || fail "Could not determine the free space of $source_tmp_dir."
-((avail_kib * 1024 >= closure_bytes)) ||
-  fail "The host temporary directory $source_tmp_dir needs $(human_bytes "$closure_bytes") free but has $(human_bytes $((avail_kib * 1024)))."
-
-ssh_pid="" ssh_in="" ssh_out="" ssh_reader_pid="" archive="" stage_file="" remote_partial=0
 stop_ssh() {
   if [[ -n $ssh_in ]]; then
     exec {ssh_in}>&- || :
@@ -285,56 +99,124 @@ stop_ssh() {
     ssh_reader_pid=""
   fi
 }
+
 cleanup() {
   local exit_status=$?
-  trap - EXIT
+  trap - EXIT HUP INT TERM
+  if [[ -n $interrupted_signal ]]; then
+    log "The operation was interrupted during $operation by $interrupted_signal (exit $exit_status)."
+  elif ((exit_status != 0)); then
+    log "Failed during $operation (exit $exit_status)."
+  fi
   if [[ -n $child_pid ]]; then
     kill -TERM -- "-$child_pid" "$child_pid" 2>/dev/null || :
     wait "$child_pid" 2>/dev/null || :
     child_pid=""
   fi
   stop_ssh
-  if [[ -n $archive ]]; then
-    rm -f -- "$archive" || exit_status=1
-    archive=""
-  fi
-  if ((remote_partial)) && [[ -n $stage_file ]]; then
-    log "The partial archive $stage_file was kept on $host; the next run resumes from it."
+  if ((exit_status != 0 && copy_started && !finalization_complete)); then
+    if ((copy_complete)); then
+      log "The closure is in the target store, but its GC root or hash marker may be incomplete; rerun copy-bench to finish."
+    else
+      log "The Nix store copy did not complete; completed paths remain on the target, and rerunning will retry missing paths."
+    fi
   fi
   exit "$exit_status"
 }
+
+handle_signal() {
+  interrupted_signal=$1
+  exit "$2"
+}
+
 trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'handle_signal SIGHUP 129' HUP
+trap 'handle_signal SIGINT 130' INT
+trap 'handle_signal SIGTERM 143' TERM
 
-log "Creating the local export archive in $source_tmp_dir..."
-archive=$(mktemp -- "$source_tmp_dir/my-frappe-helper.XXXXXX") || fail "Could not create the local export archive in $source_tmp_dir."
-export_archive() {
-  nix-store --export "${paths[@]}" > "$archive"
+lookup_instance() {
+  local name=$1 bench="" hash="" matches=0 instance="" bench_field="" hash_field=""
+  while IFS=$'\t' read -r instance bench_field hash_field; do
+    [[ $instance == "$name" ]] || continue
+    matches=$((matches + 1))
+    bench=$bench_field
+    hash=$hash_field
+  done < "$config"
+  ((matches == 1)) || return 1
+  printf '%s\n%s\n' "$bench" "$hash"
 }
-run_growing_file "Nix export" "$archive" "$closure_bytes" export_archive || fail "Could not create the export archive."
-archive_size=$(stat -c '%s' -- "$archive") || fail "Could not read the export archive size."
-[[ $archive_size =~ ^[0-9]+$ && $archive_size -gt 0 ]] || fail "The export archive is empty."
-log "Export archive ready: $(human_bytes "$archive_size")."
 
-log "Computing the SHA-256 checksum of the export archive..."
-checksum_archive() {
-  sha256sum < "$archive"
-}
-archive_sha=$(run_reading_stdin "checksum computation" "$archive_size" checksum_archive | cut -d ' ' -f 1) ||
-  fail "Could not compute the export archive checksum."
-[[ $archive_sha =~ ^[a-f0-9]{64}$ ]] || fail "Invalid export archive checksum."
-log "Export archive checksum: $archive_sha."
+while (($#)); do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --target-host|--host-instance|--target-instance)
+      option=$1
+      (($# >= 2)) || fail "$option requires a value."
+      [[ $2 != --* ]] || fail "$option requires a value; got another option instead."
+      [[ -z ${seen[$option]+x} ]] || fail "$option was specified more than once."
+      seen[$option]=1
+      case "$option" in
+        --target-host) host=$2 ;;
+        --host-instance) source_instance=$2 ;;
+        --target-instance) target_instance=$2 ;;
+      esac
+      shift 2
+      ;;
+    *)
+      fail "Unknown option: $1 (use --help for usage)."
+      ;;
+  esac
+done
 
-cache_key=$(printf '%s\n%s\n%s\n' "$host" "$target_instance" "$store_path" | sha256sum | cut -d ' ' -f 1)
-receiver=$(base64 -w 0 < "$receive_bench_script")
-target_preflight_payload=$(base64 -w 0 < "$preflight_target_script")
-remote_payload=$(base64 -w 0 < "$transfer_session_script")
-target_tmp_dir_absolute_payload=$(printf '%s' "$target_tmp_dir_absolute" | base64 -w 0)
-remote="bash -c 'eval \"\$(printf %s $remote_payload | base64 -d)\"' _ $cache_key $archive_size $target_tmp_dir_absolute_payload"
+for option in --host-instance --target-instance --target-host; do
+  [[ -n ${seen[$option]+x} ]] || fail "Required option $option is missing (use --help for usage)."
+done
 
-log "Connecting to $host..."
+[[ $EUID -ne 0 ]] || fail "Run this command as a normal user, not root."
+[[ $host =~ ^[A-Za-z0-9_.@:-]+$ ]] || fail "Invalid --target-host value."
+for value in "$source_instance" "$target_instance"; do
+  [[ $value =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "Invalid instance name: $value"
+done
+[[ -r $config ]] || fail "Cannot read $config."
+
+log "Reading the source instance configuration from $config..."
+source_paths=$(lookup_instance "$source_instance") ||
+  fail "Instance $source_instance is not configured exactly once in $config."
+mapfile -t source_fields <<< "$source_paths"
+[[ ${#source_fields[@]} == 2 && -n ${source_fields[0]} && -n ${source_fields[1]} ]] ||
+  fail "Instance $source_instance has an incomplete configuration."
+source_bench=${source_fields[0]}
+source_hash=${source_fields[1]}
+for path in "$source_bench" "$source_hash"; do
+  [[ $path == /* && $path != */ && $path != *$'\t'* && $path != *$'\n'* && $path != *$'\r'* ]] ||
+    fail "Invalid path in the configuration of instance $source_instance: $path"
+done
+log "Source instance $source_instance uses $source_bench and $source_hash."
+
+target_preflight_payload=$(base64 -w 0 < "$preflight_instance_script")
+target_preflight_remote="bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _ $target_instance"
+run_logged "target instance preflight on $host" ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$target_preflight_remote" ||
+  fail "Target instance preflight failed on $host."
+
+operation="source sudo authentication"
+log "Authenticating source sudo..."
+sudo -v || fail "Source sudo authentication failed."
+log "Resolving the source bench..."
+store_path=$(sudo -n readlink -e -- "$source_bench") || store_path=""
+[[ $store_path == /nix/store/* && $store_path != /nix/store/*/* && -d $store_path/apps/frappe ]] ||
+  fail "Instance $source_instance does not point at a built bench."
+log "Source bench resolves to $store_path."
+log "Reading the source hash marker $source_hash..."
+hash_contents=$(sudo -n cat -- "$source_hash" | base64 -w 0) || hash_contents=""
+[[ -n $hash_contents ]] || fail "Cannot read the source hash marker $source_hash."
+
+operation="target sudo authentication"
+transfer_payload=$(base64 -w 0 < "$transfer_session_script")
+remote="bash -c 'eval \"\$(printf %s $transfer_payload | base64 -d)\"' _"
+log "Connecting to $host for target sudo authentication and preflight..."
 coproc TRANSFER { exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$host" "$remote"; }
 ssh_pid=$TRANSFER_PID
 exec {ssh_in}>&"${TRANSFER[1]}" {ssh_out}<&"${TRANSFER[0]}"
@@ -352,29 +234,8 @@ if ((connected == 0)); then
   fail "Could not establish an SSH session with $host."
 fi
 
-IFS= read -r stage_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target staging path from $host."; }
-stage_file=${stage_line#STAGE_FILE=}
-[[ $stage_line == STAGE_FILE=* && $stage_file == /* && $stage_file == */"$cache_key".export &&
-   $stage_file != *//* && $stage_file != *$'\t'* && $stage_file != *$'\r'* && $stage_file != *$'\n'* ]] ||
-  { stop_ssh; fail "Invalid target staging path: $stage_line"; }
-log "Target staging directory ready: ${stage_file%/*}."
-IFS= read -r stage_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target staging size from $host."; }
-stage_size=${stage_line#STAGE_SIZE=}
-[[ $stage_line == STAGE_SIZE=* && $stage_size =~ ^[0-9]+$ ]] ||
-  { stop_ssh; fail "Invalid target staging size: $stage_line"; }
-if ((stage_size > 0)); then
-  remote_partial=1
-  log "Target staging file $stage_file holds $(human_bytes "$stage_size") of $(human_bytes "$archive_size"); rsync resumes from there."
-else
-  log "Target staging file $stage_file is empty; the transfer starts at the beginning."
-fi
-
-IFS= read -r uid_line <&"$ssh_out" || { stop_ssh; fail "Could not read the target SSH user ID from $host."; }
-target_uid=${uid_line#TARGET_UID=}
-[[ $uid_line == TARGET_UID=* && $target_uid =~ ^[0-9]+$ ]] ||
-  { stop_ssh; fail "Invalid target SSH user ID: $uid_line"; }
-
-log "Authenticating target sudo before transfer..."
+operation="target sudo authentication"
+log "Authenticating target sudo before Nix store copy..."
 IFS= read -r -s -p "Target sudo password for $host: " target_password </dev/tty
 printf '\n' >/dev/tty
 printf '%s\n' "$target_password" >&"$ssh_in"
@@ -390,12 +251,15 @@ if ((ready == 0)); then
   stop_ssh
   fail "Target sudo authentication failed or timed out."
 fi
-log "Target sudo authenticated; validating target permissions and preparing directories before transfer..."
+
+target_preflight_payload=$(base64 -w 0 < "$preflight_target_script")
 preflight_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $target_preflight_payload | base64 -d)\"' _"
-for arg in "$target_instance" "$store_path" "$stage_file" "$archive_size" "$target_uid" "$target_tmp_dir_absolute"; do
+for arg in "$target_instance" "$store_path"; do
   printf -v quoted_arg '%q' "$arg"
   preflight_command+=" $quoted_arg"
 done
+operation="target path and permission preflight"
+log "Validating target paths and permissions before Nix store copy..."
 printf '%s\n' "$preflight_command" >&"$ssh_in" ||
   { stop_ssh; fail "Could not request target preflight on $host."; }
 preflight_ready=0
@@ -407,21 +271,18 @@ while IFS= read -r -t 120 line <&"$ssh_out"; do
 done
 if ((preflight_ready == 0)); then
   stop_ssh
-  fail "Target directory and permission preflight failed; no archive was transferred."
+  fail "Target path and permission preflight failed; no store paths were copied."
 fi
 
-push_archive() {
-  rsync --append-verify --protect-args --times --perms --chmod=F600 --human-readable \
-    --info=progress2 --stats --timeout=120 \
-    -e "ssh -T -o BatchMode=yes -o ConnectTimeout=10" \
-    -- "$archive" "$host:$stage_file" >&2
-}
-remote_partial=1
-run_logged "rsync transfer to $host" push_archive || fail "The rsync transfer to $host did not complete."
-log "rsync transfer finished; the target holds $(human_bytes "$archive_size")."
+log "The Nix store closure will be copied directly to $host with nix copy, and no local archive will be created."
+copy_started=1
+run_logged "Nix store copy to $host" nix copy --verbose --to "ssh://$host" "$store_path" ||
+  fail "The Nix store copy to $host failed."
+copy_complete=1
 
+receiver=$(base64 -w 0 < "$receive_bench_script")
 receiver_command="sudo -S -p '' bash -c 'eval \"\$(printf %s $receiver | base64 -d)\"' _"
-for arg in "$target_instance" "$store_path" "$hash_contents" "$stage_file" "$archive_size" "$archive_sha"; do
+for arg in "$target_instance" "$store_path" "$hash_contents"; do
   printf -v quoted_arg '%q' "$arg"
   receiver_command+=" $quoted_arg"
 done
@@ -434,7 +295,8 @@ status=0
 printf '%s\n' "$receiver_command" >&"$ssh_in" || status=1
 exec {ssh_in}>&-
 ssh_in=""
-log "Waiting for the target checksum check, import, and GC-root registration; details arrive from $host."
+operation="target bench finalization"
+log "Waiting for target store verification, GC-root registration, and hash-marker installation..."
 if wait "$ssh_pid"; then
   ssh_status=0
 else
@@ -447,12 +309,10 @@ else
   reader_status=$?
 fi
 ssh_reader_pid=""
-((status == 0)) || echo "Could not send the import command to $host" >&2
+((status == 0)) || echo "Could not send target finalization command to $host" >&2
 ((reader_status == 0)) || status=1
 ((ssh_status == 0)) || status=1
-((status == 0)) || fail "The target import failed."
-remote_partial=0
-stage_file=""
-rm -f -- "$archive"
-archive=""
-log "Bench transfer complete; the local export archive was removed."
+((status == 0)) || fail "Target bench finalization failed."
+finalization_complete=1
+operation="completed"
+log "Bench transfer complete."
