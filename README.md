@@ -13,7 +13,7 @@ The modules do not import `install/` automatically. That directory contains opti
 
 ## Use from a host flake
 
-Add this repository as an input and include the desired module in a host configuration. The exported modules use an `inputs` module argument: the shared layer expects `sops-nix`, `nix-index-database`, `hermes-agent`, and `oisd`; the laptop profile also uses `home-manager` and `nix-flatpak`. Declare those dependencies (or aliases following the module flake's inputs) in the consuming flake and pass them through `specialArgs`. The optional installation modules also use `disko`.
+Add this repository as an input and include the desired module in a host configuration. The exported modules use an `inputs` module argument: the shared layer expects `sops-nix`, `nix-index-database`, `hermes-agent`, and `oisd`; the laptop profile also uses `home-manager` and `nix-flatpak`. Enabling the Pancake-to-Frappe integration additionally requires `fenix`. Declare those dependencies (or aliases following the module flake's inputs) in the consuming flake and pass them through `specialArgs`. The optional installation modules also use `disko`.
 
 The following is a NixOS configuration fragment inside the consuming flake's `outputs`. It assumes the listed flake inputs are available under their expected names:
 
@@ -71,6 +71,7 @@ The shared system also sets defaults such as the `Asia/Ho_Chi_Minh` timezone, `e
 | [`vps-base/`](vps-base/README.md) | Minimal server entry point. |
 | [`install/`](install/README.md) | Optional disk layout, hardware detection, and installation reminders. |
 | [`nixos-base/services/`](nixos-base/services/README.md) | Service modules and shared workload primitives. |
+| [`nixos-base/services/pancake-to-frappe-crm-v16/`](nixos-base/services/pancake-to-frappe-crm-v16/README.md) | Caddy-proxied Pancake.vn to Frappe CRM v16 sync with a Unix-socket webhook and cursor repair timer. |
 | [`nixos-base/services/unmaintained/`](nixos-base/services/unmaintained/README.md) | Parked service modules. |
 | [`nixos-base/services/compose/`](nixos-base/services/compose/README.md) | Multi-service application configurations. |
 | [`nixos-base/terminal/`](nixos-base/terminal/README.md) | System-wide shell and command-line tools. |
