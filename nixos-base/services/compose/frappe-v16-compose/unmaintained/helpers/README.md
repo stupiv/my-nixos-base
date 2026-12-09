@@ -1,6 +1,6 @@
 # Frappe v16 instance helpers
 
-This directory defines administrative and operations helper scripts for the Frappe v16 composition.
+This directory contains unmaintained administrative and operations helper scripts for the Frappe v16 composition. The active composition does not import these helpers.
 
 - `default.nix` imports the helper definitions.
 - `my-frappe-helper.nix` packages the CLI dispatcher tool `my-frappe-helper` as a `writeShellApplication` and registers `/etc/my-frappe-helper/bench-targets.conf` containing the configured instance bench and hash paths.

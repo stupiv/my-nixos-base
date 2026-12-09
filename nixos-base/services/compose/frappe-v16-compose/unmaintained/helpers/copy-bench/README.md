@@ -1,6 +1,6 @@
 # `my-frappe-helper copy-bench`
 
-This directory implements the `copy-bench` subcommand, which copies a built Frappe bench and its hash marker from the source Nix store to another host, staging the copy under `--target-tmp-dir` before importing it into the target Nix store.
+This unmaintained directory implements the `copy-bench` subcommand, which copies a built Frappe bench and its hash marker from the source Nix store to another host, staging the copy under `--target-tmp-dir` before importing it into the target Nix store.
 
 - `package.nix` packages `my-frappe-helper-copy-bench` with runtime inputs `coreutils`, `nix`, `openssh`, `rsync`, and `util-linux`.
 - `copy-bench.sh` validates arguments, resolves the configured source instance, copies the bench tree and hash marker with `rsync`, and coordinates target finalization.
