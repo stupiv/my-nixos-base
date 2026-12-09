@@ -1,0 +1,19 @@
+cargo-features = ["codegen-backend"]
+
+[package]
+name = "message-to-matrix"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "message-to-matrix"
+path = "src/main.rs"
+
+[dependencies]
+base32 = "0.5"
+constant_time_eq = "0.3"
+hmac = "0.12"
+sha1 = "0.10"
+
+[profile.dev]
+codegen-backend = "cranelift"
