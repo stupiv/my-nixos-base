@@ -14,7 +14,9 @@ These are building blocks rather than a single fixed network topology. Review th
 
 ## Included services
 
-The active imports include Caddy and Cloudflared integration, Camofox Browser as an OCI workload, Fastcrw, Hermes Agent, Keycloak, MariaDB, PostgreSQL, Valkey, SearXNG, rclone automounts, Socat OCI support, and systemd socket-proxy helpers. Camofox Browser's sleep-on-idle endpoint uses the same `netns-id` as its OCI workload. Multi-component applications are assembled under [`compose/`](compose/README.md). Older standalone services are parked in [`unmaintained/`](unmaintained/README.md).
+The active imports include Caddy and Cloudflared integration, Camofox Browser as an OCI workload, Fastcrw, Hermes Agent, Keycloak, MariaDB, PostgreSQL, Valkey, SearXNG, rclone automounts, Socat OCI support, Message-to-Matrix, and systemd socket-proxy helpers. Camofox Browser's sleep-on-idle endpoint uses the same `netns-id` as its OCI workload. Multi-component applications are assembled under [`compose/`](compose/README.md). Older standalone services are parked in [`unmaintained/`](unmaintained/README.md).
+
+Message-to-Matrix (`message-to-matrix.nix`) runs a Rust daemon, built with a Cranelift codegen backend, behind a `myOpt.sleep-on-idle` Unix-socket proxy. It loads the Matrix username, password, homeserver, and a TOTP shared secret through `sops-nix` and systemd `LoadCredential` (never environment variables), and re-authenticates to the homeserver on every request instead of keeping a session, since its process may be frozen between calls. A client sends `POST /send` with an `X-Totp-Code` header and the message body over the published socket; a companion `<serviceName>-ready` oneshot service polls `GET /healthz` until the daemon is ready.
 
 MariaDB's root-credential initialization waits for a successful `SELECT 1` over its Unix socket before applying the root password; socket-file presence alone is not used as a readiness check. It then drops the anonymous accounts that `mysql_install_db` creates, because for connections over the socket an anonymous `''@'localhost'` takes precedence over `'<user>'@'%'` and rejects that user's password.
 

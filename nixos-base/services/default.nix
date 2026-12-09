@@ -10,6 +10,7 @@
     ./hermes-agent.nix
     ./keycloak.nix
     ./mariadb.nix
+    ./message-to-matrix.nix
     ./netns.nix
     ./postgresql.nix
     ./proxy-compose.nix
