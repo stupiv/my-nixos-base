@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+run_migrate_hooks() {
+  local phase="$1" hook
+  for hook in "/opt/${phase}-migrate-"*.sh; do
+    [ -e "$hook" ] || continue
+    bash "$hook"
+  done
+}
+
 : "${SITE:?SITE is required}"
 : "${APPS:?APPS is required}"
 : "${READONLY:?READONLY is required}"
@@ -47,7 +55,10 @@ for app in $APPS; do
   fi
 done
 
+run_migrate_hooks pre
+
 echo "Running migrate for site $SITE"
 bench --site "$SITE" migrate
+run_migrate_hooks post
 
 touch "sites/$SITE/.site-migrated"
