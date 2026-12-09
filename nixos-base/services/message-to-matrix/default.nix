@@ -2,11 +2,15 @@
   config,
   lib,
   pkgs,
+  inputs,
   ...
 }:
 with lib; let
   outerCfg = config;
   enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.message-to-matrix;
+  defaultPackage = pkgs.callPackage ./package.nix {
+    fenix = inputs.fenix.packages.${pkgs.system};
+  };
 in {
   options.myOpt.message-to-matrix = mkOption {
     default = {};
@@ -32,7 +36,7 @@ in {
         };
         package = mkOption {
           type = types.package;
-          default = pkgs.myPkgs.message-to-matrix;
+          default = defaultPackage;
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;

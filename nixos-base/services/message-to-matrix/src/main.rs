@@ -1,9 +1,13 @@
+use hmac::{Hmac, Mac};
+use sha1::Sha1;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+type HmacSha1 = Hmac<Sha1>;
 
 struct Args {
     socket: String,
@@ -48,124 +52,19 @@ fn read_credential(name: &str) -> String {
         .to_string()
 }
 
-fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h0: u32 = 0x67452301;
-    let mut h1: u32 = 0xEFCDAB89;
-    let mut h2: u32 = 0x98BADCFE;
-    let mut h3: u32 = 0x10325476;
-    let mut h4: u32 = 0xC3D2E1F0;
-
-    let message_bit_len = (data.len() as u64) * 8;
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&message_bit_len.to_be_bytes());
-
-    for chunk in msg.chunks(64) {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-
-        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
-        for (i, wi) in w.iter().enumerate() {
-            let (f, k) = if i < 20 {
-                ((b & c) | ((!b) & d), 0x5A827999u32)
-            } else if i < 40 {
-                (b ^ c ^ d, 0x6ED9EBA1u32)
-            } else if i < 60 {
-                ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32)
-            } else {
-                (b ^ c ^ d, 0xCA62C1D6u32)
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(*wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-
-        h0 = h0.wrapping_add(a);
-        h1 = h1.wrapping_add(b);
-        h2 = h2.wrapping_add(c);
-        h3 = h3.wrapping_add(d);
-        h4 = h4.wrapping_add(e);
-    }
-
-    let mut out = [0u8; 20];
-    out[0..4].copy_from_slice(&h0.to_be_bytes());
-    out[4..8].copy_from_slice(&h1.to_be_bytes());
-    out[8..12].copy_from_slice(&h2.to_be_bytes());
-    out[12..16].copy_from_slice(&h3.to_be_bytes());
-    out[16..20].copy_from_slice(&h4.to_be_bytes());
-    out
-}
-
-fn hmac_sha1(key: &[u8], message: &[u8]) -> [u8; 20] {
-    const BLOCK_SIZE: usize = 64;
-    let mut key_block = [0u8; BLOCK_SIZE];
-    if key.len() > BLOCK_SIZE {
-        let hashed = sha1(key);
-        key_block[..20].copy_from_slice(&hashed);
-    } else {
-        key_block[..key.len()].copy_from_slice(key);
-    }
-
-    let mut ipad = [0x36u8; BLOCK_SIZE];
-    let mut opad = [0x5cu8; BLOCK_SIZE];
-    for i in 0..BLOCK_SIZE {
-        ipad[i] ^= key_block[i];
-        opad[i] ^= key_block[i];
-    }
-
-    let mut inner_input = ipad.to_vec();
-    inner_input.extend_from_slice(message);
-    let inner_hash = sha1(&inner_input);
-
-    let mut outer_input = opad.to_vec();
-    outer_input.extend_from_slice(&inner_hash);
-    sha1(&outer_input)
-}
-
 fn base32_decode(input: &str) -> Option<Vec<u8>> {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-    let mut bits: u64 = 0;
-    let mut bit_count: u32 = 0;
-    let mut out = Vec::new();
-    for c in input.chars() {
-        if c == '=' || c.is_whitespace() {
-            continue;
-        }
-        let upper = c.to_ascii_uppercase();
-        let value = ALPHABET.iter().position(|&a| a == upper as u8)?;
-        bits = (bits << 5) | (value as u64);
-        bit_count += 5;
-        if bit_count >= 8 {
-            bit_count -= 8;
-            out.push(((bits >> bit_count) & 0xff) as u8);
-        }
-    }
-    Some(out)
+    let cleaned: String = input
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '=')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    base32::decode(base32::Alphabet::Rfc4648 { padding: false }, &cleaned)
 }
 
 fn hotp(key: &[u8], counter: u64, digits: u32) -> String {
-    let digest = hmac_sha1(key, &counter.to_be_bytes());
+    let mut mac = HmacSha1::new_from_slice(key).expect("HMAC accepts keys of any length");
+    mac.update(&counter.to_be_bytes());
+    let digest = mac.finalize().into_bytes();
     let offset = (digest[19] & 0x0f) as usize;
     let truncated = u32::from_be_bytes([
         digest[offset],
@@ -181,17 +80,6 @@ fn totp(key: &[u8], time: u64, step: u64, digits: u32) -> String {
     hotp(key, time / step, digits)
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for i in 0..a.len() {
-        diff |= a[i] ^ b[i];
-    }
-    diff == 0
-}
-
 fn verify_totp(key: &[u8], code: &str, now: u64) -> bool {
     for skew in [-1i64, 0, 1] {
         let t = now as i64 + skew * 30;
@@ -199,7 +87,7 @@ fn verify_totp(key: &[u8], code: &str, now: u64) -> bool {
             continue;
         }
         let expected = totp(key, t as u64, 30, 6);
-        if constant_time_eq(expected.as_bytes(), code.as_bytes()) {
+        if constant_time_eq::constant_time_eq(expected.as_bytes(), code.as_bytes()) {
             return true;
         }
     }
@@ -497,18 +385,6 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{:02x}", b)).collect()
-    }
-
-    #[test]
-    fn sha1_matches_known_vector() {
-        assert_eq!(
-            hex(&sha1(b"abc")),
-            "a9993e364706816aba3e25717850c26c9cd0d89"
-        );
-    }
 
     #[test]
     fn hotp_matches_rfc6238_vectors() {

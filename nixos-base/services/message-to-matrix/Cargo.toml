@@ -9,5 +9,11 @@ edition = "2021"
 name = "message-to-matrix"
 path = "src/main.rs"
 
+[dependencies]
+base32 = "0.5"
+constant_time_eq = "0.3"
+hmac = "0.12"
+sha1 = "0.10"
+
 [profile.dev]
 codegen-backend = "cranelift"
