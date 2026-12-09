@@ -7,13 +7,12 @@ with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) config.myOpt.frappe-v16-compose;
   appName = "frappe_compose_crm_note_column";
   appDir = "/home/frappe/frappe-bench/apps/${appName}";
-  appsDir = "/home/frappe/frappe-bench/apps";
   appVolume = "${./app}:${appDir}:ro";
   containersFor = cfg:
     map (containerName: {
       ${containerName} = {
         volumes = mkAfter [appVolume];
-        environment.PYTHONPATH = appsDir;
+        environment.PYTHONPATH = appDir;
       };
     }) cfg.oci-containers
     ++ [

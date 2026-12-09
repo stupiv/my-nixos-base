@@ -6,7 +6,7 @@
     # ./check-create-site-dependencies.py
     # ./check-migrate-dependencies.py
     # ./configurator.sh
-    ./features/crm-note-column/default.nix
+    ./features
     ./frappe.nix
     ./mariadb.nix
     ./netns.nix
