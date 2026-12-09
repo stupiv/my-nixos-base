@@ -12,6 +12,7 @@
     ./mariadb.nix
     ./message-to-matrix
     ./netns.nix
+    ./pancake-to-frappe-crm-v16
     ./postgresql.nix
     ./proxy-compose.nix
     ./rclone-automount.nix

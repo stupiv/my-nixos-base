@@ -1,0 +1,31 @@
+{
+  NoNewPrivileges = true;
+  PrivateTmp = true;
+  PrivateDevices = true;
+  PrivateIPC = true;
+  ProtectSystem = "strict";
+  ProtectHome = true;
+  ProtectClock = true;
+  ProtectControlGroups = true;
+  ProtectHostname = true;
+  ProtectKernelLogs = true;
+  ProtectKernelModules = true;
+  ProtectKernelTunables = true;
+  ProtectProc = "invisible";
+  ProcSubset = "pid";
+  DevicePolicy = "closed";
+  CapabilityBoundingSet = "";
+  AmbientCapabilities = "";
+  KeyringMode = "private";
+  LimitCORE = 0;
+  LockPersonality = true;
+  MemoryDenyWriteExecute = true;
+  RemoveIPC = true;
+  RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+  RestrictNamespaces = true;
+  RestrictRealtime = true;
+  RestrictSUIDSGID = true;
+  SystemCallArchitectures = "native";
+  SystemCallFilter = [ "@system-service" "~@privileged" "~@resources" ];
+  UMask = "0007";
+}

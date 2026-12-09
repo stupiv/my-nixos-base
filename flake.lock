@@ -498,6 +498,7 @@
         "camoufox-nix": "camoufox-nix",
         "cloakbrowser": "cloakbrowser",
         "disko": "disko",
+        "fenix": "fenix",
         "flake-parts": "flake-parts",
         "hermes-agent": "hermes-agent",
         "hermes-official-plugins": "hermes-official-plugins",
