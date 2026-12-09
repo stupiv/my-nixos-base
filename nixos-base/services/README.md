@@ -14,7 +14,7 @@ These are building blocks rather than a single fixed network topology. Review th
 
 ## Included services
 
-The active imports include Caddy and Cloudflared integration, Camofox Browser as an OCI workload, Fastcrw, Hermes Agent, Keycloak, MariaDB, PostgreSQL, Valkey, SearXNG, rclone automounts, Socat OCI support, and systemd socket-proxy helpers. Camofox Browser's sleep-on-idle endpoint uses the same `netns-id` as its OCI workload. Multi-component applications are assembled under [`compose/`](compose/README.md). Older standalone services are parked in [`unmaintained/`](unmaintained/README.md).
+The active imports include Caddy and Cloudflared integration, Camofox Browser as an OCI workload, Fastcrw, Hermes Agent, Keycloak, MariaDB, PostgreSQL, Valkey, SearXNG, rclone automounts, Socat OCI support, and systemd socket-proxy helpers. The [Pancake to Frappe CRM v16 module](pancake-to-frappe-crm-v16/README.md) accepts webhooks through a Caddy-proxied Unix socket and runs cursor-based repair on a timer. Camofox Browser's sleep-on-idle endpoint uses the same `netns-id` as its OCI workload. Multi-component applications are assembled under [`compose/`](compose/README.md). Older standalone services are parked in [`unmaintained/`](unmaintained/README.md).
 
 MariaDB's root-credential initialization waits for a successful `SELECT 1` over its Unix socket before applying the root password; socket-file presence alone is not used as a readiness check. It then drops the anonymous accounts that `mysql_install_db` creates, because for connections over the socket an anonymous `''@'localhost'` takes precedence over `'<user>'@'%'` and rejects that user's password.
 

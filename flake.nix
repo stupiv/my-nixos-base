@@ -15,6 +15,10 @@
     lightpanda = {
       url = "github:lightpanda-io/browser/1.0.3";
     }; # tmp
+    fenix = {
+      url = "github:nix-community/fenix";
+      inputs.nixpkgs.follows = "lightpanda/nixpkgs";
+    };
     hermes-official-plugins = {
       url = "github:NousResearch/hermes-official-plugins";
       flake = false;

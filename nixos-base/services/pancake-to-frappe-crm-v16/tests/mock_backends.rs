@@ -1,0 +1,265 @@
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const BINARY: &str = env!("CARGO_BIN_EXE_pancake-to-frappe-crm-v16");
+
+fn temp_dir(label: &str) -> PathBuf {
+    let id = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("{label}-{}-{id}", std::process::id()));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn credentials(path: &PathBuf) {
+    fs::write(
+        path,
+        r#"{
+            "pancake_page_id":"page-1",
+            "pancake_page_access_token":"page-token",
+            "frappe_api_key":"frappe-key",
+            "frappe_api_secret":"frappe-secret"
+        }"#,
+    )
+    .unwrap();
+}
+
+fn read_request(stream: &mut TcpStream) -> String {
+    let mut data = Vec::new();
+    let mut buffer = [0u8; 4096];
+    let mut expected = None;
+    loop {
+        let count = stream.read(&mut buffer).unwrap();
+        if count == 0 {
+            break;
+        }
+        data.extend_from_slice(&buffer[..count]);
+        if expected.is_none() {
+            if let Some(end) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                let headers = String::from_utf8_lossy(&data[..end]);
+                let content_length = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().unwrap())
+                    })
+                    .unwrap_or(0);
+                expected = Some(end + 4 + content_length);
+            }
+        }
+        if expected.map(|length| data.len() >= length).unwrap_or(false) {
+            break;
+        }
+    }
+    String::from_utf8(data).unwrap()
+}
+
+fn respond(stream: &mut TcpStream, body: &str) {
+    write!(
+        stream,
+        concat!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n",
+            "Content-Length: {}\r\nConnection: close\r\n\r\n{}"
+        ),
+        body.len(),
+        body
+    )
+    .unwrap();
+}
+
+fn mock_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        for index in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            sender.send(request.clone()).unwrap();
+            if index == 0 {
+                respond(&mut stream, r#"{"data":[]}"#);
+            } else {
+                respond(&mut stream, r#"{"data":{"name":"CRM-LEAD-1"}}"#);
+            }
+        }
+    });
+    (format!("http://{address}"), receiver, worker)
+}
+
+fn credentials_and_args(
+    directory: &PathBuf,
+    frappe_url: &str,
+    pancake_url: &str,
+) -> Vec<String> {
+    let credentials_path = directory.join("credentials.json");
+    credentials(&credentials_path);
+    let args = vec![
+        "--credentials".to_owned(),
+        credentials_path.to_string_lossy().into_owned(),
+        "--pancake-url".to_owned(),
+        pancake_url.to_owned(),
+        "--frappe-url".to_owned(),
+        frappe_url.to_owned(),
+        "--doctype".to_owned(),
+        "CRM Lead".to_owned(),
+        "--external-id-field".to_owned(),
+        "custom_pancake_conversation_id".to_owned(),
+        "--socket-path".to_owned(),
+        directory.join("webhook.sock").to_string_lossy().into_owned(),
+        "--state-dir".to_owned(),
+        directory.join("state").to_string_lossy().into_owned(),
+        "--webhook-allowed-ips".to_owned(),
+        "203.171.22.6".to_owned(),
+    ];
+    args
+}
+
+fn start_service(args: &[String]) -> Child {
+    Command::new(BINARY)
+        .arg("serve")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+fn wait_for_socket(path: &PathBuf, child: &mut Child) {
+    for _ in 0..500 {
+        if path.exists() {
+            return;
+        }
+        if let Some(status) = child.try_wait().unwrap() {
+            panic!("webhook server exited early: {status}");
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("webhook socket did not appear");
+}
+
+fn webhook_request(path: &PathBuf, source_ip: &str, body: &str) -> String {
+    let mut stream = UnixStream::connect(path).unwrap();
+    write!(
+        stream,
+        concat!(
+            "POST /webhook HTTP/1.1\r\nHost: localhost\r\n",
+            "X-Forwarded-For: {source_ip}\r\nContent-Length: {}\r\n",
+            "Connection: close\r\n\r\n{body}"
+        ),
+        body.len(),
+        source_ip = source_ip,
+        body = body
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
+}
+
+#[test]
+fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
+    let directory = temp_dir("pancake-webhook-test");
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
+    let args = credentials_and_args(
+        &directory,
+        &frappe_url,
+        "https://pancake.invalid/api/public_api/v2",
+    );
+    let socket_path = directory.join("webhook.sock");
+    let mut child = start_service(&args);
+    wait_for_socket(&socket_path, &mut child);
+
+    let body = r#"{
+        "event_type":"messaging",
+        "data":{
+            "conversation":{"id":"conversation-1","from":{"name":"Ada Lovelace"}},
+            "message":{"from":{"name":"Ada Lovelace"}}
+        }
+    }"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+    assert!(
+        webhook_request(&socket_path, "198.51.100.10", body)
+            .starts_with("HTTP/1.1 403 Forbidden")
+    );
+
+    let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(lookup.contains("Authorization: token frappe-key:frappe-secret"));
+    assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
+    assert!(create.contains("\"custom_pancake_conversation_id\":\"conversation-1\""));
+    assert!(create.contains("Ada Lovelace"));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn repair_uses_mock_backends_and_persists_incremental_cursor() {
+    let directory = temp_dir("pancake-repair-test");
+    fs::create_dir_all(directory.join("state")).unwrap();
+    fs::write(directory.join("state/cursor"), "12345").unwrap();
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let (pancake_sender, pancake_receiver) = mpsc::channel();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        pancake_sender.send(read_request(&mut stream)).unwrap();
+        respond(
+            &mut stream,
+            r#"{
+                "success":true,
+                "conversations":[{
+                    "id":"conversation-2",
+                    "page_customer":{"name":"Grace Hopper","phone_number":"555-0100"}
+                }]
+            }"#,
+        );
+    });
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    let output = Command::new(BINARY)
+        .arg("repair")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cursor = fs::read_to_string(directory.join("state/cursor"))
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!(cursor > 12345);
+
+    let pancake_request = pancake_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(pancake_request.contains(concat!(
+        "GET /api/public_api/v2/pages/page-1/conversations?since=12285&",
+        "order_by=updated_at&page_access_token=page-token"
+    )));
+    let _ = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(create.contains("conversation-2"));
+    assert!(create.contains("Grace Hopper"));
+    assert!(create.contains("555-0100"));
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
