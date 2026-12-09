@@ -67,7 +67,7 @@ in {
         };
         serviceName = mkOption {
           type = types.singleLineStr;
-          readOnly = true;
+          default = "message-to-matrix-${name}";
           description = "Generated systemd service name for this message-to-matrix instance.";
           example = "message-to-matrix-alerts";
         };
@@ -139,10 +139,6 @@ in {
         message = "myOpt.message-to-matrix.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
       }
     ]) instances);
-
-    myOpt.message-to-matrix = mapAttrs (name: _: {
-      serviceName = "message-to-matrix-${name}";
-    }) instances;
 
     sops.secrets = mkMerge (mapAttrsToList (_: cfg: let
       restartUnits = ["${cfg.serviceName}.service"];
