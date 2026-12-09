@@ -15,10 +15,11 @@ field.
 
 The app source is mounted read-only from the Nix store into the bench
 containers and added to `PYTHONPATH`; it is not added to the bench build
-image. The post-migration hook installs the app and creates or updates the fields, then
-backfills existing CRM records. Disabling the option uninstalls the app and
-removes its system-generated fields during a writable migration. Read-only
-mode skips migrations, so enable or disable the feature in writable mode first.
+image. The post-migration hook installs the app and creates or updates the
+fields, then backfills existing CRM records. Disabling the option uninstalls
+the app and removes its system-generated fields during a writable migration.
+Read-only mode skips migrations, so enable or disable the feature in writable
+mode first.
 
 Server Scripts were considered as a way to avoid installing the app. Frappe
 v16 requires `server_script_enabled` in `common_site_config.json` to run them,

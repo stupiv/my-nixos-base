@@ -71,7 +71,8 @@ The shared system also sets defaults such as the `Asia/Ho_Chi_Minh` timezone, `e
 | [`vps-base/`](vps-base/README.md) | Minimal server entry point. |
 | [`install/`](install/README.md) | Optional disk layout, hardware detection, and installation reminders. |
 | [`nixos-base/services/`](nixos-base/services/README.md) | Service modules and shared workload primitives. |
-| [`nixos-base/services/pancake-to-frappe-crm-v16/`](nixos-base/services/pancake-to-frappe-crm-v16/README.md) | Caddy-proxied Pancake.vn to Frappe CRM v16 sync with a Unix-socket webhook and cursor repair timer. |
+| [`nixos-base/services/message-to-matrix/`](nixos-base/services/message-to-matrix/README.md) | TOTP-gated Matrix messaging over a Unix socket, with Squid-restricted HTTPS egress. |
+| [`nixos-base/services/pancake-to-frappe-crm-v16/`](nixos-base/services/pancake-to-frappe-crm-v16/README.md) | Caddy-proxied, Squid-restricted Pancake-to-Frappe CRM v16 sync with a Unix-socket webhook, repair timer, and Matrix error alerts. |
 | [`nixos-base/services/unmaintained/`](nixos-base/services/unmaintained/README.md) | Parked service modules. |
 | [`nixos-base/services/compose/`](nixos-base/services/compose/README.md) | Multi-service application configurations. |
 | [`nixos-base/terminal/`](nixos-base/terminal/README.md) | System-wide shell and command-line tools. |
