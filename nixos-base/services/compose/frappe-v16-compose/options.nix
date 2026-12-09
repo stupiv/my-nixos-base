@@ -30,6 +30,12 @@ in {
           default = true;
           description = "Allow Squid egress to the free exchange-rate providers used by Frappe CRM. See https://github.com/frappe/crm/blob/develop/crm/api/exchange_rate.py";
         };
+        features = mkOption {
+          type = types.attrsOf types.bool;
+          default = {};
+          example = {crm-note-column = true;};
+          description = "Optional boolean feature flags, keyed by feature module.";
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};

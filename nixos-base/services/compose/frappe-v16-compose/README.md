@@ -8,6 +8,8 @@ Declare an instance under `myOpt.frappe-v16-compose.<name>`. Read `options.nix` 
 
 `allow-egress.exchange-rate` defaults to `true`, adding `api.frankfurter.app`, `cdn.jsdelivr.net`, and `.currency-api.pages.dev` to the Squid instance's `egress-restriction.fqdns` for the exchange-rate providers used by Frappe CRM (see https://github.com/frappe/crm/blob/develop/crm/api/exchange_rate.py), in addition to any FQDNs set through `modules.squid`.
 
+Optional features live under `features/` and are enabled per instance with `myOpt.frappe-v16-compose.<name>.features.<feature> = true;`. During writable migrations the migration container runs `/opt/pre-migrate-*.sh` hooks before `bench migrate` and `/opt/post-migrate-*.sh` hooks after it.
+
 The Frappe environment secret must provide `INIT_ADMIN_PASSWORD` and `DB_PASSWORD`. The MariaDB root credential is configured separately through the MariaDB service options. Keep secret values in the SOPS-encrypted file, not in Nix source.
 
 The composition creates the Frappe frontend, backend, websocket, scheduler, queue workers, configurator, site-creation, and migration containers. Database and Valkey services run inside the associated NixOS container and communicate with Frappe over Unix sockets. Host state directories preserve site data and logs outside the container's ephemeral root. The frontend is reached through the shared proxy and sleep-on-idle modules; configure the proxy hostname and required service options in the instance.
