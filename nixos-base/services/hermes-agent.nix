@@ -116,11 +116,6 @@ in {
   };
 
   config = mkIf (enabled != {}) {
-    nix.settings = {
-      substituters = ["https://hermes-agent.cachix.org"];
-      trusted-public-keys = ["hermes-agent.cachix.org-1:jN3pjR50Mxi4SESKC/FIMNM6/LCosvPk2VUwzVvebzU="];
-    };
-
     assertions = flatten (mapAttrsToList (name: cfg: [
         {
           assertion = !cfg.camofox-browser.enable || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);

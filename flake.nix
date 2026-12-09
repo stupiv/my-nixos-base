@@ -3,36 +3,10 @@
     nixpkgs.follows = "nixpkgs-2605";
     nixpkgs-2605.url = "github:nixos/nixpkgs/7dcdd87373d72e7a2173e4db02e20d3d7f495cfd"; # See https://channels.nixos.org/nixos-26.05/git-revision
     nixpkgs-2611.url = "github:nixos/nixpkgs/f4a03c008967841f2a0b3cb7c436fc6fc31671f6"; # See https://channels.nixos.org/nixos-unstable/git-revision
-    # nixpkgs-2611.follows = "hermes-agent/nixpkgs";
-    fenix = {
-      url = "github:nix-community/fenix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     hermes-agent = {
       url = "github:NousResearch/hermes-agent/v0.23.5"; # See https://github.com/NousResearch/hermes-agent/tags
       # No inputs.nixpkgs.follows for hermes-agent.cachix.org to work
     };
-    cloakbrowser = {
-      url = "github:CloakHQ/CloakBrowser/v0.6.5"; # Update might require (free) licence key
-      inputs.nixpkgs.follows = "nixpkgs";
-    }; # tmp
-    lightpanda = {
-      url = "github:lightpanda-io/browser/1.0.3";
-    }; # tmp
-    fenix = {
-      url = "github:nix-community/fenix";
-      inputs.nixpkgs.follows = "lightpanda/nixpkgs";
-    };
-    hermes-official-plugins = {
-      url = "github:NousResearch/hermes-official-plugins";
-      flake = false;
-    }; # tmp
-    camoufox-nix = {
-      url = "github:maximoffua/camoufox-nix";
-      inputs.nixpkgs.follows = "nixpkgs-2611";
-      inputs.flake-parts.follows = "flake-parts";
-    }; # tmp
-
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs-2605";
@@ -66,6 +40,10 @@
     oisd = {
       url = "github:sjhgvr/oisd";
       flake = false;
+    };
+    fenix = {
+      url = "github:nix-community/fenix/monthly";
+      # No inputs.nixpkgs.follows for fenix.cachix.org to work
     };
   };
   outputs = inputs: (inputs.flake-parts.lib.mkFlake {inherit inputs;} {
