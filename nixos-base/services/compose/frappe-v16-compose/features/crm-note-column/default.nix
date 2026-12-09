@@ -12,15 +12,21 @@ with lib; let
     map (containerName: {
       ${containerName} = {
         volumes = mkAfter [appVolume];
-        environment.PYTHONPATH = appDir;
+        environment = {
+          PYTHONPATH = appDir;
+          CRM_NOTE_COLUMN_FIELDNAME = cfg.crm-note-column-fieldname;
+        };
       };
     }) cfg.oci-containers
     ++ [
       {
         ${cfg.frappe.migrate.containerName} = {
           volumes = mkAfter ["${./post-migrate.sh}:/opt/post-migrate-crm-note-column.sh:ro"];
-          environment.CRM_NOTE_COLUMN_ENABLED =
-            if (cfg.features.crm-note-column or false) then "1" else "0";
+          environment = {
+            CRM_NOTE_COLUMN_ENABLED =
+              if (cfg.features.crm-note-column or false) then "1" else "0";
+            CRM_NOTE_COLUMN_FIELDNAME = cfg.crm-note-column-fieldname;
+          };
         };
       }
     ];

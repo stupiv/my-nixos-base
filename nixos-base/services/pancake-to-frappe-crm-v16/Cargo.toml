@@ -4,3 +4,10 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+axum = "0.8.9"
+base32 = "0.5"
+hmac = "0.12"
+reqwest = { version = "0.12.23", default-features = false, features = ["json", "rustls-tls-webpki-roots", "system-proxy"] }
+serde_json = "1"
+sha1 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }

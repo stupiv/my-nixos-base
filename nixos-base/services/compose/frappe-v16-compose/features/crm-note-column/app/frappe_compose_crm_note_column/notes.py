@@ -1,8 +1,10 @@
+import os
+
 import frappe
 from frappe.core.utils import html_to_plain_text
 
 RECORD_DOCTYPES = ("CRM Lead", "CRM Deal")
-FIELDNAME = "custom_latest_notes"
+FIELDNAME = os.environ.get("CRM_NOTE_COLUMN_FIELDNAME", "custom_latest_notes")
 
 
 def note_text(content):

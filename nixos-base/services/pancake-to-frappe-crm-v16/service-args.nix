@@ -1,4 +1,4 @@
-cfg: instance: [
+cfg: name: matrixSocketPath: [
   "--credentials"
   "%d/credentials.json"
   "--pancake-url"
@@ -10,9 +10,15 @@ cfg: instance: [
   "--external-id-field"
   cfg.external-id-field
   "--socket-path"
-  instance.socketPath
+  cfg.socketPath
   "--state-dir"
-  instance.stateDir
+  cfg.stateDir
   "--webhook-allowed-ips"
   (builtins.concatStringsSep "," cfg.webhook-allowed-ips)
+  "--matrix-socket"
+  matrixSocketPath
+  "--matrix-totp-secret"
+  "%d/matrix-totp-secret"
+  "--instance"
+  name
 ]

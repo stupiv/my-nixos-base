@@ -36,6 +36,12 @@ in {
           example = {crm-note-column = true;};
           description = "Optional boolean feature flags, keyed by feature module.";
         };
+        crm-note-column-fieldname = mkOption {
+          type = types.strMatching "^custom_[a-z0-9_]+$";
+          default = "custom_latest_notes";
+          example = "custom_pancake_notes";
+          description = "Frappe fieldname used for the latest-note column on CRM Lead and CRM Deal.";
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};
