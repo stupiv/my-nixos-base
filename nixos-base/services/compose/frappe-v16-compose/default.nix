@@ -6,9 +6,7 @@
     # ./check-create-site-dependencies.py
     # ./check-migrate-dependencies.py
     # ./configurator.sh
-    ./container-run.nix
     ./frappe.nix
-    ./helpers
     ./mariadb.nix
     ./netns.nix
     ./nixos-container.nix
