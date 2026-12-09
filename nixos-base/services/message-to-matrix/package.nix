@@ -25,7 +25,7 @@ in
     doCheck = true;
 
     meta = {
-      description = "Unix-socket TOTP-gated daemon that sends a message to a fixed Matrix room";
+      description = "TOTP-gated Unix-socket service that sends messages to a Matrix room";
       license = lib.licenses.mit;
       platforms = ["x86_64-linux" "aarch64-linux"];
       mainProgram = "message-to-matrix";

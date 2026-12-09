@@ -33,7 +33,7 @@ fn credentials(path: &PathBuf) {
     .unwrap();
 }
 
-fn read_request(stream: &mut TcpStream) -> String {
+fn read_request(stream: &mut impl Read) -> String {
     let mut data = Vec::new();
     let mut buffer = [0u8; 4096];
     let mut expected = None;
@@ -64,17 +64,23 @@ fn read_request(stream: &mut TcpStream) -> String {
     String::from_utf8(data).unwrap()
 }
 
-fn respond(stream: &mut TcpStream, body: &str) {
+fn respond_status(stream: &mut impl Write, status: u16, reason: &str, body: &str) {
     write!(
         stream,
         concat!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n",
+            "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\n",
             "Content-Length: {}\r\nConnection: close\r\n\r\n{}"
         ),
+        status,
+        reason,
         body.len(),
         body
     )
     .unwrap();
+}
+
+fn respond(stream: &mut impl Write, body: &str) {
+    respond_status(stream, 200, "OK", body);
 }
 
 fn mock_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
@@ -96,13 +102,41 @@ fn mock_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
     (format!("http://{address}"), receiver, worker)
 }
 
+fn mock_failing_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        sender.send(read_request(&mut stream)).unwrap();
+        respond_status(&mut stream, 500, "Internal Server Error", "{}");
+    });
+    (format!("http://{address}"), receiver, worker)
+}
+
+fn mock_matrix(path: &PathBuf) -> (Receiver<String>, JoinHandle<()>) {
+    use std::os::unix::net::UnixListener;
+
+    let listener = UnixListener::bind(path).unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream);
+        respond(&mut stream, r#"{"event_id":"$mock"}"#);
+        sender.send(request).unwrap();
+    });
+    (receiver, worker)
+}
+
 fn credentials_and_args(
     directory: &PathBuf,
     frappe_url: &str,
     pancake_url: &str,
 ) -> Vec<String> {
     let credentials_path = directory.join("credentials.json");
+    let matrix_totp_secret = directory.join("matrix-totp-secret");
     credentials(&credentials_path);
+    fs::write(&matrix_totp_secret, "JBSWY3DPEHPK3PXP\n").unwrap();
     let args = vec![
         "--credentials".to_owned(),
         credentials_path.to_string_lossy().into_owned(),
@@ -120,6 +154,12 @@ fn credentials_and_args(
         directory.join("state").to_string_lossy().into_owned(),
         "--webhook-allowed-ips".to_owned(),
         "203.171.22.6".to_owned(),
+        "--matrix-socket".to_owned(),
+        directory.join("matrix.sock").to_string_lossy().into_owned(),
+        "--matrix-totp-secret".to_owned(),
+        matrix_totp_secret.to_string_lossy().into_owned(),
+        "--instance".to_owned(),
+        "test".to_owned(),
     ];
     args
 }
@@ -128,6 +168,8 @@ fn start_service(args: &[String]) -> Child {
     Command::new(BINARY)
         .arg("serve")
         .args(args)
+        .env("NO_PROXY", "localhost,127.0.0.1,::1")
+        .env("no_proxy", "localhost,127.0.0.1,::1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -196,7 +238,9 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
-    assert!(lookup.contains("Authorization: token frappe-key:frappe-secret"));
+    assert!(lookup
+        .to_ascii_lowercase()
+        .contains("authorization: token frappe-key:frappe-secret"));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_conversation_id\":\"conversation-1\""));
     assert!(create.contains("Ada Lovelace"));
@@ -204,6 +248,38 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
     child.kill().unwrap();
     child.wait().unwrap();
     frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn webhook_sync_failure_is_sent_to_message_to_matrix() {
+    let directory = temp_dir("pancake-matrix-alert-test");
+    let (frappe_url, frappe_requests, frappe_worker) = mock_failing_frappe();
+    let matrix_socket = directory.join("matrix.sock");
+    let (matrix_requests, matrix_worker) = mock_matrix(&matrix_socket);
+    let args = credentials_and_args(
+        &directory,
+        &frappe_url,
+        "https://pancake.invalid/api/public_api/v2",
+    );
+    let socket_path = directory.join("webhook.sock");
+    let mut child = start_service(&args);
+    wait_for_socket(&socket_path, &mut child);
+
+    let body = r#"{"data":{"conversation":{"id":"conversation-error"}}}"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+    let frappe_request = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(frappe_request.starts_with("GET /api/resource/CRM%20Lead?filters="));
+
+    let matrix_request = matrix_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matrix_request.starts_with("POST /send HTTP/1.1"));
+    assert!(matrix_request.to_ascii_lowercase().contains("x-totp-code:"));
+    assert!(matrix_request.contains("Pancake to Frappe CRM v16 synchronization failed"));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    frappe_worker.join().unwrap();
+    matrix_worker.join().unwrap();
     fs::remove_dir_all(directory).unwrap();
 }
 

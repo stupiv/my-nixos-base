@@ -1,4 +1,4 @@
-{ curl, fenix, jq, makeRustPlatform, stdenv }:
+{ fenix, makeRustPlatform, stdenv }:
 let
   toolchain = fenix.packages.${stdenv.hostPlatform.system}.complete.withComponents [
     "cargo"
@@ -16,7 +16,6 @@ rustPlatform.buildRustPackage {
   version = "0.1.0";
   src = ./.;
   cargoLock.lockFile = ./Cargo.lock;
-  nativeBuildInputs = [ curl jq ];
   doCheck = true;
   RUSTFLAGS = "-Zcodegen-backend=cranelift";
 }

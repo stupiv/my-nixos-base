@@ -1,15 +1,39 @@
 # Message-to-Matrix
 
-`myOpt.message-to-matrix.<name>` runs a small Rust daemon (`src/main.rs`, built by `package.nix`) that publishes a Unix socket accepting `POST /send` requests and forwards the message body to a fixed Matrix room. A `GET /healthz` endpoint backs the `<serviceName>-ready` oneshot service and the `myOpt.sleep-on-idle` proxy declared by `default.nix`.
+`myOpt.message-to-matrix.<name>` runs an Axum Unix-socket service that accepts `POST /send` requests and forwards their message body to a configured Matrix room. `GET /healthz` backs the generated readiness check and the `myOpt.sleep-on-idle` endpoint.
 
-## Authentication
+## Configuration
 
-Each request must include an `X-Totp-Code` header with a valid RFC 6238 TOTP code (30s step, 6 digits, ±1 step skew) checked against a shared secret. The HMAC-SHA1, SHA-1, base32, and constant-time comparison primitives come from the `hmac`, `sha1`, `base32`, and `constant_time_eq` crates pinned in `Cargo.lock`; only the HOTP/TOTP counter and truncation logic is implemented in `main.rs`.
+Each instance requires an `enable` value, `homeserver-url`, `room-id`, `socket-path`, `sleep-on-idle-id`, unique Squid listener ports, and SOPS credential names. These service options intentionally have no per-instance defaults. For example:
 
-## Credentials
+```nix
+myOpt.message-to-matrix.alerts = {
+  enable = true;
+  homeserver-url = "https://matrix.example.org";
+  room-id = "!room:example.org";
+  socket-path = "/run/message-to-matrix-alerts/message-to-matrix.sock";
+  sleep-on-idle-id = "message-to-matrix-alerts";
+  squid = {
+    http-port = 3128;
+    proxy-port = 3129;
+  };
+  sops = {
+    sopsFile = ./secrets/message-to-matrix.json;
+    username-key = "matrix-username";
+    password-key = "matrix-password";
+    totp-secret-key = "matrix-totp-secret";
+  };
+};
+```
 
-The Matrix username, password, homeserver URL, and TOTP secret are read from `sops-nix` secrets and handed to the service via systemd `LoadCredential` (under `$CREDENTIALS_DIRECTORY`), never environment variables. The daemon re-authenticates (`POST /_matrix/client/v3/login`) on every `/send` call instead of caching a session token, since the service's cgroup may be frozen by `sleep-on-idle` between calls.
+The URL must use HTTPS on port 443 with a DNS hostname. The service runs in a network namespace without direct public egress and sends HTTPS through Squid, whose egress ACL allows only the configured homeserver hostname. The generated Squid health check must succeed before the service starts.
+
+## Authentication and credentials
+
+Every request must include an `X-Totp-Code` header with a valid RFC 6238 code (30-second step, six digits, and one adjacent step of skew), checked against the shared secret. The HMAC-SHA1, SHA-1, base32, and constant-time comparison primitives come from the locked `hmac`, `sha1`, `base32`, and `constant_time_eq` crates; the HOTP/TOTP counter and truncation logic is implemented in `src/main.rs`.
+
+The Matrix username, password, and TOTP secret are read from SOPS and passed through systemd `LoadCredential`, never environment variables. The homeserver URL is a required module option. The daemon re-authenticates with `POST /_matrix/client/v3/login` on each `/send` call rather than caching a session token, because `sleep-on-idle` may freeze its cgroup between calls.
 
 ## Build
 
-`package.nix` builds the daemon with a `fenix`-provided Cranelift codegen backend (`buildType = "debug"`, `doCheck = true`) via `pkgs.callPackage ./package.nix { fenix = inputs.fenix.packages.${pkgs.system}; }`, matching the `fenix` flake input declared in the root `flake.nix`. `Cargo.lock` is checked in so the build is fully reproducible from `cargoLock.lockFile` without a network-resolved vendor hash.
+`package.nix` builds with the pinned Fenix nightly toolchain and Cranelift codegen backend (`buildType = "debug"`, `doCheck = true`). Axum 0.8.9 requires Rust 1.80; Reqwest 0.12.23 requires Rust 1.64. The pinned Fenix toolchain is nightly and includes the Cranelift preview component.

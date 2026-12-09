@@ -1,12 +1,25 @@
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::Router;
+use base32::Alphabet;
+use hmac::{Hmac, Mac};
+use reqwest::{Client, Url};
+use serde_json::{json, Map, Value};
+use sha1::Sha1;
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::fs;
+use std::net::IpAddr;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc::SyncSender;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::net::UnixListener;
+use tokio::sync::mpsc::{self, Sender};
+
+type HmacSha1 = Hmac<Sha1>;
 
 const MAX_BODY: usize = 1_048_576;
 
@@ -20,6 +33,9 @@ struct Settings {
     socket_path: PathBuf,
     state_dir: PathBuf,
     webhook_allowed_ips: Vec<String>,
+    matrix_socket_path: PathBuf,
+    matrix_totp_secret: PathBuf,
+    instance: String,
 }
 
 #[derive(Clone)]
@@ -30,6 +46,19 @@ struct Credentials {
     frappe_api_secret: String,
 }
 
+#[derive(Clone)]
+struct MatrixNotifier {
+    client: Client,
+    totp_key: Vec<u8>,
+    instance: String,
+}
+
+#[derive(Clone)]
+struct AppState {
+    settings: Settings,
+    sender: Sender<Value>,
+}
+
 fn setting(args: &[String], key: &str) -> Result<String, String> {
     args.windows(2)
         .find(|pair| pair[0] == key)
@@ -38,126 +67,211 @@ fn setting(args: &[String], key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("missing required flag {key}"))
 }
 
-fn jq(input: &str, expression: &str, args: &[(&str, &str)]) -> Result<String, String> {
-    let mut command = Command::new("jq");
-    command.arg("-r").arg("-c");
-    for (key, value) in args {
-        command.args(["--arg", *key, *value]);
-    }
-    command
-        .arg(expression)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("could not start jq: {error}"))?;
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .map_err(|error| error.to_string())?;
-    let output = child
-        .wait_with_output()
-        .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr)
-            .trim()
-            .to_owned());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .trim_end()
-        .to_owned())
+fn json_credential(value: &Value, key: &str) -> Result<String, String> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("missing credential {key}"))
 }
 
 fn read_credentials(path: &Path) -> Result<Credentials, String> {
-    let data = fs::read_to_string(path)
-        .map_err(|error| format!("could not read credentials: {error}"))?;
-    let get = |key: &str| -> Result<String, String> {
-        let value = jq(&data, ".[$key] // empty", &[("key", key)])?;
-        if value.is_empty() {
-            Err(format!("missing credential {key}"))
-        } else {
-            Ok(value)
-        }
-    };
-
+    let data = fs::read(path).map_err(|_| "could not read credentials".to_owned())?;
+    let value: Value = serde_json::from_slice(&data)
+        .map_err(|_| "credentials must contain valid JSON".to_owned())?;
     Ok(Credentials {
-        pancake_page_id: get("pancake_page_id")?,
-        pancake_page_access_token: get("pancake_page_access_token")?,
-        frappe_api_key: get("frappe_api_key")?,
-        frappe_api_secret: get("frappe_api_secret")?,
+        pancake_page_id: json_credential(&value, "pancake_page_id")?,
+        pancake_page_access_token: json_credential(&value, "pancake_page_access_token")?,
+        frappe_api_key: json_credential(&value, "frappe_api_key")?,
+        frappe_api_secret: json_credential(&value, "frappe_api_secret")?,
     })
 }
 
-fn curl_escape(value: &str) -> String {
-    format!(
-        "\"{}\"",
-        value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n")
-            .replace('\r', "\\r")
+fn base32_decode(input: &str) -> Option<Vec<u8>> {
+    let cleaned: String = input
+        .chars()
+        .filter(|character| !character.is_whitespace() && *character != '=')
+        .map(|character| character.to_ascii_uppercase())
+        .collect();
+    base32::decode(Alphabet::Rfc4648 { padding: false }, &cleaned)
+}
+
+fn hotp(key: &[u8], counter: u64, digits: u32) -> String {
+    let mut mac = HmacSha1::new_from_slice(key).expect("HMAC accepts keys of any length");
+    mac.update(&counter.to_be_bytes());
+    let digest = mac.finalize().into_bytes();
+    let offset = (digest[19] & 0x0f) as usize;
+    let truncated = u32::from_be_bytes([
+        digest[offset],
+        digest[offset + 1],
+        digest[offset + 2],
+        digest[offset + 3],
+    ]) & 0x7fffffff;
+    let code = truncated % 10u32.pow(digits);
+    format!("{:0width$}", code, width = digits as usize)
+}
+
+fn totp(key: &[u8], time: u64, step: u64, digits: u32) -> String {
+    hotp(key, time / step, digits)
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+impl MatrixNotifier {
+    fn new(socket_path: &Path, secret_path: &Path, instance: String) -> Result<Self, String> {
+        let secret = fs::read_to_string(secret_path)
+            .map_err(|_| "could not read the Matrix TOTP credential".to_owned())?;
+        let totp_key = base32_decode(secret.trim())
+            .filter(|key| !key.is_empty())
+            .ok_or_else(|| "Matrix TOTP credential is empty or not valid base32".to_owned())?;
+        let client = Client::builder()
+            .unix_socket(socket_path)
+            .timeout(Duration::from_secs(10))
+            .build()
+            .map_err(|_| "could not initialize the Matrix socket client".to_owned())?;
+        Ok(Self {
+            client,
+            totp_key,
+            instance,
+        })
+    }
+
+    async fn send(&self, message: &str) -> Result<(), String> {
+        let code = totp(&self.totp_key, now_seconds(), 30, 6);
+        let response = self
+            .client
+            .post("http://localhost/send")
+            .header("X-Totp-Code", code)
+            .body(message.to_owned())
+            .send()
+            .await
+            .map_err(|_| "could not reach message-to-matrix".to_owned())?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "message-to-matrix returned HTTP {}",
+                response.status().as_u16()
+            ));
+        }
+        Ok(())
+    }
+
+    async fn report(&self, operation: &str, error: &str) {
+        let message = format!(
+            "Pancake to Frappe CRM v16 synchronization failed for {} during {operation}: {error}",
+            self.instance
+        );
+        eprintln!("{message}");
+        if let Err(notification_error) = self.send(&message).await {
+            eprintln!("Matrix error notification failed: {notification_error}");
+        }
+    }
+}
+
+async fn send_request(
+    client: &Client,
+    method: Method,
+    url: &str,
+    auth: Option<&str>,
+    body: Option<&Value>,
+) -> Result<Vec<u8>, String> {
+    let mut request = client
+        .request(method, url)
+        .header(header::ACCEPT, "application/json");
+    if let Some(auth) = auth {
+        request = request.header(header::AUTHORIZATION, auth);
+    }
+    if let Some(body) = body {
+        let encoded = serde_json::to_vec(body)
+            .map_err(|_| "could not encode a JSON request body".to_owned())?;
+        request = request
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(encoded);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "remote HTTP request failed".to_owned())?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("remote HTTP request failed with HTTP {}", status.as_u16()));
+    }
+    response
+        .bytes()
+        .await
+        .map(|body| body.to_vec())
+        .map_err(|_| "could not read the remote HTTP response".to_owned())
+}
+
+fn parse_json_response(body: &[u8]) -> Result<Value, String> {
+    serde_json::from_slice(body).map_err(|_| "remote response was invalid JSON".to_owned())
+}
+
+fn json_path<'a>(mut value: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    for component in path {
+        value = if let Some(array) = value.as_array() {
+            array.get(component.parse::<usize>().ok()?)?
+        } else {
+            value.get(*component)?
+        };
+    }
+    Some(value)
+}
+
+fn value_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(value) if !value.trim().is_empty() => Some(value.to_owned()),
+        Value::Number(value) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
+fn first_string(record: &Value, paths: &[&[&str]]) -> Option<String> {
+    paths
+        .iter()
+        .find_map(|path| json_path(record, path).and_then(value_string))
+}
+
+fn conversation_id(record: &Value) -> Option<String> {
+    first_string(
+        record,
+        &[
+            &["id"],
+            &["conversation_id"],
+            &["conversation", "id"],
+            &["data", "conversation", "id"],
+            &["data", "id"],
+        ],
     )
 }
 
-fn request(
-    url: &str,
-    method: &str,
-    auth: Option<&str>,
-    body: Option<&str>,
-) -> Result<String, String> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let path = env::temp_dir().join(format!(
-        "pancake-crm-{stamp}-{}.conf",
-        std::process::id()
-    ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)
-        .map_err(|error| error.to_string())?;
-
-    writeln!(file, "url = {}", curl_escape(url)).map_err(|error| error.to_string())?;
-    writeln!(file, "request = {}", curl_escape(method))
-        .map_err(|error| error.to_string())?;
-    if let Some(auth) = auth {
-        writeln!(file, "header = {}", curl_escape(&format!("Authorization: {auth}")))
-            .map_err(|error| error.to_string())?;
+fn pancake_url(
+    settings: &Settings,
+    credentials: &Credentials,
+    since: u64,
+    last_conversation_id: &str,
+) -> Result<Url, String> {
+    let endpoint = format!(
+        "{}/pages/{}/conversations",
+        settings.pancake_url.trim_end_matches('/'),
+        uri(&credentials.pancake_page_id)
+    );
+    let mut url = Url::parse(&endpoint).map_err(|_| "invalid Pancake API URL".to_owned())?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("since", &since.to_string());
+        query.append_pair("order_by", "updated_at");
+        if !last_conversation_id.is_empty() {
+            query.append_pair("last_conversation_id", last_conversation_id);
+        }
+        query.append_pair("page_access_token", &credentials.pancake_page_access_token);
     }
-    writeln!(file, "header = {}", curl_escape("Accept: application/json"))
-        .map_err(|error| error.to_string())?;
-    if let Some(body) = body {
-        writeln!(file, "header = {}", curl_escape("Content-Type: application/json"))
-            .map_err(|error| error.to_string())?;
-        writeln!(file, "data = {}", curl_escape(body)).map_err(|error| error.to_string())?;
-    }
-    drop(file);
-
-    let output = Command::new("curl")
-        .args([
-            "--config",
-            path.to_str().unwrap(),
-            "--silent",
-            "--show-error",
-            "--fail-with-body",
-            "--max-time",
-            "60",
-        ])
-        .output()
-        .map_err(|error| format!("could not start curl: {error}"));
-    let _ = fs::remove_file(path);
-    let output = output?;
-    if !output.status.success() {
-        return Err("remote request failed".to_owned());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(url)
 }
 
 fn uri(value: &str) -> String {
@@ -173,106 +287,141 @@ fn uri(value: &str) -> String {
         .collect()
 }
 
-fn save_cursor(state: &Path, timestamp: u64) -> Result<(), String> {
-    let temp = state.join("cursor.tmp");
-    fs::write(&temp, timestamp.to_string()).map_err(|error| error.to_string())?;
-    fs::rename(temp, state.join("cursor")).map_err(|error| error.to_string())
-}
-
-fn now_seconds() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-}
-
-fn sync_record(
+async fn sync_record(
     settings: &Settings,
     credentials: &Credentials,
-    record: &str,
+    client: &Client,
+    record: &Value,
 ) -> Result<String, String> {
-    let id = jq(
-        record,
-        concat!(
-            ".id // .conversation_id // .conversation.id // ",
-            ".data.conversation.id // .data.id // empty | tostring"
-        ),
-        &[],
-    )?;
-    if id.is_empty() || id == "null" {
-        return Err("Pancake record has no conversation id".to_owned());
-    }
-
-    let filters = jq(
-        record,
-        "[[$field, \"=\", $id]]",
-        &[("field", &settings.external_id_field), ("id", &id)],
-    )?;
-    let query = format!(
-        "{}/api/resource/{}?filters={}&fields={}&limit_page_length=1",
+    let id = conversation_id(record)
+        .filter(|id| !id.is_empty() && id != "null")
+        .ok_or_else(|| "Pancake record has no conversation id".to_owned())?;
+    let filters = json!([[settings.external_id_field, "=", id]]);
+    let filters = serde_json::to_string(&filters)
+        .map_err(|_| "could not encode the Frappe filter".to_owned())?;
+    let lookup_endpoint = format!(
+        "{}/api/resource/{}",
         settings.frappe_url.trim_end_matches('/'),
-        uri(&settings.doctype),
-        uri(&filters),
-        uri("[\"name\"]")
+        uri(&settings.doctype)
     );
+    let mut lookup_url = Url::parse(&lookup_endpoint)
+        .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
+    lookup_url
+        .query_pairs_mut()
+        .append_pair("filters", &filters)
+        .append_pair("fields", "[\"name\"]")
+        .append_pair("limit_page_length", "1");
+
     let frappe_auth = format!(
         "token {}:{}",
         credentials.frappe_api_key, credentials.frappe_api_secret
     );
-    let found = request(&query, "GET", Some(&frappe_auth), None)?;
-    let name = jq(&found, ".data[0].name // empty", &[])?;
-    let payload = jq(
+    let found = send_request(
+        client,
+        Method::GET,
+        lookup_url.as_str(),
+        Some(&frappe_auth),
+        None,
+    )
+    .await?;
+    let found = parse_json_response(&found)?;
+    let name = json_path(&found, &["data", "0", "name"])
+        .and_then(value_string)
+        .unwrap_or_default();
+
+    let first_name = first_string(
         record,
-        concat!(
-            "{($field): ($id|tostring), ",
-            "first_name: (.page_customer.name // .customer.name // .customer_name // ",
-            ".from.name // .message.from.name // \"Pancake contact\"), ",
-            "email: (.page_customer.email // .customer.email // .email // \"\"), ",
-            "mobile_no: (.page_customer.phone_number // .customer.phone_number // ",
-            ".customer.phone // .phone // .recent_phone_numbers[0] // \"\"), ",
-            "source: \"Pancake\"} | with_entries(select(.value != null and .value != \"\"))"
-        ),
-        &[("field", &settings.external_id_field), ("id", &id)],
-    )?;
-    let url = if name.is_empty() {
-        format!(
-            "{}/api/resource/{}",
-            settings.frappe_url.trim_end_matches('/'),
-            uri(&settings.doctype)
+        &[
+            &["page_customer", "name"],
+            &["customer", "name"],
+            &["customer_name"],
+            &["from", "name"],
+            &["message", "from", "name"],
+        ],
+    )
+    .unwrap_or_else(|| "Pancake contact".to_owned());
+    let email = first_string(
+        record,
+        &[
+            &["page_customer", "email"],
+            &["customer", "email"],
+            &["email"],
+        ],
+    );
+    let mobile = first_string(
+        record,
+        &[
+            &["page_customer", "phone_number"],
+            &["customer", "phone_number"],
+            &["customer", "phone"],
+            &["phone"],
+            &["recent_phone_numbers", "0"],
+        ],
+    );
+    let mut payload = Map::new();
+    payload.insert(
+        settings.external_id_field.clone(),
+        Value::String(id.clone()),
+    );
+    payload.insert("first_name".to_owned(), Value::String(first_name));
+    if let Some(email) = email {
+        payload.insert("email".to_owned(), Value::String(email));
+    }
+    if let Some(mobile) = mobile {
+        payload.insert("mobile_no".to_owned(), Value::String(mobile));
+    }
+    payload.insert("source".to_owned(), Value::String("Pancake".to_owned()));
+
+    let (method, endpoint) = if name.is_empty() {
+        (
+            Method::POST,
+            format!(
+                "{}/api/resource/{}",
+                settings.frappe_url.trim_end_matches('/'),
+                uri(&settings.doctype)
+            ),
         )
     } else {
-        format!(
-            "{}/api/resource/{}/{}",
-            settings.frappe_url.trim_end_matches('/'),
-            uri(&settings.doctype),
-            uri(&name)
+        (
+            Method::PUT,
+            format!(
+                "{}/api/resource/{}/{}",
+                settings.frappe_url.trim_end_matches('/'),
+                uri(&settings.doctype),
+                uri(&name)
+            ),
         )
     };
-    let method = if name.is_empty() { "POST" } else { "PUT" };
-    request(&url, method, Some(&frappe_auth), Some(&payload))?;
+    send_request(
+        client,
+        method,
+        &endpoint,
+        Some(&frappe_auth),
+        Some(&Value::Object(payload)),
+    )
+    .await?;
     Ok(id)
 }
 
-fn pancake_url(settings: &Settings, credentials: &Credentials, path: &str) -> String {
-    format!(
-        "{}/pages/{}/conversations{}page_access_token={}",
-        settings.pancake_url.trim_end_matches('/'),
-        uri(&credentials.pancake_page_id),
-        path,
-        uri(&credentials.pancake_page_access_token)
-    )
-}
-
-fn check_pancake_success(response: &str) -> Result<(), String> {
-    let success = jq(response, "if .success == false then false else true end", &[])?;
-    if success == "false" {
+fn check_pancake_success(response: &Value) -> Result<(), String> {
+    if response.get("success") == Some(&Value::Bool(false)) {
         Err("Pancake API returned success=false".to_owned())
     } else {
         Ok(())
     }
 }
 
-fn repair(settings: &Settings, credentials: &Credentials) -> Result<(), String> {
+fn save_cursor(state: &Path, timestamp: u64) -> Result<(), String> {
+    let temp = state.join("cursor.tmp");
+    fs::write(&temp, timestamp.to_string()).map_err(|error| error.to_string())?;
+    fs::rename(temp, state.join("cursor")).map_err(|error| error.to_string())
+}
+
+async fn repair(
+    settings: &Settings,
+    credentials: &Credentials,
+    client: &Client,
+) -> Result<(), String> {
     fs::create_dir_all(&settings.state_dir).map_err(|error| error.to_string())?;
     let cursor = fs::read_to_string(settings.state_dir.join("cursor")).unwrap_or_default();
     let since = cursor
@@ -284,59 +433,56 @@ fn repair(settings: &Settings, credentials: &Credentials) -> Result<(), String> 
     let mut last_conversation_id = String::new();
 
     loop {
-        let mut query = format!("?since={since}&order_by=updated_at");
-        if !last_conversation_id.is_empty() {
-            query.push_str(&format!(
-                "&last_conversation_id={}",
-                uri(&last_conversation_id)
-            ));
-        }
-        query.push('&');
-
-        let response = request(&pancake_url(settings, credentials, &query), "GET", None, None)?;
+        let url = pancake_url(settings, credentials, since, &last_conversation_id)?;
+        let response = send_request(client, Method::GET, url.as_str(), None, None).await?;
+        let response = parse_json_response(&response)?;
         check_pancake_success(&response)?;
-        let records = jq(&response, ".conversations // []", &[])?;
-        let count = jq(&records, "length", &[])?
-            .parse::<usize>()
-            .map_err(|error| error.to_string())?;
-        if count == 0 {
+        let records = response
+            .get("conversations")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if records.is_empty() {
             break;
         }
-        for index in 0..count {
-            let record = jq(&records, ".[($i|tonumber)]", &[("i", &index.to_string())])?;
-            sync_record(settings, credentials, &record)?;
+        for record in &records {
+            sync_record(settings, credentials, client, record).await?;
         }
-        if count < 60 {
+        if records.len() < 60 {
             break;
         }
 
-        let next = jq(&records, ".[length - 1].id // empty", &[])?;
-        if next.is_empty() || next == last_conversation_id {
+        let next = records
+            .last()
+            .and_then(conversation_id)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "Pancake pagination record has no conversation id".to_owned())?;
+        if next == last_conversation_id {
             return Err("Pancake pagination did not advance".to_owned());
         }
         last_conversation_id = next;
-        std::thread::sleep(Duration::from_millis(250));
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
 
     save_cursor(&settings.state_dir, started_at)
 }
 
-fn ip_allowed(ip: std::net::IpAddr, configured: &str) -> bool {
+fn ip_allowed(ip: IpAddr, configured: &str) -> bool {
     let Some((network, prefix)) = configured.split_once('/') else {
-        return configured.parse::<std::net::IpAddr>().ok() == Some(ip);
+        return configured.parse::<IpAddr>().ok() == Some(ip);
     };
-    let Ok(network) = network.parse::<std::net::IpAddr>() else {
+    let Ok(network) = network.parse::<IpAddr>() else {
         return false;
     };
     let Ok(prefix) = prefix.parse::<u8>() else {
         return false;
     };
     match (ip, network) {
-        (std::net::IpAddr::V4(ip), std::net::IpAddr::V4(network)) if prefix <= 32 => {
+        (IpAddr::V4(ip), IpAddr::V4(network)) if prefix <= 32 => {
             let mask = u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0);
             u32::from(ip) & mask == u32::from(network) & mask
         }
-        (std::net::IpAddr::V6(ip), std::net::IpAddr::V6(network)) if prefix <= 128 => {
+        (IpAddr::V6(ip), IpAddr::V6(network)) if prefix <= 128 => {
             let mask = u128::MAX.checked_shl(128 - u32::from(prefix)).unwrap_or(0);
             u128::from(ip) & mask == u128::from(network) & mask
         }
@@ -344,235 +490,256 @@ fn ip_allowed(ip: std::net::IpAddr, configured: &str) -> bool {
     }
 }
 
-fn header<'a>(headers: &'a str, key: &str) -> Option<&'a str> {
-    headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        if name.eq_ignore_ascii_case(key) {
-            Some(value.trim())
-        } else {
-            None
-        }
-    })
+fn json_response(status: StatusCode, body: Value) -> Response {
+    let mut response = (status, body.to_string()).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/json"),
+    );
+    response
 }
 
-fn respond(stream: &mut UnixStream, status: &str, body: &str) -> std::io::Result<()> {
-    write!(
-        stream,
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
+async fn readiness() -> Response {
+    json_response(StatusCode::OK, json!({"ready": true}))
 }
 
-fn handle(
-    mut stream: UnixStream,
-    settings: &Settings,
-    sender: &SyncSender<String>,
-) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(|error| error.to_string())?;
-    let mut request_data = Vec::new();
-    let mut buffer = [0u8; 8192];
-    let mut header_end = None;
-    let mut expected = 0usize;
-
-    loop {
-        let count = stream
-            .read(&mut buffer)
-            .map_err(|error| error.to_string())?;
-        if count == 0 {
-            break;
-        }
-        request_data.extend_from_slice(&buffer[..count]);
-        if request_data.len() > MAX_BODY + 16384 {
-            let _ = respond(&mut stream, "413 Payload Too Large", "{}");
-            return Ok(());
-        }
-        if header_end.is_none() {
-            if let Some(position) = request_data
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-            {
-                header_end = Some(position + 4);
-                let head = String::from_utf8_lossy(&request_data[..position]);
-                expected = match header(&head, "content-length").unwrap_or("0").parse::<usize>() {
-                    Ok(length) if length <= MAX_BODY => length,
-                    _ => {
-                        let _ = respond(&mut stream, "413 Payload Too Large", "{}");
-                        return Ok(());
-                    }
-                };
-            }
-        }
-        if header_end
-            .map(|end| request_data.len() >= end + expected)
-            .unwrap_or(false)
-        {
-            break;
-        }
+fn normalize_webhook(payload: &Value) -> Option<Value> {
+    let conversation = json_path(payload, &["data", "conversation"])
+        .or_else(|| json_path(payload, &["conversation"]))
+        .or_else(|| json_path(payload, &["data"]))
+        .unwrap_or(payload);
+    let mut record = conversation.as_object()?.clone();
+    if let Some(message) = json_path(payload, &["data", "message"])
+        .or_else(|| json_path(payload, &["message"]))
+        .or_else(|| conversation.get("message"))
+    {
+        record.insert("message".to_owned(), message.clone());
     }
+    Some(Value::Object(record))
+}
 
-    let Some(end) = header_end else {
-        let _ = respond(&mut stream, "400 Bad Request", "{}");
-        return Ok(());
-    };
-    let head = String::from_utf8_lossy(&request_data[..end - 4]);
-    let first = head.lines().next().unwrap_or("");
-    let (method, path) = match first.split_whitespace().collect::<Vec<_>>().as_slice() {
-        [method, path, _] => (*method, *path),
-        _ => {
-            let _ = respond(&mut stream, "400 Bad Request", "{}");
-            return Ok(());
-        }
-    };
-
-    if method == "GET" && path == "/healthz/readiness" {
-        let _ = respond(&mut stream, "200 OK", "{\"ready\":true}");
-        return Ok(());
-    }
-    if method != "POST" || path != "/webhook" {
-        let _ = respond(&mut stream, "404 Not Found", "{}");
-        return Ok(());
-    }
-
-    let source = header(&head, "x-forwarded-for")
+async fn webhook(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let source = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
         .and_then(|value| value.rsplit(',').next())
         .map(str::trim)
-        .and_then(|value| value.parse::<std::net::IpAddr>().ok());
+        .and_then(|value| value.parse::<IpAddr>().ok());
     if !source
         .map(|ip| {
-            settings
+            state
+                .settings
                 .webhook_allowed_ips
                 .iter()
                 .any(|allowed| ip_allowed(ip, allowed))
         })
         .unwrap_or(false)
     {
-        let _ = respond(&mut stream, "403 Forbidden", "{}");
-        return Ok(());
-    }
-    if expected > MAX_BODY || request_data.len() < end + expected {
-        let _ = respond(&mut stream, "400 Bad Request", "{}");
-        return Ok(());
+        return json_response(StatusCode::FORBIDDEN, json!({}));
     }
 
-    let body = String::from_utf8_lossy(&request_data[end..end + expected]).to_string();
-    let record = jq(
-        &body,
-        "(.data.conversation // .conversation // .data // .) as $conversation | $conversation + {message: (.data.message // .message // $conversation.message)}",
-        &[],
-    )?;
-    match sender.try_send(record) {
-        Ok(()) => {
-            let _ = respond(&mut stream, "200 OK", "{\"accepted\":true}");
-        }
-        Err(_) => {
-            let _ = respond(&mut stream, "503 Service Unavailable", "{}");
-        }
+    let payload: Value = match serde_json::from_slice(&body) {
+        Ok(payload) => payload,
+        Err(_) => return json_response(StatusCode::BAD_REQUEST, json!({})),
+    };
+    let Some(record) = normalize_webhook(&payload) else {
+        return json_response(StatusCode::BAD_REQUEST, json!({}));
+    };
+    match state.sender.try_send(record) {
+        Ok(()) => json_response(StatusCode::OK, json!({"accepted": true})),
+        Err(_) => json_response(StatusCode::SERVICE_UNAVAILABLE, json!({})),
     }
-    Ok(())
 }
 
-fn serve(settings: &Settings, credentials: &Credentials) -> Result<(), String> {
+async fn serve(
+    settings: &Settings,
+    credentials: &Credentials,
+    http_client: &Client,
+    notifier: &MatrixNotifier,
+) -> Result<(), String> {
     fs::create_dir_all(&settings.state_dir).map_err(|error| error.to_string())?;
+    if let Some(parent) = settings.socket_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
     if settings.socket_path.exists() {
-        fs::remove_file(&settings.socket_path).map_err(|error| error.to_string())?;
+        fs::remove_file(&settings.socket_path)
+            .map_err(|_| format!("could not remove stale socket {}", settings.socket_path.display()))?;
     }
     let listener = UnixListener::bind(&settings.socket_path)
-        .map_err(|error| format!("could not bind webhook socket: {error}"))?;
-    fs::set_permissions(&settings.socket_path, fs::Permissions::from_mode(0o660))
-        .map_err(|error| error.to_string())?;
-    let (sender, receiver) = std::sync::mpsc::sync_channel::<String>(256);
+        .map_err(|_| format!("could not bind webhook socket {}", settings.socket_path.display()))?;
+    fs::set_permissions(
+        &settings.socket_path,
+        fs::Permissions::from_mode(0o660),
+    )
+    .map_err(|_| format!("could not set webhook socket permissions {}", settings.socket_path.display()))?;
+
+    let (sender, mut receiver) = mpsc::channel::<Value>(256);
     let worker_settings = settings.clone();
     let worker_credentials = credentials.clone();
-
-    std::thread::spawn(move || {
-        for record in receiver {
-            if let Err(error) = sync_record(&worker_settings, &worker_credentials, &record) {
-                eprintln!("webhook synchronization failed: {error}");
+    let worker_client = http_client.clone();
+    let worker_notifier = notifier.clone();
+    tokio::spawn(async move {
+        while let Some(record) = receiver.recv().await {
+            if let Err(error) =
+                sync_record(&worker_settings, &worker_credentials, &worker_client, &record).await
+            {
+                let operation = conversation_id(&record)
+                    .map(|id| format!("webhook processing for conversation {id}"))
+                    .unwrap_or_else(|| "webhook processing".to_owned());
+                worker_notifier.report(&operation, &error).await;
             }
         }
     });
 
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                if let Err(error) = handle(stream, settings, &sender) {
-                    eprintln!("webhook request failed: {error}");
-                }
+    let state = Arc::new(AppState {
+        settings: settings.clone(),
+        sender,
+    });
+    let app = Router::new()
+        .route("/healthz/readiness", get(readiness))
+        .route("/webhook", post(webhook))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .with_state(state);
+    axum::serve(listener, app)
+        .await
+        .map_err(|_| "Pancake webhook server stopped unexpectedly".to_owned())
+}
+
+fn load_settings(args: &[String]) -> Result<Settings, String> {
+    Ok(Settings {
+        credentials: PathBuf::from(setting(args, "--credentials")?),
+        pancake_url: setting(args, "--pancake-url")?,
+        frappe_url: setting(args, "--frappe-url")?,
+        doctype: setting(args, "--doctype")?,
+        external_id_field: setting(args, "--external-id-field")?,
+        socket_path: PathBuf::from(setting(args, "--socket-path")?),
+        state_dir: PathBuf::from(setting(args, "--state-dir")?),
+        webhook_allowed_ips: setting(args, "--webhook-allowed-ips")?
+            .split(',')
+            .map(str::to_owned)
+            .collect(),
+        matrix_socket_path: PathBuf::from(setting(args, "--matrix-socket")?),
+        matrix_totp_secret: PathBuf::from(setting(args, "--matrix-totp-secret")?),
+        instance: setting(args, "--instance")?,
+    })
+}
+
+async fn run() -> Result<(), String> {
+    let mut args = env::args().skip(1);
+    let mode = args
+        .next()
+        .ok_or_else(|| "missing mode: serve or repair".to_owned())?;
+    let args: Vec<String> = args.collect();
+    let settings = load_settings(&args)?;
+    let credentials = read_credentials(&settings.credentials)?;
+    let http_client = Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|_| "could not initialize the HTTP client".to_owned())?;
+    let notifier = MatrixNotifier::new(
+        &settings.matrix_socket_path,
+        &settings.matrix_totp_secret,
+        settings.instance.clone(),
+    )?;
+
+    match mode.as_str() {
+        "serve" => serve(&settings, &credentials, &http_client, &notifier).await,
+        "repair" => match repair(&settings, &credentials, &http_client).await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                notifier.report("scheduled repair", &error).await;
+                Err(error)
             }
-            Err(error) => eprintln!("webhook accept failed: {error}"),
-        }
+        },
+        _ => Err("expected mode: serve or repair".to_owned()),
     }
-    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{check_pancake_success, header, ip_allowed, setting, uri};
+    use super::{
+        check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
+        normalize_webhook, setting, totp, uri,
+    };
+    use serde_json::json;
+    use std::net::IpAddr;
 
     #[test]
     fn flags_have_no_defaults() {
         assert!(setting(&[], "--socket-path").is_err());
         assert!(setting(&["--socket-path".into()], "--socket-path").is_err());
-        assert!(setting(&["--socket-path".into(), "--state-dir".into()], "--socket-path").is_err());
+        assert!(setting(
+            &["--socket-path".into(), "--state-dir".into()],
+            "--socket-path"
+        )
+        .is_err());
+        assert!(load_settings(&[]).is_err());
     }
 
     #[test]
     fn api_failure_is_not_treated_as_success() {
-        assert!(check_pancake_success(r#"{"success":false}"#).is_err());
-        assert!(check_pancake_success(r#"{"success":true}"#).is_ok());
+        assert!(check_pancake_success(&json!({"success": false})).is_err());
+        assert!(check_pancake_success(&json!({"success": true})).is_ok());
     }
 
     #[test]
-    fn uri_encodes_query_values() {
+    fn uri_encodes_path_values() {
         assert_eq!(uri("a b/c"), "a%20b%2Fc");
     }
 
     #[test]
     fn ip_allowlist_matches_addresses_and_networks() {
-        assert!(ip_allowed("203.171.22.6".parse().unwrap(), "203.171.22.0/24"));
-        assert!(!ip_allowed("203.171.23.6".parse().unwrap(), "203.171.22.0/24"));
-        assert!(ip_allowed("2001:db8::1".parse().unwrap(), "2001:db8::/32"));
+        assert!(ip_allowed(
+            "203.171.22.6".parse::<IpAddr>().unwrap(),
+            "203.171.22.0/24"
+        ));
+        assert!(!ip_allowed(
+            "203.171.23.6".parse::<IpAddr>().unwrap(),
+            "203.171.22.0/24"
+        ));
+        assert!(ip_allowed(
+            "2001:db8::1".parse::<IpAddr>().unwrap(),
+            "2001:db8::/32"
+        ));
     }
 
     #[test]
-    fn header_lookup_is_case_insensitive() {
+    fn webhook_data_is_normalized() {
+        let payload = json!({
+            "data": {
+                "conversation": {"id": "conversation-1"},
+                "message": {"text": "hello"}
+            }
+        });
+        let normalized = normalize_webhook(&payload).unwrap();
+        assert_eq!(conversation_id(&normalized).as_deref(), Some("conversation-1"));
+        assert_eq!(json_path(&normalized, &["message", "text"]), Some(&json!("hello")));
+    }
+
+    #[test]
+    fn field_mapping_uses_candidate_paths() {
+        let record = json!({"page_customer": {"name": "Ada"}, "email": "ada@example.com"});
         assert_eq!(
-            header("Host: local\r\nauthorization: Bearer x\r\n", "Authorization"),
-            Some("Bearer x")
+            first_string(&record, &[&["page_customer", "name"], &["customer_name"]]).as_deref(),
+            Some("Ada")
         );
+        assert_eq!(first_string(&record, &[&["email"]]).as_deref(), Some("ada@example.com"));
     }
-}
 
-fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1);
-    let mode = args.next().ok_or_else(|| "missing mode: serve or repair".to_owned())?;
-    let args: Vec<String> = args.collect();
-    let settings = Settings {
-        credentials: PathBuf::from(setting(&args, "--credentials")?),
-        pancake_url: setting(&args, "--pancake-url")?,
-        frappe_url: setting(&args, "--frappe-url")?,
-        doctype: setting(&args, "--doctype")?,
-        external_id_field: setting(&args, "--external-id-field")?,
-        socket_path: PathBuf::from(setting(&args, "--socket-path")?),
-        state_dir: PathBuf::from(setting(&args, "--state-dir")?),
-        webhook_allowed_ips: setting(&args, "--webhook-allowed-ips")?
-            .split(',')
-            .map(str::to_owned)
-            .collect(),
-    };
-    let credentials = read_credentials(&settings.credentials)?;
-    match mode.as_str() {
-        "serve" => serve(&settings, &credentials),
-        "repair" => repair(&settings, &credentials),
-        _ => Err("expected mode: serve or repair".to_owned()),
-    }
-}
-
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("{error}");
-        std::process::exit(1);
+    #[test]
+    fn totp_generates_the_expected_six_digit_code() {
+        assert_eq!(totp(b"Hello!\xde\xad\xbe\xef", 1700000000, 30, 6), "324550");
     }
 }

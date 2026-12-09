@@ -3,16 +3,48 @@
   lib,
   pkgs,
   inputs,
+  utils,
   ...
 }:
 with lib; let
-  outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.message-to-matrix;
+  instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.message-to-matrix or {});
   defaultPackage = pkgs.callPackage ./package.nix {
     fenix = inputs.fenix.packages.${pkgs.system};
   };
+  hostFromUrl = url:
+    let
+      match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
+    in
+      if match == null then null else builtins.elemAt match 0;
+  validEgressUrl = url: let
+    host = hostFromUrl url;
+    normalizedHost = if host == null then null else removeSuffix "." (toLower host);
+  in
+    normalizedHost != null && normalizedHost != "localhost" && builtins.match ".*[A-Za-z].*" host != null;
 in {
   options.myOpt.message-to-matrix = mkOption {
+    description = "TOTP-authenticated Matrix message services with Squid-restricted HTTPS egress.";
+    example = literalExpression ''
+      {
+        alerts = {
+          enable = true;
+          homeserver-url = "https://matrix.example.org";
+          room-id = "!room:example.org";
+          socket-path = "/run/message-to-matrix-alerts/message-to-matrix.sock";
+          sleep-on-idle-id = "message-to-matrix-alerts";
+          squid = {
+            http-port = 3128;
+            proxy-port = 3129;
+          };
+          sops = {
+            sopsFile = ./secrets/message-to-matrix.json;
+            username-key = "matrix-username";
+            password-key = "matrix-password";
+            totp-secret-key = "matrix-totp-secret";
+          };
+        };
+      }
+    '';
     default = {};
     type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
       cfg = innerArgs.config;
@@ -20,147 +52,221 @@ in {
       options = {
         enable = mkOption {
           type = types.bool;
-          default = true;
+          description = "Enable this Matrix message service.";
+          example = true;
+        };
+        homeserver-url = mkOption {
+          type = types.singleLineStr;
+          description = "HTTPS URL on port 443 with a DNS hostname; Squid restricts egress to this homeserver.";
+          example = "https://matrix.example.org";
         };
         room-id = mkOption {
           type = types.singleLineStr;
+          description = "Matrix room ID that receives messages from this service.";
+          example = "!room:example.org";
         };
         serviceName = mkOption {
           type = types.singleLineStr;
-          default = "message-to-matrix-${name}";
           readOnly = true;
+          description = "Generated systemd service name for this message-to-matrix instance.";
+          example = "message-to-matrix-alerts";
         };
         socket-path = mkOption {
           type = types.strMatching "^/run/[^/]+/.+\\.sock$";
-          default = "/run/${cfg.serviceName}/message-to-matrix.sock";
-        };
-        package = mkOption {
-          type = types.package;
-          default = defaultPackage;
+          description = "Unix socket used by clients to submit authenticated Matrix messages.";
+          example = "/run/message-to-matrix-alerts/message-to-matrix.sock";
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
+          description = "Name of the sleep-on-idle instance that exposes the service socket and thaws the service on demand.";
+          example = "message-to-matrix-alerts";
+        };
+        squid = {
+          http-port = mkOption {
+            type = types.port;
+            description = "Unique host-side TCP port used by the Squid HTTP listener for this instance.";
+            example = 3128;
+          };
+          proxy-port = mkOption {
+            type = types.port;
+            description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+            example = 3129;
+          };
         };
         sops = {
           sopsFile = mkOption {
             type = types.path;
+            description = "SOPS-encrypted JSON file containing the Matrix username, password, and TOTP secret.";
+            example = literalExpression "./secrets/message-to-matrix.json";
           };
           username-key = mkOption {
             type = types.singleLineStr;
-            default = "${name}-message-to-matrix-username";
+            description = "SOPS key containing the Matrix username.";
+            example = "matrix-username";
           };
           password-key = mkOption {
             type = types.singleLineStr;
-            default = "${name}-message-to-matrix-password";
-          };
-          homeserver-key = mkOption {
-            type = types.singleLineStr;
-            default = "${name}-message-to-matrix-homeserver";
+            description = "SOPS key containing the Matrix password.";
+            example = "matrix-password";
           };
           totp-secret-key = mkOption {
             type = types.singleLineStr;
-            default = "${name}-message-to-matrix-totp-secret";
+            description = "SOPS key containing the base32 TOTP secret used to authenticate local clients.";
+            example = "matrix-totp-secret";
           };
         };
       };
     }));
   };
 
-  config = mkIf (enabled != {}) {
-    sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.sops.username-key} = {inherit (cfg.sops) sopsFile;};
-        ${cfg.sops.password-key} = {inherit (cfg.sops) sopsFile;};
-        ${cfg.sops.homeserver-key} = {inherit (cfg.sops) sopsFile;};
-        ${cfg.sops.totp-secret-key} = {inherit (cfg.sops) sopsFile;};
-      })
-      enabled);
+  config = mkIf (instances != {}) {
+    assertions = flatten (mapAttrsToList (name: cfg: [
+      {
+        assertion = builtins.match "^[a-z0-9_-]{1,32}$" name != null;
+        message = "myOpt.message-to-matrix instance names must be 1 to 32 lowercase alphanumeric, underscore, or hyphen characters.";
+      }
+      {
+        assertion = validEgressUrl cfg.homeserver-url;
+        message = "myOpt.message-to-matrix.${name}.homeserver-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
+      }
+      {
+        assertion = builtins.dirOf cfg.socket-path == "/run/${cfg.serviceName}";
+        message = "myOpt.message-to-matrix.${name}.socket-path must be below /run/${cfg.serviceName}.";
+      }
+      {
+        assertion = !(config.myOpt.netns.${cfg.serviceName}.public-egress.ipv4.enable or false)
+          && !(config.myOpt.netns.${cfg.serviceName}.public-egress.ipv6.enable or false);
+        message = "myOpt.message-to-matrix.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
+      }
+    ]) instances);
 
-    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.serviceName} = {
-          wantedBy = ["multi-user.target"];
-          serviceConfig = {
-            ExecStart = concatStringsSep " " [
-              "${cfg.package}/bin/message-to-matrix"
-              "--socket ${cfg.socket-path}"
-              "--room-id ${escapeShellArg cfg.room-id}"
-              "--curl ${getExe pkgs.curl}"
-            ];
-            RuntimeDirectory = cfg.serviceName;
-            RuntimeDirectoryMode = "0750";
-            DynamicUser = true;
-            Restart = "on-failure";
-            LoadCredential = [
-              "matrix-username:${outerCfg.sops.secrets.${cfg.sops.username-key}.path}"
-              "matrix-password:${outerCfg.sops.secrets.${cfg.sops.password-key}.path}"
-              "matrix-homeserver:${outerCfg.sops.secrets.${cfg.sops.homeserver-key}.path}"
-              "totp-secret:${outerCfg.sops.secrets.${cfg.sops.totp-secret-key}.path}"
-            ];
-            NoNewPrivileges = true;
-            PrivateTmp = true;
-            PrivateDevices = true;
-            PrivateIPC = true;
-            ProtectSystem = "strict";
-            ProtectHome = true;
-            ProtectClock = true;
-            ProtectControlGroups = true;
-            ProtectHostname = true;
-            ProtectKernelLogs = true;
-            ProtectKernelModules = true;
-            ProtectKernelTunables = true;
-            ProtectProc = "invisible";
-            ProcSubset = "pid";
-            DevicePolicy = "closed";
-            CapabilityBoundingSet = "";
-            AmbientCapabilities = "";
-            KeyringMode = "private";
-            LimitCORE = 0;
-            LockPersonality = true;
-            MemoryDenyWriteExecute = true;
-            RemoveIPC = true;
-            RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
-            RestrictNamespaces = true;
-            RestrictRealtime = true;
-            RestrictSUIDSGID = true;
-            SystemCallArchitectures = "native";
-            SystemCallFilter = ["@system-service" "~@privileged" "~@resources"];
-            UMask = "0077";
-          };
-        };
+    myOpt.message-to-matrix = mapAttrs (name: _: {
+      serviceName = "message-to-matrix-${name}";
+    }) instances;
 
-        "${cfg.serviceName}-ready" = {
-          wantedBy = ["multi-user.target"];
-          after = ["${cfg.serviceName}.service"];
-          wants = ["${cfg.serviceName}.service"];
-          path = [pkgs.curl pkgs.coreutils];
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-          };
-          script = ''
-            ready=0
-            for ((i = 0; i < 30; i++)); do
-              if curl -sf --unix-socket ${cfg.socket-path} http://localhost/healthz >/dev/null 2>&1; then
-                ready=1
-                break
-              fi
-              sleep 1
-            done
-            if [ "$ready" -ne 1 ]; then
-              echo "message-to-matrix did not become ready on ${cfg.socket-path}" >&2
-              exit 1
-            fi
-          '';
-        };
-      })
-      enabled);
+    sops.secrets = mkMerge (mapAttrsToList (_: cfg: let
+      restartUnits = ["${cfg.serviceName}.service"];
+      secretConfig = {inherit (cfg.sops) sopsFile; inherit restartUnits;};
+    in {
+      ${cfg.sops.username-key} = secretConfig;
+      ${cfg.sops.password-key} = secretConfig;
+      ${cfg.sops.totp-secret-key} = secretConfig;
+    }) instances);
 
-    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.sleep-on-idle-id} = {
-          endpoints.default.origin.ip-socket = cfg.socket-path;
-          health-check.path = "/healthz";
-          set-cgroup-parent.systemd-services = [cfg.serviceName];
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: let
+      squid = config.myOpt.squid.${cfg.serviceName};
+      healthCheckUnit = "${squid.health-check.serviceName}.service";
+    in {
+      ${cfg.serviceName} = {
+        wantedBy = ["multi-user.target"];
+        after = [healthCheckUnit];
+        requires = [healthCheckUnit];
+        serviceConfig = {
+          ExecStart = utils.escapeSystemdExecArgs [
+            "${defaultPackage}/bin/message-to-matrix"
+            "--socket"
+            cfg.socket-path
+            "--room-id"
+            cfg.room-id
+            "--homeserver-url"
+            cfg.homeserver-url
+          ];
+          RuntimeDirectory = cfg.serviceName;
+          RuntimeDirectoryMode = "0750";
+          DynamicUser = true;
+          Group = "caddy";
+          Restart = "on-failure";
+          LoadCredential = [
+            "matrix-username:${config.sops.secrets.${cfg.sops.username-key}.path}"
+            "matrix-password:${config.sops.secrets.${cfg.sops.password-key}.path}"
+            "totp-secret:${config.sops.secrets.${cfg.sops.totp-secret-key}.path}"
+          ];
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          PrivateIPC = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          ProtectClock = true;
+          ProtectControlGroups = true;
+          ProtectHostname = true;
+          ProtectKernelLogs = true;
+          ProtectKernelModules = true;
+          ProtectKernelTunables = true;
+          ProtectProc = "invisible";
+          ProcSubset = "pid";
+          DevicePolicy = "closed";
+          CapabilityBoundingSet = "";
+          AmbientCapabilities = "";
+          KeyringMode = "private";
+          LimitCORE = 0;
+          LockPersonality = true;
+          MemoryDenyWriteExecute = true;
+          RemoveIPC = true;
+          RestrictAddressFamilies = ["AF_INET" "AF_INET6" "AF_UNIX"];
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          SystemCallArchitectures = "native";
+          SystemCallFilter = ["@system-service" "~@privileged" "~@resources"];
+          UMask = "0077";
         };
-      })
-      enabled);
+      };
+
+      "${cfg.serviceName}-ready" = {
+        wantedBy = ["multi-user.target"];
+        after = ["${cfg.serviceName}.service"];
+        wants = ["${cfg.serviceName}.service"];
+        path = [pkgs.curl];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = utils.escapeSystemdExecArgs [
+            "${pkgs.curl}/bin/curl"
+            "--fail"
+            "--silent"
+            "--show-error"
+            "--unix-socket"
+            cfg.socket-path
+            "http://localhost/healthz"
+          ];
+        };
+      };
+    }) instances);
+
+    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: let
+      host = hostFromUrl cfg.homeserver-url;
+    in {
+      ${cfg.serviceName} = {
+        enable = true;
+        package = pkgs.squid;
+        netns-id = cfg.serviceName;
+        sleep-on-idle-id = cfg.sleep-on-idle-id;
+        tcp-to-unix.origin.port = cfg.squid.http-port;
+        unix-to-tcp.proxy.port = cfg.squid.proxy-port;
+        egress-restriction.fqdns = optional (host != null) host;
+      };
+    }) instances);
+
+    myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
+      ${cfg.serviceName} = {
+        enable = true;
+        ipv4.disable = false;
+        set-network-namespace = {
+          systemd-services = [cfg.serviceName];
+          systemd-sockets = [];
+          oci-containers = [];
+          nixos-containers = [];
+        };
+      };
+    }) instances);
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (_: cfg: {
+      ${cfg.sleep-on-idle-id} = {
+        endpoints.default.origin.ip-socket = cfg.socket-path;
+        health-check.path = "/healthz";
+        set-cgroup-parent.systemd-services = [cfg.serviceName];
+      };
+    }) instances);
   };
 }
