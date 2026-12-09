@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser-oci;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser-oci;
 in {
   options.myOpt.camofox-browser-oci = mkOption {
     default = {};
@@ -69,13 +69,13 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sops.envFile.key} = {
           inherit (cfg.sops.envFile) sopsFile;
         };
       })
-      enabled);
+      instances);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = mkMerge [
@@ -106,14 +106,14 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: let
         inherit (cfg.oci-container-cfg.environment) CAMOFOX_UPLOADS_DIR;
       in [
         "d '${CAMOFOX_UPLOADS_DIR}' 0771 1000 0 - -"
       ])
-      enabled);
+      instances);
 
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (name: cfg: let
         inherit (cfg.modules.virtualisation.oci-containers.containers.environment) CAMOFOX_UPLOADS_DIR;
@@ -138,7 +138,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id} = {
@@ -147,6 +147,6 @@ in {
           };
         };
       })
-      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) instances));
   };
 }

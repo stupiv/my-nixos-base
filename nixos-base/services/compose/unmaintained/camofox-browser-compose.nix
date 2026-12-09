@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser-compose;
 in {
   options.myOpt.camofox-browser-compose = mkOption {
     default = {};
@@ -60,7 +60,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = mkMerge [
           cfg.modules.sleep-on-idle
@@ -83,7 +83,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     myOpt.camofox-browser = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.camofox-browser-id} = mkMerge [
@@ -94,6 +94,6 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
   };
 }

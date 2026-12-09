@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.n8n-oci-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.n8n-oci-compose;
   in-container_home_node_dotn8n = "/home/node/.n8n";
   in-container_home_node_dotn8n-files = "/home/node/.n8n-files";
 in {
@@ -85,7 +85,7 @@ in {
     sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sops.envFile.key} = {inherit (cfg.sops.envFile) sopsFile;};
       })
-      enabled);
+      instances);
 
     myOpt.proxy-compose = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.proxy-compose-id} = mkMerge [
@@ -104,13 +104,13 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg._home_node_dotn8n}' 0711 1000 1000 - -"
         "d '${cfg._home_node_dotn8n-files}' 0711 1000 1000 - -"
       ])
-      enabled);
+      instances);
 
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.oci-container.name} = {
@@ -150,6 +150,6 @@ in {
           # in ["${HOST}:${PORT}:${PORT}"];
         };
       })
-      enabled);
+      instances);
   };
 }

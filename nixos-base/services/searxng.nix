@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.searxng;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.searxng;
 in {
   options.myOpt.searxng = mkOption {
     default = {};
@@ -46,7 +46,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name}.config = {...}: {
           services.searx = mkMerge [
@@ -57,6 +57,6 @@ in {
           ];
         };
       })
-      enabled);
+      instances);
   };
 }

@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.make-frappe-bench;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.make-frappe-bench;
 
   toSliceUnit = p:
     if p == null
@@ -75,12 +75,12 @@ with lib; let
 
       BENCH_DIR="''${BENCH_DIR%/}"
       if [[ -d "$BENCH_DIR/apps/frappe" ]]; then
-        echo "WARNING: readOnlyMode is enabled; skipping frappe-bench rebuild at ''${BENCH_DIR}." >&2
+        echo "WARNING: readOnlyMode is instances; skipping frappe-bench rebuild at ''${BENCH_DIR}." >&2
         echo "Changes to apps/branches will not take effect until readOnlyMode is disabled." >&2
         exit 0
       fi
 
-      echo "ERROR: readOnlyMode is enabled but no valid frappe-bench exists at ''${BENCH_DIR}." >&2
+      echo "ERROR: readOnlyMode is instances but no valid frappe-bench exists at ''${BENCH_DIR}." >&2
       echo "A read-only deployment needs an existing bench; disable readOnlyMode" >&2
       echo "for the first deployment, then re-enable it." >&2
       exit 1
@@ -334,7 +334,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg: let
         enabledApps = filterAttrs (_: a: a.enable) cfg.apps;
       in [
@@ -351,7 +351,7 @@ in {
           message = "Helpdesk requires Telephony. See https://github.com/frappe/helpdesk";
         }
       ])
-      enabled);
+      instances);
 
     virtualisation.podman.enable = true;
 
@@ -400,6 +400,6 @@ in {
           })
         ];
       })
-      enabled);
+      instances);
   };
 }

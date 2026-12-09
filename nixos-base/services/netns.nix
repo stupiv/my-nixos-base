@@ -6,9 +6,9 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.netns;
-  ipv4Egress = filterAttrs (name: cfg: cfg.public-egress.ipv4.enable) enabled;
-  ipv6Egress = filterAttrs (name: cfg: cfg.public-egress.ipv6.enable) enabled;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.netns;
+  ipv4Egress = filterAttrs (name: cfg: cfg.public-egress.ipv4.enable) instances;
+  ipv6Egress = filterAttrs (name: cfg: cfg.public-egress.ipv6.enable) instances;
   egress = ipv4Egress // ipv6Egress;
   octet = "(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])";
   ipv4Type = types.strMatching "${octet}([.]${octet}){3}";
@@ -44,7 +44,7 @@ in {
                     type = types.bool;
                     default = options.address.isDefined || options.gateway.isDefined;
                     defaultText = literalExpression "options.address.isDefined || options.gateway.isDefined";
-                    description = "Setting either endpoint enables this family by default; both endpoints are required when enabled.";
+                    description = "Setting either endpoint enables this family by default; both endpoints are required when instances.";
                   };
                   address = mkOption {type = ipv4Type;};
                   gateway = mkOption {type = ipv4Type;};
@@ -64,7 +64,7 @@ in {
                     type = types.bool;
                     default = options.address.isDefined || options.gateway.isDefined;
                     defaultText = literalExpression "options.address.isDefined || options.gateway.isDefined";
-                    description = "Setting either endpoint enables this family by default; both endpoints are required when enabled.";
+                    description = "Setting either endpoint enables this family by default; both endpoints are required when instances.";
                   };
                   address = mkOption {type = ipv6Type;};
                   gateway = mkOption {type = ipv6Type;};
@@ -113,7 +113,7 @@ in {
       )
     );
   };
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     assertions = [
       {
         assertion = all (addr: addr != false && builtins.match "fd[[:xdigit:]]{2}:.*" addr != null) ipv6Endpoints;
@@ -148,7 +148,7 @@ in {
           networkNamespace = cfg.nsPath;
         }))
       )
-      enabled
+      instances
     );
     virtualisation.oci-containers.containers = mkMerge (
       mapAttrsToList (
@@ -156,7 +156,7 @@ in {
           networks = ["ns:${cfg.nsPath}"];
         }))
       )
-      enabled
+      instances
     );
     systemd.sockets = mkMerge (
       mapAttrsToList (name: cfg:
@@ -165,7 +165,7 @@ in {
           after = [cfg.serviceUnit];
           socketConfig.NetworkNamespacePath = cfg.nsPath;
         }))
-      enabled
+      instances
     );
     systemd.services = mkMerge (
       (mapAttrsToList (name: cfg: (genAttrs cfg.set-network-namespace.systemd-services (_: {
@@ -177,7 +177,7 @@ in {
             # ];
           };
         })))
-        enabled)
+        instances)
       ++ (mapAttrsToList (name: cfg: (genAttrs (
           (cfg.set-network-namespace.systemd-services)
           ++ (map (oci-con: outerCfg.virtualisation.oci-containers.containers.${oci-con}.serviceName) cfg.set-network-namespace.oci-containers)
@@ -186,7 +186,7 @@ in {
           bindsTo = [cfg.serviceUnit];
           after = [cfg.serviceUnit];
         })))
-      enabled)
+      instances)
       ++ (mapAttrsToList (name: cfg: let
           inherit (cfg) ns;
           link = "ne-${builtins.substring 0 12 (builtins.hashString "sha256" name)}";
@@ -263,7 +263,7 @@ in {
             };
           };
         })
-        enabled)
+        instances)
     );
   };
 }

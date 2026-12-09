@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 
   in-container-bench-dir = "/home/frappe/frappe-bench";
   assets-path = "/sites/assets";
@@ -64,7 +64,7 @@ with lib; let
     text = builtins.readFile ./frappe-bench-store.sh;
   });
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg:
       let
         has-enabled-app = app:
@@ -86,7 +86,7 @@ in {
         }
         {
           assertion = !(has-enabled-app "helpdesk") || has-enabled-app "telephony";
-          message = "Helpdesk requires the Telephony app to be enabled. See https://github.com/frappe/helpdesk";
+          message = "Helpdesk requires the Telephony app to be instances. See https://github.com/frappe/helpdesk";
         }
         {
           assertion = cfg.valkey.cache.serverName != cfg.valkey.queue.serverName;
@@ -105,14 +105,14 @@ in {
         "crm"
         "helpdesk"
       ]
-    ) enabled);
+    ) instances);
 
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.frappe.envFile-key} = {inherit (cfg) sopsFile;};
         }
       )
-      enabled);
+      instances);
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${dirOf cfg.frappe.benchDir}' 0755 root root - -"
@@ -124,7 +124,7 @@ in {
         "d '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
         "z '${cfg.frappe.backend.socket-folder}' 0750 1000 0 - -"
       ])
-      enabled);
+      instances);
 
     virtualisation.oci-containers.backend = "podman";
     systemd.services = mkMerge (
@@ -161,7 +161,7 @@ in {
           };
         };
       })
-      enabled
+      instances
       ++ mapAttrsToList (name: cfg: let
         serviceName = containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName;
         waitForSite = toString (wait-for-marker "site-ready-${name}" (site-ready-marker-path cfg) 3600);
@@ -232,7 +232,7 @@ in {
           };
         };
       })
-      enabled
+      instances
       ++ mapAttrsToList (name: cfg: let
         squidHealthCheckUnit = "${outerCfg.myOpt.squid.${name}.health-check.serviceName}.service";
       in
@@ -242,7 +242,7 @@ in {
             requires = [squidHealthCheckUnit];
             after = [squidHealthCheckUnit];
           })
-      ) enabled
+      ) instances
     );
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
@@ -504,6 +504,6 @@ in {
             ]);
         }
       )
-      enabled);
+      instances);
   };
 }

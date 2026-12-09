@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.caddy;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.caddy;
   to-caddy-ip-socket = ip-socket: (
     if (hasPrefix "/" ip-socket)
     then "unix/${ip-socket}"
@@ -119,11 +119,11 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${builtins.dirOf cfg.local.unix.socket}' 0711 caddy caddy - -"
       ])
-      (filterAttrs (name: cfg: cfg.local.unix.enable) enabled));
+      (filterAttrs (name: cfg: cfg.local.unix.enable) instances));
 
     services.caddy = mkMerge ([
         {
@@ -179,6 +179,6 @@ in {
             ];
           }
         )
-        enabled));
+        instances));
   };
 }

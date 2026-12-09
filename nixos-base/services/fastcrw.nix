@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.fastcrw;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.fastcrw;
 in {
   options.myOpt.fastcrw = mkOption {
     default = {};
@@ -70,13 +70,13 @@ in {
       };
     }));
   };
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sops.envFile.key} = {
           inherit (cfg.sops.envFile) sopsFile;
         };
       })
-      enabled);
+      instances);
 
     systemd.services = mkMerge (
       [
@@ -144,7 +144,7 @@ in {
           }
         ];
       })
-      enabled
+      instances
     );
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
@@ -154,7 +154,7 @@ in {
           ];
         };
       })
-      enabled);
+      instances);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
@@ -163,6 +163,6 @@ in {
           ];
         };
       })
-      enabled);
+      instances);
   };
 }

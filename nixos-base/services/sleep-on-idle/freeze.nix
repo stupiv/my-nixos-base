@@ -4,10 +4,10 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
+  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
   systemctl = "${config.systemd.package}/bin/systemctl";
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.services."sleep-on-idle-freeze@" = {
       unitConfig.StopWhenUnneeded = true;
       serviceConfig = {

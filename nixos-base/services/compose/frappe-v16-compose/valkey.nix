@@ -6,9 +6,9 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg:
       let
         helpdesk = cfg.frappe.apps.helpdesk or null;
@@ -34,7 +34,7 @@ in {
           message = "Helpdesk requires Redis 8.0 or newer, or Valkey ${if minimumValkeyVersion == null then "the version required by the selected Valkey Search package" else minimumValkeyVersion} or newer; got ${redisPackageName} ${redisPackageVersion}.";
         }
       ]
-    ) enabled);
+    ) instances);
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.valkey.queue.stateDir}' 0700 root root - -"
@@ -42,7 +42,7 @@ in {
         "d '${builtins.dirOf cfg.valkey.cache.socket-path}' 0711 root root - -"
         "d '${builtins.dirOf cfg.valkey.queue.socket-path}' 0711 root root - -"
       ])
-      enabled);
+      instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.nixos-container.name} = {
@@ -53,7 +53,7 @@ in {
           ];
         };
       })
-      enabled);
+      instances);
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
         valkeyUnit = "container@${cfg.nixos-container.name}.service";
@@ -63,7 +63,7 @@ in {
           after = [valkeyUnit];
         };
       })
-      enabled);
+      instances);
 
     myOpt.valkey = mkMerge (mapAttrsToList (name: cfg: {
         ${name} = mkMerge [
@@ -96,6 +96,6 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
   };
 }

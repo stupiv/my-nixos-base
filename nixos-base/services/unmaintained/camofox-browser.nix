@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.camofox-browser;
   inherit (inputs.camoufox-nix.packages.${pkgs.stdenv.hostPlatform.system}) camoufox-bin;
 in {
   options.myOpt.camofox-browser = mkOption {
@@ -69,14 +69,14 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sops.envFile.key} = {
           inherit (cfg.sops.envFile) sopsFile;
           restartUnits = ["${cfg.serviceName}.service"];
         };
       })
-      enabled);
+      instances);
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.serviceName} = {
@@ -114,16 +114,16 @@ in {
           };
         };
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace.systemd-services = [cfg.serviceName];
       })
-      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) instances));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent.systemd-services = [cfg.serviceName];
       })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
   };
 }

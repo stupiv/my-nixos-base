@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.valkey;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.valkey;
 in {
   options.myOpt.valkey = mkOption {
     default = {};
@@ -33,7 +33,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
           privateNetwork = true;
@@ -47,7 +47,7 @@ in {
           };
         };
       })
-      enabled);
+      instances);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
@@ -56,6 +56,6 @@ in {
           };
         };
       })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
   };
 }

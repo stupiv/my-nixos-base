@@ -5,9 +5,9 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     myOpt.mariadb = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.nixos-container.name} = mkMerge [
           cfg.modules.mariadb
@@ -25,6 +25,6 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
   };
 }

@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cloudflared;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cloudflared;
 in {
   options.myOpt.cloudflared = mkOption {
     default = {};
@@ -36,14 +36,14 @@ in {
       };
     }));
   };
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     services.cloudflared.enable = true;
 
     sops.secrets =
       mapAttrs' (name: cfg: (nameValuePair cfg.sops.credential.key {
         inherit (cfg.sops.credential) sopsFile;
       }))
-      enabled;
+      instances;
 
     services.cloudflared.tunnels =
       mapAttrs' (name: cfg: (nameValuePair cfg.tunnel-id (mkMerge [
@@ -58,7 +58,7 @@ in {
           default = "http_status:404";
         }
       ])))
-      enabled;
+      instances;
 
     systemd.services =
       mapAttrs' (name: cfg: (nameValuePair "cloudflared-tunnel-${cfg.tunnel-id}" {
@@ -75,6 +75,6 @@ in {
           RestartSec = "1";
         };
       }))
-      enabled;
+      instances;
   };
 }

@@ -105,7 +105,7 @@ in {
           in
             toString (pkgs.writeText "apps-${name}.json" (builtins.toJSON appsList));
           readOnly = true;
-          description = "Generated apps.json that lists the enabled apps for the bench builder.";
+          description = "Generated apps.json that lists the instances apps for the bench builder.";
         };
         oci-containers = mkOption {
           type = types.listOf types.singleLineStr;

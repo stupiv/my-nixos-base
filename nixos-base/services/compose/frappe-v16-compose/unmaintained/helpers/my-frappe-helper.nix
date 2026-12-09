@@ -5,11 +5,11 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.frappe-v16-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.frappe-v16-compose;
 
   target-config = pkgs.writeText "my-frappe-helper-targets.conf" (
     concatStringsSep "\n" (
-      mapAttrsToList (name: cfg: "${name}\t${cfg.frappe.benchDir}\t${cfg.frappe.bench-hash-path}") enabled
+      mapAttrsToList (name: cfg: "${name}\t${cfg.frappe.benchDir}\t${cfg.frappe.bench-hash-path}") instances
     ) + "\n"
   );
 
@@ -24,7 +24,7 @@ with lib; let
       + builtins.readFile ./my-frappe-helper.sh;
   };
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     environment.systemPackages = [my-frappe-helper];
     environment.etc."my-frappe-helper/bench-targets.conf".source = target-config;
   };

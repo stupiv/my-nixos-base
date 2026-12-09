@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.proxy-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.proxy-compose;
 in {
   options.myOpt.proxy-compose = mkOption {
     default = {};
@@ -69,7 +69,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = mkMerge [
           cfg.modules.sleep-on-idle
@@ -78,7 +78,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     myOpt.cloudflared = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.modules.cloudflared.tunnel-id} = mkMerge [
@@ -94,7 +94,7 @@ in {
           }
         ];
       })
-      (filterAttrs (name: cfg: cfg.cloudflared.enable) enabled));
+      (filterAttrs (name: cfg: cfg.cloudflared.enable) instances));
 
     myOpt.caddy = mkMerge (mapAttrsToList (name: cfg: {
         ${name} = mkMerge [
@@ -106,6 +106,6 @@ in {
           }
         ];
       })
-      (filterAttrs (name: cfg: cfg.caddy.enable) enabled));
+      (filterAttrs (name: cfg: cfg.caddy.enable) instances));
   };
 }

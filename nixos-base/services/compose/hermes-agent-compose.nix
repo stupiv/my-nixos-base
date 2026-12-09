@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.hermes-agent-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.hermes-agent-compose;
 in {
   options.myOpt.hermes-agent-compose = mkOption {
     default = {};
@@ -48,7 +48,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = mkMerge [
           cfg.modules.sleep-on-idle
@@ -64,7 +64,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     myOpt.hermes-agent = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.hermes-agent-id} = mkMerge [
@@ -79,7 +79,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
@@ -90,6 +90,6 @@ in {
           config.nixpkgs.pkgs = pkgs;
         };
       })
-      enabled);
+      instances);
   };
 }

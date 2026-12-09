@@ -5,7 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.postgresql;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.postgresql;
 in {
   options.myOpt.postgresql = mkOption {
     default = {};
@@ -60,13 +60,13 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: let
         inherit (outerCfg.ids) uids gids;
       in [
         "d '${cfg.stateDir}' 0700 ${toString uids.postgres} ${toString gids.postgres} - -"
       ])
-      enabled);
+      instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
@@ -88,20 +88,20 @@ in {
           };
         };
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
           nixos-containers = [cfg.container.name];
         };
       })
-      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) instances));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
           nixos-containers = [cfg.container.name];
         };
       })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
   };
 }

@@ -8,7 +8,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cdp;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cdp;
 in {
   options.myOpt.cdp = mkOption {
     default = {};
@@ -56,7 +56,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.services = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.serviceName} = {
           environment = {
@@ -95,16 +95,16 @@ in {
           };
         };
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace.systemd-services = [cfg.serviceName];
       })
-      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) instances));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent.systemd-services = [cfg.serviceName];
       })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
   };
 }

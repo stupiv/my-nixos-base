@@ -4,9 +4,9 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
+  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.sockets = concatMapAttrs (name1: cfg1:
       mapAttrs' (name2: cfg2: let
         inherit (cfg2) proxy;
@@ -19,6 +19,6 @@ in {
         };
       }))
       cfg1.endpoints)
-    enabled;
+    instances;
   };
 }

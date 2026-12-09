@@ -171,7 +171,7 @@ in {
       }
       {
         assertion = matrix != null && matrix.enable;
-        message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an enabled myOpt.message-to-matrix instance.";
+        message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an instances myOpt.message-to-matrix instance.";
       }
       {
         assertion = !(config.myOpt.netns.${cfg.serviceName}.public-egress.ipv4.enable or false)

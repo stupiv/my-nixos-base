@@ -261,10 +261,10 @@ in {
 
                 services.phpfpm.pools."wordpress-${cfg.proxy-compose.hostname}".phpPackage = cfg.php.package.buildEnv {
                   extensions = {
-                    enabled,
+                    instances,
                     all,
                   } @ ext-inputs:
-                    enabled
+                    instances
                     ++ (with all; [
                       imagick
                       opcache

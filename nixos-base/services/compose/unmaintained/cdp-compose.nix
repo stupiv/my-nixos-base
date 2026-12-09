@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cdp-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cdp-compose;
 in {
   options.myOpt.cdp-compose = mkOption {
     default = {};
@@ -60,7 +60,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = mkMerge [
           cfg.modules.sleep-on-idle
@@ -83,7 +83,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     myOpt.cdp = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.cdp-id} = mkMerge [
@@ -94,6 +94,6 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
   };
 }

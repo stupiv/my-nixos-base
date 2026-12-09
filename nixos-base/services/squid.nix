@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.squid;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.squid;
   configFiles = mapAttrs (name: cfg: let
     text = ''
       cache_log stdio:/var/log/squid-${name}/cache.log
@@ -44,7 +44,7 @@ with lib; let
         ${cfg.package}/bin/squid -k parse -f "$out"
       ''
     else pkgs.writeText "squid-${name}.conf" text)
-  enabled;
+  instances;
 in {
   imports = [
     ./systemd-socket-proxyd.nix
@@ -219,13 +219,13 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg: [
       {
         assertion = !cfg.egress-restriction.enable || cfg.egress-restriction.fqdns != [];
         message = "myOpt.squid.${name}.egress-restriction.fqdns must be non-empty when myOpt.squid.${name}.egress-restriction.enable is true";
       }
-    ]) enabled);
+    ]) instances);
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: {
         ${cfg.health-check.serviceName} = {
@@ -271,22 +271,22 @@ in {
             UMask = "0077";
           };
         };
-      }) enabled
+      }) instances
       ++ mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.systemd-services (_: {
           inherit (cfg) environment;
         })))
-        enabled);
+        instances);
     virtualisation.oci-containers.containers = mkMerge (
       mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.oci-containers (_: {
         inherit (cfg) environment;
       })))
-      enabled
+      instances
     );
     containers = mkMerge (
       mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.nixos-containers (_: {
         config.environment.variables = cfg.environment;
       })))
-      enabled
+      instances
     );
 
     myOpt.systemd-socket-proxyd = mkMerge (mapAttrsToList (name: cfg: {
@@ -305,14 +305,14 @@ in {
           };
         };
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
           systemd-services = [cfg.health-check.serviceName];
         };
       })
-      enabled);
+      instances);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
@@ -324,6 +324,6 @@ in {
           ];
         };
       })
-      enabled);
+      instances);
   };
 }

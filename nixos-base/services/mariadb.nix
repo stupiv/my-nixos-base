@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.mariadb;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.mariadb;
 in {
   options.myOpt.mariadb = mkOption {
     default = {};
@@ -51,16 +51,16 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: let
         inherit (outerCfg.ids) uids gids;
       in [
         "d '${dirOf cfg.socket-path}' 0711 ${toString uids.mysql} ${toString gids.mysql} - -"
         "d '${cfg.dataDir}' 0711 ${toString uids.mysql} ${toString gids.mysql} - -"
       ])
-      enabled);
+      instances);
 
-    sops.secrets = mapAttrs' (name: cfg: nameValuePair cfg.sops.rootPassword-key {inherit (cfg.sops) sopsFile;}) enabled;
+    sops.secrets = mapAttrs' (name: cfg: nameValuePair cfg.sops.rootPassword-key {inherit (cfg.sops) sopsFile;}) instances;
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
@@ -142,7 +142,7 @@ in {
           };
         };
       })
-      enabled);
+      instances);
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
@@ -151,6 +151,6 @@ in {
           };
         };
       })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
   };
 }

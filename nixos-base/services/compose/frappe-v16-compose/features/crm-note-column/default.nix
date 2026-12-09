@@ -35,7 +35,7 @@ in {
     assertions = mapAttrsToList (name: cfg: {
       assertion = !(cfg.features.crm-note-column or false)
         || (builtins.hasAttr "crm" cfg.frappe.apps && cfg.frappe.apps.crm.enable);
-      message = "myOpt.frappe-v16-compose.${name}.features.crm-note-column requires the CRM app to be enabled.";
+      message = "myOpt.frappe-v16-compose.${name}.features.crm-note-column requires the CRM app to be instances.";
     }) instances;
 
     virtualisation.oci-containers.containers = mkMerge (

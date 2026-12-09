@@ -5,14 +5,14 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
+  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
   inherit (pkgs) writeShellScriptBin;
   systemd-socket-proxyd = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd";
   sleep = "${pkgs.coreutils}/bin/sleep";
   curl = getExe pkgs.curl;
   cgi-fcgi = getExe pkgs.fcgi;
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.services = concatMapAttrs (name: cfg: let
       inherit (cfg) sliceName freezeUnit health-check exit-idle-time TimeoutStartSec;
     in
@@ -41,7 +41,7 @@ in {
           };
         })))
         cfg.endpoints)
-    enabled;
+    instances;
 
     myOpt.netns = concatMapAttrs (name: cfg:
       (mapAttrs' (_: endpointCfg: (nameValuePair endpointCfg.netns-id {
@@ -51,6 +51,6 @@ in {
         };
       })))
       (filterAttrs (_: endpointCfg: endpointCfg.netns-id != null) cfg.endpoints))
-    enabled;
+    instances;
   };
 }

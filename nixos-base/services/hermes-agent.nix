@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.hermes-agent;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.hermes-agent;
 in {
   options.myOpt.hermes-agent = mkOption {
     default = {};
@@ -115,14 +115,14 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     assertions = flatten (mapAttrsToList (name: cfg: [
         {
           assertion = !cfg.camofox-browser.enable || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);
           message = "assertion = !cfg.camofox-browser.enable || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);";
         }
       ])
-      enabled);
+      instances);
 
     sops.useTmpfs = true;
     sops.secrets = mkMerge (mapAttrsToList (name: cfg: {
@@ -131,12 +131,12 @@ in {
           restartUnits = ["container@${name}.service"];
         };
       })
-      enabled);
+      instances);
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${cfg.stateDir}' 0711 ${toString cfg.uid} ${toString cfg.gid} - -"
       ])
-      enabled);
+      instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = mkMerge [
@@ -162,7 +162,7 @@ in {
                 (optionalAttrs (cfg.camofox-browser.enable) {
                   settings = {
                     browser.cloud_provider = "camofox";
-                    plugins.enabled = ["camofox"];
+                    plugins.instances = ["camofox"];
                     browser.cdp_url = "";
                     browser.engine = "";
                     browser.executable_path = "";
@@ -205,7 +205,7 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id} = {
@@ -214,7 +214,7 @@ in {
           };
         };
       })
-      (filterAttrs (name: cfg: cfg.netns-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.netns-id != null) instances));
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
@@ -224,6 +224,6 @@ in {
           };
         };
       })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) enabled));
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
   };
 }

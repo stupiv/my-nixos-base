@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
   environment.systemPackages = flatten (mapAttrsToList (name: cfg: [
       (pkgs.writeShellApplication {
@@ -19,5 +19,5 @@ in {
           + builtins.readFile ./container-run.sh;
       })
     ])
-    enabled);
+    instances);
 }

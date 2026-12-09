@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.keycloak-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.keycloak-compose;
 in {
   options.myOpt.keycloak-compose = mkOption {
     default = {};
@@ -64,14 +64,14 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) (mkMerge [
+  config = mkIf (instances != {}) (mkMerge [
     (let
       mk-unix-socket = name: "/run/${name}/keycloak/keycloak.sock";
     in {
       myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
           ${cfg.netns-id}.enable = mkForce false;
         })
-        enabled);
+        instances);
 
       myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
           ${cfg.sleep-on-idle-id} = {
@@ -80,12 +80,12 @@ in {
             };
           };
         })
-        enabled);
+        instances);
 
       systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
           "d '${builtins.dirOf (mk-unix-socket name)}' 0711 root root - -"
         ])
-        enabled);
+        instances);
 
       containers = mkMerge (mapAttrsToList (name: cfg: {
           ${cfg.container.name} = {
@@ -110,7 +110,7 @@ in {
             };
           };
         })
-        enabled);
+        instances);
     }) # See https://github.com/systemd/systemd/pull/41838
     {
       myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
@@ -123,7 +123,7 @@ in {
             };
           };
         })
-        enabled);
+        instances);
 
       myOpt.proxy-compose = mapAttrs' (name: cfg:
         nameValuePair cfg.proxy-compose-id (mkMerge [
@@ -145,7 +145,7 @@ in {
             };
           }
         ]))
-      enabled;
+      instances;
 
       containers = mkMerge (mapAttrsToList (name: cfg: {
           ${cfg.container.name} = {
@@ -156,7 +156,7 @@ in {
             config.nixpkgs.pkgs = pkgs;
           };
         })
-        enabled);
+        instances);
 
       myOpt.keycloak = mkMerge (mapAttrsToList (name: cfg: {
           ${cfg.keycloak-id} = mkMerge [
@@ -179,7 +179,7 @@ in {
             }
           ];
         })
-        enabled);
+        instances);
 
       myOpt.postgresql = mapAttrs' (name: cfg:
         nameValuePair name (mkMerge [
@@ -202,7 +202,7 @@ in {
             };
           }
         ]))
-      enabled;
+      instances;
     }
   ]);
 }

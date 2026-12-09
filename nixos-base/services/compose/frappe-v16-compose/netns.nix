@@ -5,9 +5,9 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.frappe-v16-compose;
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id} = mkMerge [
           cfg.modules.netns
@@ -21,6 +21,6 @@ in {
           }
         ];
       })
-      enabled);
+      instances);
   };
 }

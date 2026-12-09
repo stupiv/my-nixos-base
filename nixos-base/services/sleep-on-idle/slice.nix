@@ -4,11 +4,11 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
+  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
 in {
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.slices =
       mapAttrs' (name: cfg: (nameValuePair cfg.sliceName {}))
-      enabled;
+      instances;
   };
 }

@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.set-env-vars;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.set-env-vars;
 in {
   options.myOpt.set-env-vars = mkOption {
     default = {};
@@ -34,24 +34,24 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.services = mkMerge (mapAttrsToList (name: cfg: (genAttrs cfg.systemd-services (_: {
         inherit (cfg) environment;
       })))
-      enabled);
+      instances);
 
     virtualisation.oci-containers.containers = mkMerge (
       mapAttrsToList (name: cfg: (genAttrs cfg.oci-containers (_: {
         inherit (cfg) environment;
       })))
-      enabled
+      instances
     );
 
     containers = mkMerge (
       mapAttrsToList (name: cfg: (genAttrs cfg.nixos-containers (_: {
         config.environment.variables = cfg.environment;
       })))
-      enabled
+      instances
     );
   };
 }

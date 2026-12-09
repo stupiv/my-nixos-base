@@ -7,8 +7,8 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.systemd-socket-proxyd;
-  netnsEnabled = filterAttrs (name: cfg: cfg.netns-id != null) enabled;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.systemd-socket-proxyd;
+  netnsEnabled = filterAttrs (name: cfg: cfg.netns-id != null) instances;
   inherit (pkgs.myLib) mkEndpointOpt;
 in {
   imports = [
@@ -53,14 +53,14 @@ in {
       };
     }));
   };
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.sockets = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.proxy.serviceName} = {
           wantedBy = ["sockets.target"];
           listenStreams = [cfg.proxy.ip-socket];
         };
       })
-      enabled);
+      instances);
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
         originUnit = "${cfg.origin.serviceName}.service";
         socketUnit = "${cfg.proxy.serviceName}.socket";
@@ -75,7 +75,7 @@ in {
           ];
         };
       })
-      enabled);
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {

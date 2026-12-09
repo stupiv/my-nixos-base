@@ -5,7 +5,7 @@
   ...
 }:
 with lib; let
-  enabled = filterAttrs (name: cfg: cfg.enable) config.myOpt.plausible-compose;
+  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.plausible-compose;
 in {
   options.myOpt.plausible-compose = mkOption {
     default = {};
@@ -75,7 +75,7 @@ in {
   config = {
     sops.secrets =
       mapAttrs' (name: cfg: (nameValuePair cfg.secretKeybaseFile-key (mkForce {})))
-      enabled;
+      instances;
 
     myOpt.proxy-compose = mkMerge (mapAttrsToList (
         name: cfg: (let
@@ -98,7 +98,7 @@ in {
           ];
         })
       )
-      enabled);
+      instances);
 
     containers = mkMerge (mapAttrsToList (
         name: cfg: (let
@@ -159,7 +159,7 @@ in {
           };
         })
       )
-      enabled);
+      instances);
 
     systemd.tmpfiles.rules = flatten (
       mapAttrsToList (name: cfg: [
@@ -167,7 +167,7 @@ in {
         "d '${cfg.clickhouse.stateDir}' - - - - -"
         "d '${cfg.postgresql.stateDir}' - - - - -"
       ])
-      enabled
+      instances
     );
   };
 }

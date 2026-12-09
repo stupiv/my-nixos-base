@@ -7,7 +7,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.socat-oci;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.socat-oci;
 in {
   options.myOpt.socat-oci = mkOption {
     default = {};
@@ -45,11 +45,11 @@ in {
       };
     }));
   };
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
         "d '${builtins.dirOf cfg.proxy.unix.socket}' ${cfg.mode} ${toString cfg.uid} ${toString cfg.gid} - -"
       ])
-      enabled);
+      instances);
 
     virtualisation.oci-containers = {
       containers = mkMerge (mapAttrsToList (name: cfg: {
@@ -73,7 +73,7 @@ in {
             ];
           };
         })
-        enabled);
+        instances);
     };
   };
 }

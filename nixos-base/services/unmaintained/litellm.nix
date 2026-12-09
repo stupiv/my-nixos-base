@@ -6,7 +6,7 @@
 }:
 with lib; let
   outerCfg = config;
-  enabled = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.litellm;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.litellm;
 in {
   options.myOpt.litellm = mkOption {
     default = {};
@@ -70,7 +70,7 @@ in {
     }));
   };
 
-  config = mkIf (enabled != {}) {
+  config = mkIf (instances != {}) {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name}.config = {config, ...}: let
           innerCfg = config;
@@ -112,6 +112,6 @@ in {
           };
         };
       })
-      enabled);
+      instances);
   };
 }
