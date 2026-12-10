@@ -189,7 +189,7 @@ fn credentials_and_args(
 ) -> Vec<String> {
     let matrix_totp_secret = directory.join("matrix-totp-secret");
     credentials(directory);
-    fs::write(&matrix_totp_secret, "JBSWY3DPEHPK3PXP\\n").unwrap();
+    fs::write(&matrix_totp_secret, "JBSWY3DPEHPK3PXP\n").unwrap();
     let mut args = Vec::new();
     for (flag, name) in [
         ("--pancake-page-id", "pancake-page-id"),
