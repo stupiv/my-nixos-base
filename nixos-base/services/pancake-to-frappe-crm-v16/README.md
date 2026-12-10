@@ -4,7 +4,7 @@
 
 ## Configuration
 
-The Frappe URL, webhook allowlist, service settings, and secret file are required. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `netns-id`,
+The Frappe URL, webhook allowlist, service settings, and secret file are required. Define `webhook-allowed-ips` exactly once; it is read-only after that definition. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `readyServiceName`
 defaults to `${cfg.serviceName}-ready`; `serviceUnit` and
