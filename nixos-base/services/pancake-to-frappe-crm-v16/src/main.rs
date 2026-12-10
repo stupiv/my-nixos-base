@@ -8,11 +8,11 @@ use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Url};
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
+use subtle::ConstantTimeEq;
 use std::collections::HashSet;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::net::IpAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -41,7 +41,7 @@ struct Settings {
     external_id_field: String,
     socket_path: PathBuf,
     state_dir: PathBuf,
-    webhook_allowed_ips: Vec<String>,
+    webhook_secret: PathBuf,
     matrix_socket_path: PathBuf,
     matrix_totp_secret: PathBuf,
     instance: String,
@@ -53,6 +53,7 @@ struct Credentials {
     pancake_page_access_token: String,
     frappe_api_key: String,
     frappe_api_secret: String,
+    webhook_secret: String,
 }
 
 #[derive(Clone)]
@@ -65,6 +66,7 @@ struct MatrixNotifier {
 #[derive(Clone)]
 struct AppState {
     settings: Settings,
+    webhook_secret: String,
     queue_lock: Arc<Mutex<()>>,
     queue_notify: Arc<Notify>,
 }
@@ -96,6 +98,7 @@ fn read_credentials(settings: &Settings) -> Result<Credentials, String> {
         )?,
         frappe_api_key: read_credential(&settings.frappe_api_key, "frappe_api_key")?,
         frappe_api_secret: read_credential(&settings.frappe_api_secret, "frappe_api_secret")?,
+        webhook_secret: read_credential(&settings.webhook_secret, "webhook_secret")?,
     })
 }
 
@@ -821,27 +824,15 @@ async fn repair(
     save_cursor(&settings.state_dir, started_at)
 }
 
-fn ip_allowed(ip: IpAddr, configured: &str) -> bool {
-    let Some((network, prefix)) = configured.split_once('/') else {
-        return configured.parse::<IpAddr>().ok() == Some(ip);
-    };
-    let Ok(network) = network.parse::<IpAddr>() else {
+fn webhook_secret_matches(headers: &HeaderMap, expected: &str) -> bool {
+    let mut values = headers.get_all("x-api-key").iter();
+    let Some(provided) = values.next() else {
         return false;
     };
-    let Ok(prefix) = prefix.parse::<u8>() else {
+    if values.next().is_some() {
         return false;
-    };
-    match (ip, network) {
-        (IpAddr::V4(ip), IpAddr::V4(network)) if prefix <= 32 => {
-            let mask = u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0);
-            u32::from(ip) & mask == u32::from(network) & mask
-        }
-        (IpAddr::V6(ip), IpAddr::V6(network)) if prefix <= 128 => {
-            let mask = u128::MAX.checked_shl(128 - u32::from(prefix)).unwrap_or(0);
-            u128::from(ip) & mask == u128::from(network) & mask
-        }
-        _ => false,
     }
+    bool::from(provided.as_bytes().ct_eq(expected.as_bytes()))
 }
 
 fn json_response(status: StatusCode, body: Value) -> Response {
@@ -879,23 +870,8 @@ async fn webhook(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let source = headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.rsplit(',').next())
-        .map(str::trim)
-        .and_then(|value| value.parse::<IpAddr>().ok());
-    if !source
-        .map(|ip| {
-            state
-                .settings
-                .webhook_allowed_ips
-                .iter()
-                .any(|allowed| ip_allowed(ip, allowed))
-        })
-        .unwrap_or(false)
-    {
-        return json_response(StatusCode::FORBIDDEN, json!({}));
+    if !webhook_secret_matches(&headers, &state.webhook_secret) {
+        return json_response(StatusCode::UNAUTHORIZED, json!({}));
     }
 
     let payload: Value = match serde_json::from_slice(&body) {
@@ -943,6 +919,7 @@ async fn serve(
 
     let state = Arc::new(AppState {
         settings: settings.clone(),
+        webhook_secret: credentials.webhook_secret.clone(),
         queue_lock: Arc::new(Mutex::new(())),
         queue_notify: Arc::new(Notify::new()),
     });
@@ -974,10 +951,7 @@ fn load_settings(args: &[String]) -> Result<Settings, String> {
         external_id_field: setting(args, "--external-id-field")?,
         socket_path: PathBuf::from(setting(args, "--socket-path")?),
         state_dir: PathBuf::from(setting(args, "--state-dir")?),
-        webhook_allowed_ips: setting(args, "--webhook-allowed-ips")?
-            .split(',')
-            .map(str::to_owned)
-            .collect(),
+        webhook_secret: PathBuf::from(setting(args, "--webhook-secret")?),
         matrix_socket_path: PathBuf::from(setting(args, "--matrix-socket")?),
         matrix_totp_secret: PathBuf::from(setting(args, "--matrix-totp-secret")?),
         instance: setting(args, "--instance")?,
@@ -1026,13 +1000,13 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        base32_decode, check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
+        base32_decode, check_pancake_success, conversation_id, first_string, json_path, load_settings,
         normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
         retryable_queue_error, retryable_status, setting, totp, url_with_path_segments,
+        webhook_secret_matches,
     };
-    use axum::http::{Method, StatusCode};
+    use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
     use serde_json::json;
-    use std::net::IpAddr;
     use std::time::Duration;
 
     #[test]
@@ -1108,19 +1082,16 @@ mod tests {
     }
 
     #[test]
-    fn ip_allowlist_matches_addresses_and_networks() {
-        assert!(ip_allowed(
-            "203.171.22.6".parse::<IpAddr>().unwrap(),
-            "203.171.22.0/24"
-        ));
-        assert!(!ip_allowed(
-            "203.171.23.6".parse::<IpAddr>().unwrap(),
-            "203.171.22.0/24"
-        ));
-        assert!(ip_allowed(
-            "2001:db8::1".parse::<IpAddr>().unwrap(),
-            "2001:db8::/32"
-        ));
+    fn webhook_requires_one_exact_shared_secret_header() {
+        let mut headers = HeaderMap::new();
+        assert!(!webhook_secret_matches(&headers, "shared-secret"));
+
+        headers.insert("X-API-KEY", HeaderValue::from_static("shared-secret"));
+        assert!(webhook_secret_matches(&headers, "shared-secret"));
+        assert!(!webhook_secret_matches(&headers, "different-secret"));
+
+        headers.append("x-api-key", HeaderValue::from_static("shared-secret"));
+        assert!(!webhook_secret_matches(&headers, "shared-secret"));
     }
 
     #[test]
