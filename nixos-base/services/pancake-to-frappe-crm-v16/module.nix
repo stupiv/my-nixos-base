@@ -9,7 +9,7 @@ with lib; let
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
   options.myOpt.pancake-to-frappe-crm-v16 = mkOption {
-    description = "Pancake.vn to Frappe CRM v16 synchronization instances with shared-secret webhook authentication, Squid-restricted egress, and Matrix error notifications."
+    description = "Pancake.vn to Frappe CRM v16 synchronization instances with shared-secret webhook authentication, Squid-restricted egress, and Matrix error notifications.";
     example = literalExpression ''
       {
         crm = {
@@ -29,6 +29,7 @@ in {
             pancake-page-access-token.key = "pancake-page-access-token";
             frappe-api-key.key = "frappe-api-key";
             frappe-api-secret.key = "frappe-api-secret";
+            webhook-secret.key = "webhook-secret";
           };
         };
       }
@@ -95,7 +96,7 @@ in {
         sops.credentials = {
           sopsFile = mkOption {
             type = types.path;
-            description = "Shared SOPS-encrypted YAML file containing the four credentials as plain-text scalar values.";
+            description = "Shared SOPS-encrypted YAML file containing five plain-text scalar credential values.";
             example = literalExpression "./secrets/pancake-to-frappe-crm-v16.yaml";
           };
           pancake-page-id.key = mkOption {
