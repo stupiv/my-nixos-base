@@ -4,7 +4,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::Router;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Url};
 use serde_json::{json, Value};
 use sha1::Sha1;
@@ -64,7 +64,7 @@ fn base32_decode(input: &str) -> Option<Vec<u8>> {
         .filter(|character| !character.is_whitespace() && *character != '=')
         .map(|character| character.to_ascii_uppercase())
         .collect();
-    base32::decode(base32::Alphabet::Rfc4648 { padding: false }, &cleaned)
+    data_encoding::BASE32_NOPAD.decode(cleaned.as_bytes()).ok()
 }
 
 fn hotp(key: &[u8], counter: u64, digits: u32) -> String {
