@@ -4,7 +4,12 @@ with lib; let
   package = pkgs.callPackage ./package.nix { inherit (inputs) fenix; };
 in {
   systemd.services = mkMerge (mapAttrsToList (name: cfg: let
-    credentials = config.sops.secrets.${cfg.credentialKey}.path;
+    credentialPaths = {
+      pancake-page-id = config.sops.secrets."${cfg.credentialKey}-pancake-page-id".path;
+      pancake-page-access-token = config.sops.secrets."${cfg.credentialKey}-pancake-page-access-token".path;
+      frappe-api-key = config.sops.secrets."${cfg.credentialKey}-frappe-api-key".path;
+      frappe-api-secret = config.sops.secrets."${cfg.credentialKey}-frappe-api-secret".path;
+    };
     matrix = config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
     matrixEnabled = matrix != null && matrix.enable;
     matrixSocketPath =
@@ -26,8 +31,14 @@ in {
         Type = "simple";
         User = cfg.userName;
         DynamicUser = true;
-        LoadCredential = ["credentials.json:${credentials}"]
-          ++ optionals matrixEnabled ["matrix-totp-secret:${matrixTotpSecret}"];
+        LoadCredential = [
+          "${cfg.systemd-credential-names.pancake-page-id}:${credentialPaths.pancake-page-id}"
+          "${cfg.systemd-credential-names.pancake-page-access-token}:${credentialPaths.pancake-page-access-token}"
+          "${cfg.systemd-credential-names.frappe-api-key}:${credentialPaths.frappe-api-key}"
+          "${cfg.systemd-credential-names.frappe-api-secret}:${credentialPaths.frappe-api-secret}"
+        ] ++ optionals matrixEnabled [
+          "${cfg.systemd-credential-names.matrix-totp-secret}:${matrixTotpSecret}"
+        ];
         StateDirectory = "pancake-to-frappe-crm-v16/${name}";
         StateDirectoryMode = "0700";
         WorkingDirectory = cfg.stateDir;
