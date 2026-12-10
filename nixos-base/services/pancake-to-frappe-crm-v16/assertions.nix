@@ -30,10 +30,6 @@ in {
           message = "myOpt.pancake-to-frappe-crm-v16 instance names must be 1 to 24 lowercase alphanumeric, underscore, or hyphen characters.";
         }
         {
-          assertion = cfg.webhook-allowed-ips != [];
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
-        }
-        {
           assertion = validEgressUrl cfg.pancake-url;
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.pancake-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
         }
@@ -47,7 +43,7 @@ in {
         }
         {
           assertion = all (key: key != "") sopsSecretKeys;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty sops-nix secret identifiers and YAML key paths.";
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain five non-empty sops-nix secret identifiers and YAML key paths.";
         }
         {
           assertion = matrix == null || !(elem matrix.sops.totp-secret-key sopsSecretKeys);
