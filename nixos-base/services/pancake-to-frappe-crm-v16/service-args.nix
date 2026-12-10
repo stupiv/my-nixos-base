@@ -19,8 +19,8 @@ cfg: name: matrixSocketPath: [
   cfg.socketPath
   "--state-dir"
   cfg.stateDir
-  "--webhook-allowed-ips"
-  (builtins.concatStringsSep "," cfg.webhook-allowed-ips)
+  "--webhook-secret"
+  "%d/${cfg.systemd-credential-names.webhook-secret}"
   "--matrix-socket"
   matrixSocketPath
   "--matrix-totp-secret"
