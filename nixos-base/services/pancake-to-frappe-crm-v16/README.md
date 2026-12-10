@@ -31,7 +31,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
 };
 ```
 
-Configure the named `myOpt.message-to-matrix` instance separately. The encrypted SOPS JSON file for Pancake and Frappe must contain:
+Configure the named `myOpt.message-to-matrix` instance separately. The SOPS-encrypted JSON file must contain these four top-level keys:
 
 ```json
 {
@@ -42,7 +42,7 @@ Configure the named `myOpt.message-to-matrix` instance separately. The encrypted
 }
 ```
 
-Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. The service deserializes the required fields into a typed Serde structure and validates that none are empty. Reqwest URL path segments encode the Pancake page ID, Frappe doctype, and record name separately. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
+Do not commit decrypted credentials. The module configures sops-nix to extract each JSON key into a separate secret file, rather than providing the application with one combined JSON credential. The webhook and repair units load the four files using systemd `LoadCredential`; credentials are not passed through environment variables. The Rust service reads and validates each credential independently. The `systemd-credential-names` options configure the names visible below `%d`; their defaults are `pancake-page-id`, `pancake-page-access-token`, `frappe-api-key`, `frappe-api-secret`, and `matrix-totp-secret`. Reqwest URL path segments encode the Pancake page ID, Frappe doctype, and record name separately. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
 conversation ID or a phone number. Conversations from the same customer
 therefore update the same Frappe Lead, including changes to the customer's
 name, email, and phone number. Create the field on the Frappe doctype and enable
