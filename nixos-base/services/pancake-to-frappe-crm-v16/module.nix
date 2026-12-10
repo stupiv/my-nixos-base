@@ -24,6 +24,81 @@ in {
           };
           modules.proxy-compose = {hostname = "pancake-sync.example.com";};
           sops.credentials = {
+            sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
+            pancake-page-id.key = "pancake-page-id";
+            pancake-page-access-token.key = "pancake-page-access-token";
+            frappe-api-key.key = "frappe-api-key";
+            frappe-api-secret.key = "frappe-api-secret";
+          };
+        };
+      }
+    '';
+    default = {};
+    type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
+      cfg = innerArgs.config;
+    in {
+      options = {
+        enable = mkOption {
+          type = types.bool;
+          description = "Enable this one-way Pancake to Frappe CRM synchronization instance.";
+          example = true;
+        };
+        pancake-url = mkOption {
+          type = types.singleLineStr;
+          default = "https://pages.fm/api/public_api/v2";
+          readOnly = true;
+          description = "Fixed HTTPS URL for the Pancake public API v2.";
+        };
+        frappe-url = mkOption {
+          type = types.singleLineStr;
+          description = "HTTPS URL on port 443 with a DNS hostname for the Frappe CRM v16 site.";
+          example = "https://crm.example.com";
+        };
+        doctype = mkOption {
+          type = types.singleLineStr;
+          default = "CRM Lead";
+          readOnly = true;
+          description = "Frappe CRM lead DocType.";
+        };
+        external-id-field = mkOption {
+          type = types.singleLineStr;
+          description = "Unique field on the Frappe doctype containing the Pancake customer ID.";
+          example = "custom_pancake_customer_id";
+        };
+        repair-interval = mkOption {
+          type = types.singleLineStr;
+          description = "systemd calendar expression for the incremental repair run.";
+          example = "*:0/5";
+        };
+        webhook-allowed-ips = mkOption {
+          type = types.listOf types.singleLineStr;
+          default = ["203.171.22.6"];
+          readOnly = true;
+          description = "Single observed webhook source IP, 203.171.22.6. A third-party integration reports this as the only observed Botcake POST source address; this is an observation, not an official Pancake guarantee: https://github.com/angelitoforbeast/likha/blob/0dedd97c36974647355cb02db1b347cdd0a61eb2/docs/specs/067-chat-endpoint-security.md.";
+        };
+        message-to-matrix-id = mkOption {
+          type = types.singleLineStr;
+          description = "Enabled myOpt.message-to-matrix instance used for webhook and repair failure alerts.";
+          example = "pancake-alerts";
+        };
+        squid = {
+          http-port = mkOption {
+            type = types.port;
+            description = "Unique host-side TCP port used by this instance's Squid HTTP listener.";
+            example = 3130;
+          };
+          proxy-port = mkOption {
+            type = types.port;
+            description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+            example = 3131;
+          };
+        };
+        modules.proxy-compose = mkOption {
+          type = types.anything;
+          description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
+          example = {hostname = "pancake-sync.example.com";};
+        };
+        sops.credentials = {
           sopsFile = mkOption {
             type = types.path;
             description = "Shared SOPS-encrypted YAML file containing the four credentials as plain-text scalar values.";
