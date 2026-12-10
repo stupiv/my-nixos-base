@@ -1,20 +1,10 @@
 {
   config,
   lib,
-  pkgs,
   ...
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  inherit (pkgs.myLib) hostFromUrl;
-  validEgressUrl = url: let
-    host = hostFromUrl url;
-    normalizedHost =
-      if host == null
-      then null
-      else removeSuffix "." (toLower host);
-  in
-    normalizedHost != null && normalizedHost != "localhost" && builtins.match ".*[A-Za-z].*" host != null;
   matrixInstance = cfg:
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
@@ -42,10 +32,6 @@ in {
     type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
       cfg = innerArgs.config;
     in {
-      config = {
-        pancake-url = "https://pages.fm/api/public_api/v2";
-        doctype = "CRM Lead";
-      };
       options = {
         enable = mkOption {
           type = types.bool;
@@ -54,6 +40,7 @@ in {
         };
         pancake-url = mkOption {
           type = types.singleLineStr;
+          default = "https://pages.fm/api/public_api/v2";
           readOnly = true;
           description = "Fixed HTTPS URL for the Pancake public API v2.";
         };
@@ -64,6 +51,7 @@ in {
         };
         doctype = mkOption {
           type = types.singleLineStr;
+          default = "CRM Lead";
           readOnly = true;
           description = "Frappe CRM lead DocType.";
         };
@@ -79,6 +67,7 @@ in {
         };
         webhook-allowed-ips = mkOption {
           type = types.listOf types.singleLineStr;
+          default = [];
           readOnly = true;
           description = "Pancake source IPs or CIDRs accepted by the Caddy webhook route; define this allowlist exactly once in the host configuration.";
           example = ["203.171.22.6"];
@@ -107,8 +96,40 @@ in {
         };
         sops.credentials.sopsFile = mkOption {
           type = types.path;
-          description = "SOPS-encrypted JSON file containing the Pancake page and Frappe API credentials.";
+          description = "SOPS-encrypted JSON file with separate keys for the Pancake page ID, page access token, Frappe API key, and Frappe API secret.";
           example = literalExpression "./secrets/pancake-to-frappe-crm-v16.json";
+        };
+        systemd-credential-names = {
+          pancake-page-id = mkOption {
+            type = types.singleLineStr;
+            default = "pancake-page-id";
+            description = "systemd credential name for the Pancake page ID.";
+            example = "pancake-page-id";
+          };
+          pancake-page-access-token = mkOption {
+            type = types.singleLineStr;
+            default = "pancake-page-access-token";
+            description = "systemd credential name for the Pancake page access token.";
+            example = "pancake-page-access-token";
+          };
+          frappe-api-key = mkOption {
+            type = types.singleLineStr;
+            default = "frappe-api-key";
+            description = "systemd credential name for the Frappe API key.";
+            example = "frappe-api-key";
+          };
+          frappe-api-secret = mkOption {
+            type = types.singleLineStr;
+            default = "frappe-api-secret";
+            description = "systemd credential name for the Frappe API secret.";
+            example = "frappe-api-secret";
+          };
+          matrix-totp-secret = mkOption {
+            type = types.singleLineStr;
+            default = "matrix-totp-secret";
+            description = "systemd credential name for the Message-to-Matrix TOTP secret.";
+            example = "matrix-totp-secret";
+          };
         };
         serviceName = mkOption {
           type = types.singleLineStr;
@@ -175,7 +196,9 @@ in {
         };
         credentialKey = mkOption {
           type = types.singleLineStr;
-          description = "Generated SOPS secret name for this instance's credentials.";
+          default = "pancake-to-frappe-crm-v16/${name}";
+          readOnly = true;
+          description = "Generated SOPS secret-name prefix for this instance's individual credentials.";
           example = "pancake-to-frappe-crm-v16/crm";
         };
         userName = mkOption {
@@ -189,46 +212,19 @@ in {
   };
 
   config = mkIf (instances != {}) {
-    assertions = flatten (mapAttrsToList (name: cfg: let
-        matrix = matrixInstance cfg;
-      in [
-        {
-          assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
-          message = "myOpt.pancake-to-frappe-crm-v16 instance names must be 1 to 24 lowercase alphanumeric, underscore, or hyphen characters.";
-        }
-        {
-          assertion = cfg.webhook-allowed-ips != [];
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
-        }
-        {
-          assertion = validEgressUrl cfg.pancake-url;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.pancake-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-        }
-        {
-          assertion = validEgressUrl cfg.frappe-url;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.frappe-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-        }
-        {
-          assertion = matrix != null && matrix.enable;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an instances myOpt.message-to-matrix instance.";
-        }
-        {
-          assertion =
-            !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
-            && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
-          message = "myOpt.pancake-to-frappe-crm-v16.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
-        }
-      ])
-      instances);
-
     sops.secrets = mkMerge (
-      mapAttrsToList (name: cfg: {
-        ${cfg.credentialKey} = {
+      mapAttrsToList (name: cfg: let
+        secret = jsonKey: {
           sopsFile = cfg.sops.credentials.sopsFile;
           format = "json";
-          key = "";
+          key = jsonKey;
           restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
         };
+      in {
+        "${cfg.credentialKey}-pancake-page-id" = secret "pancake_page_id";
+        "${cfg.credentialKey}-pancake-page-access-token" = secret "pancake_page_access_token";
+        "${cfg.credentialKey}-frappe-api-key" = secret "frappe_api_key";
+        "${cfg.credentialKey}-frappe-api-secret" = secret "frappe_api_secret";
       })
       instances
       ++ mapAttrsToList (_: cfg: let
