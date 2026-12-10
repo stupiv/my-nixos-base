@@ -191,8 +191,8 @@ in {
           type = types.singleLineStr;
           default = "p2fd-${name}";
           readOnly = true;
-          description = "Generated system user for this instance.";
-          example = "p2f-crm";
+          description = "Generated transient systemd user shared by the webhook and repair units.";
+          example = "p2fd-crm";
         };
       };
     }));
