@@ -5,6 +5,7 @@
     # ./Cargo.lock
     # ./Cargo.toml
     # ./default.nix
+    ./assertions.nix
     ./egress.nix
     ./module.nix
     # ./package.nix
