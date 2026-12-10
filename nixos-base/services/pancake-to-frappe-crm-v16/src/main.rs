@@ -6,7 +6,6 @@ use axum::routing::{get, post};
 use axum::Router;
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Url};
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
 use std::collections::HashSet;
@@ -32,7 +31,10 @@ static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 struct Settings {
-    credentials: PathBuf,
+    pancake_page_id: PathBuf,
+    pancake_page_access_token: PathBuf,
+    frappe_api_key: PathBuf,
+    frappe_api_secret: PathBuf,
     pancake_url: String,
     frappe_url: String,
     doctype: String,
@@ -45,8 +47,7 @@ struct Settings {
     instance: String,
 }
 
-#[derive(Clone, Deserialize, Default)]
-#[serde(default)]
+#[derive(Clone)]
 struct Credentials {
     pancake_page_id: String,
     pancake_page_access_token: String,
@@ -76,21 +77,26 @@ fn setting(args: &[String], key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("missing required flag {key}"))
 }
 
-fn read_credentials(path: &Path) -> Result<Credentials, String> {
-    let data = fs::read(path).map_err(|_| "could not read credentials".to_owned())?;
-    let credentials: Credentials = serde_json::from_slice(&data)
-        .map_err(|_| "credentials must contain valid JSON".to_owned())?;
-    for (key, value) in [
-        ("pancake_page_id", &credentials.pancake_page_id),
-        ("pancake_page_access_token", &credentials.pancake_page_access_token),
-        ("frappe_api_key", &credentials.frappe_api_key),
-        ("frappe_api_secret", &credentials.frappe_api_secret),
-    ] {
-        if value.is_empty() {
-            return Err(format!("missing credential {key}"));
-        }
+fn read_credential(path: &Path, name: &str) -> Result<String, String> {
+    let value = fs::read_to_string(path)
+        .map_err(|_| format!("could not read credential {name}"))?;
+    let value = value.trim().to_owned();
+    if value.is_empty() {
+        return Err(format!("missing credential {name}"));
     }
-    Ok(credentials)
+    Ok(value)
+}
+
+fn read_credentials(settings: &Settings) -> Result<Credentials, String> {
+    Ok(Credentials {
+        pancake_page_id: read_credential(&settings.pancake_page_id, "pancake_page_id")?,
+        pancake_page_access_token: read_credential(
+            &settings.pancake_page_access_token,
+            "pancake_page_access_token",
+        )?,
+        frappe_api_key: read_credential(&settings.frappe_api_key, "frappe_api_key")?,
+        frappe_api_secret: read_credential(&settings.frappe_api_secret, "frappe_api_secret")?,
+    })
 }
 
 fn base32_decode(input: &str) -> Option<Vec<u8>> {
@@ -958,7 +964,10 @@ async fn serve(
 
 fn load_settings(args: &[String]) -> Result<Settings, String> {
     Ok(Settings {
-        credentials: PathBuf::from(setting(args, "--credentials")?),
+        pancake_page_id: PathBuf::from(setting(args, "--pancake-page-id")?),
+        pancake_page_access_token: PathBuf::from(setting(args, "--pancake-page-access-token")?),
+        frappe_api_key: PathBuf::from(setting(args, "--frappe-api-key")?),
+        frappe_api_secret: PathBuf::from(setting(args, "--frappe-api-secret")?),
         pancake_url: setting(args, "--pancake-url")?,
         frappe_url: setting(args, "--frappe-url")?,
         doctype: setting(args, "--doctype")?,
@@ -982,7 +991,7 @@ async fn run() -> Result<(), String> {
         .ok_or_else(|| "missing mode: serve or repair".to_owned())?;
     let args: Vec<String> = args.collect();
     let settings = load_settings(&args)?;
-    let credentials = read_credentials(&settings.credentials)?;
+    let credentials = read_credentials(&settings)?;
     let http_client = Client::builder()
         .timeout(Duration::from_secs(60))
         .build()
