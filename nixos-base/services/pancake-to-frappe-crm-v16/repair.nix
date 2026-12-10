@@ -25,6 +25,7 @@ in {
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "oneshot";
         User = cfg.userName;
+        DynamicUser = true;
         Group = "caddy";
         LoadCredential = ["credentials.json:${credentials}"]
           ++ optionals matrixEnabled ["matrix-totp-secret:${matrixTotpSecret}"];
