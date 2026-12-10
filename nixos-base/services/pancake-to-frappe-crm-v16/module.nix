@@ -189,7 +189,7 @@ in {
         };
         userName = mkOption {
           type = types.singleLineStr;
-          default = "p2f-${name}";
+          default = "p2fd-${name}";
           readOnly = true;
           description = "Generated system user for this instance.";
           example = "p2f-crm";
