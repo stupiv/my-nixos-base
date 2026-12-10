@@ -22,6 +22,9 @@ in {
     assertions = flatten (mapAttrsToList (name: cfg: let
         matrix = matrixInstance cfg;
         credentialNames = attrValues cfg.systemd-credential-names;
+        sopsCredentials = attrValues cfg.sops.credentials;
+        sopsSecretKeys = map (credential: credential.key) sopsCredentials;
+        sopsSecretFiles = map (credential: toString credential.sopsFile) sopsCredentials;
       in [
         {
           assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
@@ -42,6 +45,19 @@ in {
         {
           assertion = matrix != null && matrix.enable;
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an enabled myOpt.message-to-matrix instance.";
+        }
+        {
+          assertion = all (key: key != "") sopsSecretKeys
+            && length (unique sopsSecretKeys) == length sopsSecretKeys;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty, unique sops-nix secret identifiers.";
+        }
+        {
+          assertion = length (unique sopsSecretFiles) == length sopsSecretFiles;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials must use a separate SOPS file for each plain-text credential.";
+        }
+        {
+          assertion = matrix == null || !(elem matrix.sops.totp-secret-key sopsSecretKeys);
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must not reuse the Message-to-Matrix TOTP secret identifier.";
         }
         {
           assertion = all (credential: builtins.match "^[A-Za-z0-9_.-]+$" credential != null) credentialNames
