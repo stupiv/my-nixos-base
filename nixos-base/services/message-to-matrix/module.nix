@@ -198,7 +198,6 @@ in {
           RuntimeDirectory = cfg.serviceName;
           RuntimeDirectoryMode = "0750";
           DynamicUser = true;
-          Group = "caddy";
           Restart = "on-failure";
           LoadCredential = [
             "matrix-username:${config.sops.secrets.${cfg.sops.username-key}.path}"

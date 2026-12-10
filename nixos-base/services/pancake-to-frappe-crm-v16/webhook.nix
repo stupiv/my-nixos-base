@@ -26,7 +26,6 @@ in {
         Type = "simple";
         User = cfg.userName;
         DynamicUser = true;
-        Group = "caddy";
         LoadCredential = ["credentials.json:${credentials}"]
           ++ optionals matrixEnabled ["matrix-totp-secret:${matrixTotpSecret}"];
         StateDirectory = "pancake-to-frappe-crm-v16/${name}";

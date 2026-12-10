@@ -32,7 +32,7 @@ The URL must use HTTPS on port 443 with a DNS hostname. The service runs in a ne
 
 ## Authentication and credentials
 
-Every request must include an `X-Totp-Code` header with a valid RFC 6238 code (30-second step, six digits, and one adjacent step of skew), checked against the shared secret. The HMAC-SHA1, SHA-1, base32, and constant-time comparison primitives come from the locked `hmac`, `sha1`, `base32`, and `constant_time_eq` crates; the HOTP/TOTP counter and truncation logic is implemented in `src/main.rs`.
+Every request must include an `X-Totp-Code` header with a valid RFC 6238 code (30-second step, six digits, and one adjacent step of skew), checked against the shared secret. The daemon uses the DynamicUser primary group and keeps its origin socket private inside its runtime directory. The Pancake integration exposes the sleep-on-idle proxy socket with mode `0666`; access is permitted at the filesystem layer, while TOTP remains the authorization check for sending messages. The HMAC-SHA1, SHA-1, base32, and constant-time comparison primitives come from the locked `hmac`, `sha1`, `base32`, and `constant_time_eq` crates; the HOTP/TOTP counter and truncation logic is implemented in `src/main.rs`.
 
 The Matrix username, password, and TOTP secret are read from SOPS and passed through systemd `LoadCredential`, never environment variables. The homeserver URL is a required module option. The daemon re-authenticates with `POST /_matrix/client/v3/login` on each `/send` call rather than caching a session token, because `sleep-on-idle` may freeze its cgroup between calls.
 
