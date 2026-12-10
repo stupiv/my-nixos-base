@@ -17,7 +17,6 @@ in {
           frappe-url = "https://crm.example.com";
           external-id-field = "custom_pancake_customer_id";
           repair-interval = "*:0/5";
-          webhook-allowed-ips = [ "203.171.22.6" ];
           message-to-matrix-id = "pancake-alerts";
           squid = {
             http-port = 3130;
@@ -25,140 +24,30 @@ in {
           };
           modules.proxy-compose = {hostname = "pancake-sync.example.com";};
           sops.credentials = {
-            pancake-page-id = {
-              key = "pancake-page-id";
-              sopsFile = ./secrets/pancake-page-id.sops;
-            };
-            pancake-page-access-token = {
-              key = "pancake-page-access-token";
-              sopsFile = ./secrets/pancake-page-access-token.sops;
-            };
-            frappe-api-key = {
-              key = "frappe-api-key";
-              sopsFile = ./secrets/frappe-api-key.sops;
-            };
-            frappe-api-secret = {
-              key = "frappe-api-secret";
-              sopsFile = ./secrets/frappe-api-secret.sops;
-            };
+          sopsFile = mkOption {
+            type = types.path;
+            description = "Shared SOPS-encrypted YAML file containing the four credentials as plain-text scalar values.";
+            example = literalExpression "./secrets/pancake-to-frappe-crm-v16.yaml";
           };
-        };
-      }
-    '';
-    default = {};
-    type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
-      cfg = innerArgs.config;
-    in {
-      options = {
-        enable = mkOption {
-          type = types.bool;
-          description = "Enable this one-way Pancake to Frappe CRM synchronization instance.";
-          example = true;
-        };
-        pancake-url = mkOption {
-          type = types.singleLineStr;
-          default = "https://pages.fm/api/public_api/v2";
-          readOnly = true;
-          description = "Fixed HTTPS URL for the Pancake public API v2.";
-        };
-        frappe-url = mkOption {
-          type = types.singleLineStr;
-          description = "HTTPS URL on port 443 with a DNS hostname for the Frappe CRM v16 site.";
-          example = "https://crm.example.com";
-        };
-        doctype = mkOption {
-          type = types.singleLineStr;
-          default = "CRM Lead";
-          readOnly = true;
-          description = "Frappe CRM lead DocType.";
-        };
-        external-id-field = mkOption {
-          type = types.singleLineStr;
-          description = "Unique field on the Frappe doctype containing the Pancake customer ID.";
-          example = "custom_pancake_customer_id";
-        };
-        repair-interval = mkOption {
-          type = types.singleLineStr;
-          description = "systemd calendar expression for the incremental repair run.";
-          example = "*:0/5";
-        };
-        webhook-allowed-ips = mkOption {
-          type = types.listOf types.singleLineStr;
-          default = [];
-          readOnly = true;
-          description = "Pancake source IPs or CIDRs accepted by the Caddy webhook route; define this allowlist exactly once in the host configuration.";
-          example = ["203.171.22.6"];
-        };
-        message-to-matrix-id = mkOption {
-          type = types.singleLineStr;
-          description = "Enabled myOpt.message-to-matrix instance used for webhook and repair failure alerts.";
-          example = "pancake-alerts";
-        };
-        squid = {
-          http-port = mkOption {
-            type = types.port;
-            description = "Unique host-side TCP port used by this instance's Squid HTTP listener.";
-            example = 3130;
+          pancake-page-id.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Pancake page ID.";
+            example = "pancake-page-id";
           };
-          proxy-port = mkOption {
-            type = types.port;
-            description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
-            example = 3131;
+          pancake-page-access-token.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Pancake page access token.";
+            example = "pancake-page-access-token";
           };
-        };
-        modules.proxy-compose = mkOption {
-          type = types.anything;
-          description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
-          example = {hostname = "pancake-sync.example.com";};
-        };
-        sops.credentials = {
-          pancake-page-id = {
-            key = mkOption {
-              type = types.singleLineStr;
-              description = "Required sops-nix secret identifier for the Pancake page ID.";
-              example = "pancake-page-id";
-            };
-            sopsFile = mkOption {
-              type = types.path;
-              description = "SOPS-encrypted plain-text file containing the Pancake page ID.";
-              example = literalExpression "./secrets/pancake-page-id.sops";
-            };
+          frappe-api-key.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Frappe API key.";
+            example = "frappe-api-key";
           };
-          pancake-page-access-token = {
-            key = mkOption {
-              type = types.singleLineStr;
-              description = "Required sops-nix secret identifier for the Pancake page access token.";
-              example = "pancake-page-access-token";
-            };
-            sopsFile = mkOption {
-              type = types.path;
-              description = "SOPS-encrypted plain-text file containing the Pancake page access token.";
-              example = literalExpression "./secrets/pancake-page-access-token.sops";
-            };
-          };
-          frappe-api-key = {
-            key = mkOption {
-              type = types.singleLineStr;
-              description = "Required sops-nix secret identifier for the Frappe API key.";
-              example = "frappe-api-key";
-            };
-            sopsFile = mkOption {
-              type = types.path;
-              description = "SOPS-encrypted plain-text file containing the Frappe API key.";
-              example = literalExpression "./secrets/frappe-api-key.sops";
-            };
-          };
-          frappe-api-secret = {
-            key = mkOption {
-              type = types.singleLineStr;
-              description = "Required sops-nix secret identifier for the Frappe API secret.";
-              example = "frappe-api-secret";
-            };
-            sopsFile = mkOption {
-              type = types.path;
-              description = "SOPS-encrypted plain-text file containing the Frappe API secret.";
-              example = literalExpression "./secrets/frappe-api-secret.sops";
-            };
+          frappe-api-secret.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
+            example = "frappe-api-secret";
           };
         };
         systemd-credential-names = {
@@ -270,10 +159,10 @@ in {
     sops.secrets = mkMerge (
       mapAttrsToList (_: cfg:
         listToAttrs (map (credential: nameValuePair credential.key {
-          inherit (credential) sopsFile;
-          format = "binary";
+          sopsFile = cfg.sops.credentials.sopsFile;
+          key = credential.key;
           restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
-        }) (attrValues cfg.sops.credentials))
+        }) (attrValues (removeAttrs cfg.sops.credentials ["sopsFile"])))
       )
       instances
       ++ mapAttrsToList (_: cfg: let
