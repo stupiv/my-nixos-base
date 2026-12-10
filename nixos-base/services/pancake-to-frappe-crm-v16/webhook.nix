@@ -4,11 +4,12 @@ with lib; let
   package = pkgs.callPackage ./package.nix { inherit (inputs) fenix; };
 in {
   systemd.services = mkMerge (mapAttrsToList (name: cfg: let
+    secretPrefix = "pancake-to-frappe-crm-v16/${name}";
     credentialPaths = {
-      pancake-page-id = config.sops.secrets."${cfg.credentialKey}-pancake-page-id".path;
-      pancake-page-access-token = config.sops.secrets."${cfg.credentialKey}-pancake-page-access-token".path;
-      frappe-api-key = config.sops.secrets."${cfg.credentialKey}-frappe-api-key".path;
-      frappe-api-secret = config.sops.secrets."${cfg.credentialKey}-frappe-api-secret".path;
+      pancake-page-id = config.sops.secrets."${secretPrefix}-pancake-page-id".path;
+      pancake-page-access-token = config.sops.secrets."${secretPrefix}-pancake-page-access-token".path;
+      frappe-api-key = config.sops.secrets."${secretPrefix}-frappe-api-key".path;
+      frappe-api-secret = config.sops.secrets."${secretPrefix}-frappe-api-secret".path;
     };
     matrix = config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
     matrixEnabled = matrix != null && matrix.enable;
