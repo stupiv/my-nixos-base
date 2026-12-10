@@ -5,7 +5,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::Router;
 use hmac::{Hmac, Mac};
-use reqwest::Client;
+use reqwest::{Client, Url};
 use serde_json::{json, Value};
 use sha1::Sha1;
 use std::os::unix::fs::PermissionsExt;
@@ -100,22 +100,21 @@ fn verify_totp(key: &[u8], code: &str, now: u64) -> bool {
     false
 }
 
-fn percent_encode(input: &str) -> String {
-    input
-        .bytes()
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                (byte as char).to_string()
-            } else {
-                format!("%{byte:02X}")
-            }
-        })
-        .collect()
+fn matrix_api_url(homeserver: &str, segments: &[&str]) -> Result<Url, String> {
+    let mut url = Url::parse(homeserver.trim().trim_end_matches('/'))
+        .map_err(|_| "invalid Matrix homeserver URL".to_owned())?;
+    url.path_segments_mut()
+        .map_err(|_| "invalid Matrix homeserver URL".to_owned())?
+        .pop_if_empty()
+        .extend(segments.iter().copied());
+    Ok(url)
 }
 
 async fn send_matrix_message(shared: &Shared, message: &str) -> Result<String, String> {
-    let homeserver = shared.args.homeserver_url.trim().trim_end_matches('/');
-    let login_url = format!("{homeserver}/_matrix/client/v3/login");
+    let login_url = matrix_api_url(
+        &shared.args.homeserver_url,
+        &["_matrix", "client", "v3", "login"],
+    )?;
     let login_body = json!({
         "type": "m.login.password",
         "identifier": {
@@ -148,11 +147,21 @@ async fn send_matrix_message(shared: &Shared, message: &str) -> Result<String, S
     let transaction_id = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_nanos();
-    let send_url = format!(
-        "{homeserver}/_matrix/client/v3/rooms/{}/send/m.room.message/{transaction_id}",
-        percent_encode(&shared.args.room_id)
-    );
+        .as_nanos()
+        .to_string();
+    let send_url = matrix_api_url(
+        &shared.args.homeserver_url,
+        &[
+            "_matrix",
+            "client",
+            "v3",
+            "rooms",
+            &shared.args.room_id,
+            "send",
+            "m.room.message",
+            &transaction_id,
+        ],
+    )?;
     let send_body = json!({"msgtype": "m.text", "body": message});
     let send_response = shared
         .http_client
@@ -297,8 +306,25 @@ mod tests {
     }
 
     #[test]
-    fn percent_encode_matrix_room_id() {
-        assert_eq!(percent_encode("!abc:example.org"), "%21abc%3Aexample.org");
+    fn matrix_api_url_encodes_room_id_as_a_path_segment() {
+        let url = matrix_api_url(
+            "https://matrix.example.org/base/",
+            &[
+                "_matrix",
+                "client",
+                "v3",
+                "rooms",
+                "!abc:example.org/part%",
+                "send",
+                "m.room.message",
+                "123",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            url.path(),
+            "/base/_matrix/client/v3/rooms/!abc:example.org%2Fpart%25/send/m.room.message/123"
+        );
     }
 
     #[test]

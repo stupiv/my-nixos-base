@@ -44,7 +44,7 @@ Configure the named `myOpt.message-to-matrix` instance separately. The encrypted
 }
 ```
 
-Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
+Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. The service deserializes the required fields into a typed Serde structure and validates that none are empty. Reqwest URL path segments encode the Pancake page ID, Frappe doctype, and record name separately. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
 conversation ID or a phone number. Conversations from the same customer
 therefore update the same Frappe Lead, including changes to the customer's
 name, email, and phone number. Create the field on the Frappe doctype and enable

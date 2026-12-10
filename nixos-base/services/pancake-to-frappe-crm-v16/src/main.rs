@@ -7,6 +7,7 @@ use axum::Router;
 use base32::Alphabet;
 use hmac::{Hmac, Mac};
 use reqwest::{Client, Url};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
 use std::collections::HashSet;
@@ -45,7 +46,8 @@ struct Settings {
     instance: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Deserialize, Default)]
+#[serde(default)]
 struct Credentials {
     pancake_page_id: String,
     pancake_page_access_token: String,
@@ -75,25 +77,21 @@ fn setting(args: &[String], key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("missing required flag {key}"))
 }
 
-fn json_credential(value: &Value, key: &str) -> Result<String, String> {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .ok_or_else(|| format!("missing credential {key}"))
-}
-
 fn read_credentials(path: &Path) -> Result<Credentials, String> {
     let data = fs::read(path).map_err(|_| "could not read credentials".to_owned())?;
-    let value: Value = serde_json::from_slice(&data)
+    let credentials: Credentials = serde_json::from_slice(&data)
         .map_err(|_| "credentials must contain valid JSON".to_owned())?;
-    Ok(Credentials {
-        pancake_page_id: json_credential(&value, "pancake_page_id")?,
-        pancake_page_access_token: json_credential(&value, "pancake_page_access_token")?,
-        frappe_api_key: json_credential(&value, "frappe_api_key")?,
-        frappe_api_secret: json_credential(&value, "frappe_api_secret")?,
-    })
+    for (key, value) in [
+        ("pancake_page_id", &credentials.pancake_page_id),
+        ("pancake_page_access_token", &credentials.pancake_page_access_token),
+        ("frappe_api_key", &credentials.frappe_api_key),
+        ("frappe_api_secret", &credentials.frappe_api_secret),
+    ] {
+        if value.is_empty() {
+            return Err(format!("missing credential {key}"));
+        }
+    }
+    Ok(credentials)
 }
 
 fn base32_decode(input: &str) -> Option<Vec<u8>> {
@@ -327,12 +325,11 @@ fn pancake_url(
     since: u64,
     last_conversation_id: &str,
 ) -> Result<Url, String> {
-    let endpoint = format!(
-        "{}/pages/{}/conversations",
-        settings.pancake_url.trim_end_matches('/'),
-        uri(&credentials.pancake_page_id)
-    );
-    let mut url = Url::parse(&endpoint).map_err(|_| "invalid Pancake API URL".to_owned())?;
+    let mut url = url_with_path_segments(
+        &settings.pancake_url,
+        &["pages", &credentials.pancake_page_id, "conversations"],
+    )
+    .map_err(|_| "invalid Pancake API URL".to_owned())?;
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("since", &since.to_string());
@@ -345,17 +342,14 @@ fn pancake_url(
     Ok(url)
 }
 
-fn uri(value: &str) -> String {
-    value
-        .bytes()
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                (byte as char).to_string()
-            } else {
-                format!("%{byte:02X}")
-            }
-        })
-        .collect()
+fn url_with_path_segments(base: &str, segments: &[&str]) -> Result<Url, String> {
+    let mut url = Url::parse(base.trim_end_matches('/'))
+        .map_err(|_| "invalid base URL".to_owned())?;
+    url.path_segments_mut()
+        .map_err(|_| "base URL cannot contain path segments".to_owned())?
+        .pop_if_empty()
+        .extend(segments.iter().copied());
+    Ok(url)
 }
 
 async fn find_frappe_record(
@@ -367,12 +361,11 @@ async fn find_frappe_record(
     let filters = json!([[settings.external_id_field, "=", id]]);
     let filters = serde_json::to_string(&filters)
         .map_err(|_| "could not encode the Frappe filter".to_owned())?;
-    let endpoint = format!(
-        "{}/api/resource/{}",
-        settings.frappe_url.trim_end_matches('/'),
-        uri(&settings.doctype)
-    );
-    let mut url = Url::parse(&endpoint).map_err(|_| "invalid Frappe CRM URL".to_owned())?;
+    let mut url = url_with_path_segments(
+        &settings.frappe_url,
+        &["api", "resource", &settings.doctype],
+    )
+    .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
     url.query_pairs_mut()
         .append_pair("filters", &filters)
         .append_pair("fields", "[\"name\"]")
@@ -453,30 +446,29 @@ async fn sync_record(
     payload.insert("source".to_owned(), Value::String("Pancake".to_owned()));
 
     if let Some(name) = name {
-        let endpoint = format!(
-            "{}/api/resource/{}/{}",
-            settings.frappe_url.trim_end_matches('/'),
-            uri(&settings.doctype),
-            uri(&name)
-        );
+        let endpoint = url_with_path_segments(
+            &settings.frappe_url,
+            &["api", "resource", &settings.doctype, &name],
+        )
+        .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
         send_request(
             client,
             Method::PUT,
-            &endpoint,
+            endpoint.as_str(),
             Some(&frappe_auth),
             Some(&Value::Object(payload)),
         )
         .await?;
     } else {
-        let endpoint = format!(
-            "{}/api/resource/{}",
-            settings.frappe_url.trim_end_matches('/'),
-            uri(&settings.doctype)
-        );
+        let endpoint = url_with_path_segments(
+            &settings.frappe_url,
+            &["api", "resource", &settings.doctype],
+        )
+        .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
         match send_request(
             client,
             Method::POST,
-            &endpoint,
+            endpoint.as_str(),
             Some(&frappe_auth),
             Some(&Value::Object(payload.clone())),
         )
@@ -486,16 +478,15 @@ async fn sync_record(
             Err(create_error) => {
                 let name = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
                 if let Some(name) = name {
-                    let endpoint = format!(
-                        "{}/api/resource/{}/{}",
-                        settings.frappe_url.trim_end_matches('/'),
-                        uri(&settings.doctype),
-                        uri(&name)
-                    );
+                    let endpoint = url_with_path_segments(
+                        &settings.frappe_url,
+                        &["api", "resource", &settings.doctype, &name],
+                    )
+                    .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
                     send_request(
                         client,
                         Method::PUT,
-                        &endpoint,
+                        endpoint.as_str(),
                         Some(&frappe_auth),
                         Some(&Value::Object(payload)),
                     )
@@ -849,12 +840,7 @@ fn ip_allowed(ip: IpAddr, configured: &str) -> bool {
 }
 
 fn json_response(status: StatusCode, body: Value) -> Response {
-    let mut response = (status, body.to_string()).into_response();
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        axum::http::HeaderValue::from_static("application/json"),
-    );
-    response
+    (status, axum::Json(body)).into_response()
 }
 
 async fn readiness() -> Response {
@@ -1034,7 +1020,7 @@ mod tests {
     use super::{
         check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
         normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
-        retryable_queue_error, retryable_status, setting, totp, uri,
+        retryable_queue_error, retryable_status, setting, totp, url_with_path_segments,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1093,8 +1079,16 @@ mod tests {
     }
 
     #[test]
-    fn uri_encodes_path_values() {
-        assert_eq!(uri("a b/c"), "a%20b%2Fc");
+    fn url_path_segments_encode_dynamic_path_values() {
+        let url = url_with_path_segments(
+            "https://frappe.example.org/base/",
+            &["api", "resource", "CRM Lead/100%", "CRM-LEAD/1"],
+        )
+        .unwrap();
+        assert_eq!(
+            url.path(),
+            "/base/api/resource/CRM%20Lead%2F100%25/CRM-LEAD%2F1"
+        );
     }
 
     #[test]
