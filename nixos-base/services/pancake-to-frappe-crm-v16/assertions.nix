@@ -22,9 +22,8 @@ in {
     assertions = flatten (mapAttrsToList (name: cfg: let
         matrix = matrixInstance cfg;
         credentialNames = attrValues cfg.systemd-credential-names;
-        sopsCredentials = attrValues cfg.sops.credentials;
+        sopsCredentials = attrValues (removeAttrs cfg.sops.credentials ["sopsFile"]);
         sopsSecretKeys = map (credential: credential.key) sopsCredentials;
-        sopsSecretFiles = map (credential: toString credential.sopsFile) sopsCredentials;
       in [
         {
           assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
@@ -48,11 +47,7 @@ in {
         }
         {
           assertion = all (key: key != "") sopsSecretKeys;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty sops-nix secret identifiers.";
-        }
-        {
-          assertion = length (unique sopsSecretFiles) == length sopsSecretFiles;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials must use a separate SOPS file for each plain-text credential.";
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty sops-nix secret identifiers and YAML key paths.";
         }
         {
           assertion = matrix == null || !(elem matrix.sops.totp-secret-key sopsSecretKeys);
