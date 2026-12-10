@@ -47,9 +47,8 @@ in {
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an enabled myOpt.message-to-matrix instance.";
         }
         {
-          assertion = all (key: key != "") sopsSecretKeys
-            && length (unique sopsSecretKeys) == length sopsSecretKeys;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty, unique sops-nix secret identifiers.";
+          assertion = all (key: key != "") sopsSecretKeys;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty sops-nix secret identifiers.";
         }
         {
           assertion = length (unique sopsSecretFiles) == length sopsSecretFiles;
@@ -71,6 +70,16 @@ in {
           message = "myOpt.pancake-to-frappe-crm-v16.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
         }
       ])
-      instances);
+      instances
+      ++ [
+        {
+          assertion =
+            let
+              allSopsSecretKeys = flatten (mapAttrsToList (_: cfg: map (credential: credential.key) (attrValues cfg.sops.credentials)) instances);
+            in
+            length (unique allSopsSecretKeys) == length allSopsSecretKeys;
+          message = "Each enabled myOpt.pancake-to-frappe-crm-v16 instance must use globally unique sops-nix secret identifiers.";
+        }
+      ];
   };
 }
