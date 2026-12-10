@@ -9,6 +9,7 @@ use hmac::{Hmac, Mac};
 use reqwest::{Client, Url};
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
+use std::collections::HashSet;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -635,13 +636,11 @@ async fn process_queue(
         .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
         .filter_map(parse_queued_event)
         .collect::<Vec<_>>();
-    events.sort_by(|left, right| left.path.cmp(&right.path));
+    events.sort_by(|left, right| left.id.cmp(&right.id));
 
     let now = now_seconds();
+    let mut blocked_customers = HashSet::new();
     for event in events {
-        if event.due > now {
-            continue;
-        }
         let data = match fs::read(&event.path) {
             Ok(data) => data,
             Err(error) => {
@@ -658,7 +657,7 @@ async fn process_queue(
                 continue;
             }
         };
-        if pancake_customer_id(&record).is_none() {
+        let Some(customer_id) = pancake_customer_id(&record) else {
             let conversation = conversation_id(&record)
                 .map(|id| format!(" for conversation {id}"))
                 .unwrap_or_default();
@@ -666,6 +665,13 @@ async fn process_queue(
                 "Queued Pancake webhook{conversation} has no customer ID; scheduled repair will synchronize it."
             );
             fs::remove_file(&event.path).map_err(|error| error.to_string())?;
+            continue;
+        };
+        if blocked_customers.contains(&customer_id) {
+            continue;
+        }
+        if event.due > now {
+            blocked_customers.insert(customer_id);
             continue;
         }
 
@@ -678,6 +684,7 @@ async fn process_queue(
             }
             Err(error) => {
                 reschedule_queued_event(&event, &directory)?;
+                blocked_customers.insert(customer_id);
                 if event.attempt == 0 || event.attempt % 6 == 5 {
                     let operation = conversation_id(&record)
                         .map(|id| format!("webhook processing for conversation {id}"))
