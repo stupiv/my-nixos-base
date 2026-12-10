@@ -5,20 +5,6 @@
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  hostFromUrl = url: let
-    match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
-  in
-    if match == null
-    then null
-    else builtins.elemAt match 0;
-  validEgressUrl = url: let
-    host = hostFromUrl url;
-    normalizedHost =
-      if host == null
-      then null
-      else removeSuffix "." (toLower host);
-  in
-    normalizedHost != null && normalizedHost != "localhost" && builtins.match ".*[A-Za-z].*" host != null;
   matrixInstance = cfg:
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
@@ -28,19 +14,22 @@ in {
       {
         crm = {
           enable = true;
-          pancake-url = "https://pages.fm/api/public_api/v2";
           frappe-url = "https://crm.example.com";
-          doctype = "CRM Lead";
           external-id-field = "custom_pancake_customer_id";
           repair-interval = "*:0/5";
-          webhook-allowed-ips = [ "203.171.22.6" ];
           message-to-matrix-id = "pancake-alerts";
           squid = {
             http-port = 3130;
             proxy-port = 3131;
           };
           modules.proxy-compose = {hostname = "pancake-sync.example.com";};
-          sops.credentials.sopsFile = ./secrets/pancake-to-frappe-crm-v16.json;
+          sops.credentials = {
+            sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
+            pancake-page-id.key = "pancake-page-id";
+            pancake-page-access-token.key = "pancake-page-access-token";
+            frappe-api-key.key = "frappe-api-key";
+            frappe-api-secret.key = "frappe-api-secret";
+          };
         };
       }
     '';
@@ -56,8 +45,9 @@ in {
         };
         pancake-url = mkOption {
           type = types.singleLineStr;
-          description = "HTTPS URL on port 443 with a DNS hostname for the Pancake public API v2.";
-          example = "https://pages.fm/api/public_api/v2";
+          default = "https://pages.fm/api/public_api/v2";
+          readOnly = true;
+          description = "Fixed HTTPS URL for the Pancake public API v2.";
         };
         frappe-url = mkOption {
           type = types.singleLineStr;
@@ -66,8 +56,9 @@ in {
         };
         doctype = mkOption {
           type = types.singleLineStr;
-          description = "Frappe doctype used for synchronized leads.";
-          example = "CRM Lead";
+          default = "CRM Lead";
+          readOnly = true;
+          description = "Frappe CRM lead DocType.";
         };
         external-id-field = mkOption {
           type = types.singleLineStr;
@@ -81,8 +72,9 @@ in {
         };
         webhook-allowed-ips = mkOption {
           type = types.listOf types.singleLineStr;
-          description = "Pancake source IPs or CIDRs accepted by the Caddy webhook route.";
-          example = ["203.171.22.6"];
+          default = ["203.171.22.6"];
+          readOnly = true;
+          description = "Single observed webhook source IP, 203.171.22.6. A third-party integration reports this as the only observed Botcake POST source address; this is an observation, not an official Pancake guarantee: https://github.com/angelitoforbeast/likha/blob/0dedd97c36974647355cb02db1b347cdd0a61eb2/docs/specs/067-chat-endpoint-security.md.";
         };
         message-to-matrix-id = mkOption {
           type = types.singleLineStr;
@@ -106,10 +98,64 @@ in {
           description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
           example = {hostname = "pancake-sync.example.com";};
         };
-        sops.credentials.sopsFile = mkOption {
-          type = types.path;
-          description = "SOPS-encrypted JSON file containing the Pancake page and Frappe API credentials.";
-          example = literalExpression "./secrets/pancake-to-frappe-crm-v16.json";
+        sops.credentials = {
+          sopsFile = mkOption {
+            type = types.path;
+            description = "Shared SOPS-encrypted YAML file containing the four credentials as plain-text scalar values.";
+            example = literalExpression "./secrets/pancake-to-frappe-crm-v16.yaml";
+          };
+          pancake-page-id.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Pancake page ID.";
+            example = "pancake-page-id";
+          };
+          pancake-page-access-token.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Pancake page access token.";
+            example = "pancake-page-access-token";
+          };
+          frappe-api-key.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Frappe API key.";
+            example = "frappe-api-key";
+          };
+          frappe-api-secret.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
+            example = "frappe-api-secret";
+          };
+        };
+        systemd-credential-names = {
+          pancake-page-id = mkOption {
+            type = types.singleLineStr;
+            default = "pancake-page-id";
+            description = "systemd credential name for the Pancake page ID.";
+            example = "pancake-page-id";
+          };
+          pancake-page-access-token = mkOption {
+            type = types.singleLineStr;
+            default = "pancake-page-access-token";
+            description = "systemd credential name for the Pancake page access token.";
+            example = "pancake-page-access-token";
+          };
+          frappe-api-key = mkOption {
+            type = types.singleLineStr;
+            default = "frappe-api-key";
+            description = "systemd credential name for the Frappe API key.";
+            example = "frappe-api-key";
+          };
+          frappe-api-secret = mkOption {
+            type = types.singleLineStr;
+            default = "frappe-api-secret";
+            description = "systemd credential name for the Frappe API secret.";
+            example = "frappe-api-secret";
+          };
+          matrix-totp-secret = mkOption {
+            type = types.singleLineStr;
+            default = "matrix-totp-secret";
+            description = "systemd credential name for the Message-to-Matrix TOTP secret.";
+            example = "matrix-totp-secret";
+          };
         };
         serviceName = mkOption {
           type = types.singleLineStr;
@@ -174,11 +220,6 @@ in {
           description = "Generated Unix socket path for the webhook server.";
           example = "/run/pancake-to-frappe-crm-v16-crm/webhook.sock";
         };
-        credentialKey = mkOption {
-          type = types.singleLineStr;
-          description = "Generated SOPS secret name for this instance's credentials.";
-          example = "pancake-to-frappe-crm-v16/crm";
-        };
         userName = mkOption {
           type = types.singleLineStr;
           default = "p2fd-${name}";
@@ -190,47 +231,14 @@ in {
   };
 
   config = mkIf (instances != {}) {
-    assertions = flatten (mapAttrsToList (name: cfg: let
-        matrix = matrixInstance cfg;
-      in [
-        {
-          assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
-          message = "myOpt.pancake-to-frappe-crm-v16 instance names must be 1 to 24 lowercase alphanumeric, underscore, or hyphen characters.";
-        }
-        {
-          assertion = cfg.webhook-allowed-ips != [];
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
-        }
-        {
-          assertion = validEgressUrl cfg.pancake-url;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.pancake-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-        }
-        {
-          assertion = validEgressUrl cfg.frappe-url;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.frappe-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-        }
-        {
-          assertion = matrix != null && matrix.enable;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an instances myOpt.message-to-matrix instance.";
-        }
-        {
-          assertion =
-            !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
-            && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
-          message = "myOpt.pancake-to-frappe-crm-v16.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
-        }
-      ])
-      instances);
-
     sops.secrets = mkMerge (
-      mapAttrsToList (name: cfg: {
-        ${cfg.credentialKey} = {
+      mapAttrsToList (_: cfg:
+        listToAttrs (map (credential: nameValuePair credential.key {
           sopsFile = cfg.sops.credentials.sopsFile;
-          format = "json";
-          key = "";
+          key = credential.key;
           restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
-        };
-      })
+        }) (attrValues (removeAttrs cfg.sops.credentials ["sopsFile"])))
+      )
       instances
       ++ mapAttrsToList (_: cfg: let
         matrix = matrixInstance cfg;

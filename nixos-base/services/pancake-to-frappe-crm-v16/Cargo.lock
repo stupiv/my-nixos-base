@@ -725,7 +725,6 @@ dependencies = [
  "data-encoding",
  "hmac",
  "reqwest",
- "serde",
  "serde_json",
  "sha1",
  "tokio",

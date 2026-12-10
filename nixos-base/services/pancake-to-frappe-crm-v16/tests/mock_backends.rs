@@ -20,17 +20,15 @@ fn temp_dir(label: &str) -> PathBuf {
     path
 }
 
-fn credentials(path: &PathBuf) {
-    fs::write(
-        path,
-        r#"{
-            "pancake_page_id":"page-1",
-            "pancake_page_access_token":"page-token",
-            "frappe_api_key":"frappe-key",
-            "frappe_api_secret":"frappe-secret"
-        }"#,
-    )
-    .unwrap();
+fn credentials(directory: &PathBuf) {
+    for (name, value) in [
+        ("pancake-page-id", "page-1"),
+        ("pancake-page-access-token", "page-token"),
+        ("frappe-api-key", "frappe-key"),
+        ("frappe-api-secret", "frappe-secret"),
+    ] {
+        fs::write(directory.join(name), value).unwrap();
+    }
 }
 
 fn read_request(stream: &mut impl Read) -> String {
@@ -189,13 +187,20 @@ fn credentials_and_args(
     frappe_url: &str,
     pancake_url: &str,
 ) -> Vec<String> {
-    let credentials_path = directory.join("credentials.json");
     let matrix_totp_secret = directory.join("matrix-totp-secret");
-    credentials(&credentials_path);
+    credentials(directory);
     fs::write(&matrix_totp_secret, "JBSWY3DPEHPK3PXP\n").unwrap();
-    let args = vec![
-        "--credentials".to_owned(),
-        credentials_path.to_string_lossy().into_owned(),
+    let mut args = Vec::new();
+    for (flag, name) in [
+        ("--pancake-page-id", "pancake-page-id"),
+        ("--pancake-page-access-token", "pancake-page-access-token"),
+        ("--frappe-api-key", "frappe-api-key"),
+        ("--frappe-api-secret", "frappe-api-secret"),
+    ] {
+        args.push(flag.to_owned());
+        args.push(directory.join(name).to_string_lossy().into_owned());
+    }
+    args.extend([
         "--pancake-url".to_owned(),
         pancake_url.to_owned(),
         "--frappe-url".to_owned(),
@@ -216,7 +221,7 @@ fn credentials_and_args(
         matrix_totp_secret.to_string_lossy().into_owned(),
         "--instance".to_owned(),
         "test".to_owned(),
-    ];
+    ]);
     args
 }
 

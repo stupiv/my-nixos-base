@@ -6,12 +6,7 @@
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  hostFromUrl = url: let
-    match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
-  in
-    if match == null
-    then null
-    else builtins.elemAt match 0;
+  inherit (pkgs.myLib) hostFromUrl;
 in {
   config = mkIf (instances != {}) {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
