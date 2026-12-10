@@ -74,7 +74,7 @@ in {
           type = types.listOf types.singleLineStr;
           default = ["203.171.22.6"];
           readOnly = true;
-          description = "Single observed webhook source IP, 203.171.22.6. A third-party integration reports this as the only observed Botcake POST source address; this is an observation, not an official Pancake guarantee: https://github.com/angelitoforbeast/likha/blob/0dedd97c36974647355cb02db1b347cdd0a61eb2/docs/specs/067-chat-endpoint-security.md.";
+          description = "Webhook source IP documented by Pancake: 203.171.22.6. https://developer.pancake.biz/openapi/webhook.yaml";
         };
         message-to-matrix-id = mkOption {
           type = types.singleLineStr;
