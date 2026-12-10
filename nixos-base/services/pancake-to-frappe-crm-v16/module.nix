@@ -265,9 +265,8 @@ in {
       }
       // optionalAttrs (matrixEndpoint != null) {
         ${matrixEndpoint.proxy.name}.socketConfig = {
-          SocketMode = "0660";
+          SocketMode = "0666";
           SocketUser = "root";
-          SocketGroup = "caddy";
         };
       }) instances);
 
