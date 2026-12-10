@@ -31,7 +31,9 @@ in {
           homeserver-url = "https://matrix.example.org";
           room-id = "!room:example.org";
           socket-path = "/run/message-to-matrix-alerts/message-to-matrix.sock";
-          sleep-on-idle-id = "message-to-matrix-alerts";
+          netns-id = "alerts";
+          squid-id = "alerts";
+          sleep-on-idle-id = "alerts";
           squid = {
             http-port = 3128;
             proxy-port = 3129;

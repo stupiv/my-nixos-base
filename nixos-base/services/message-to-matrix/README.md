@@ -4,7 +4,7 @@
 
 ## Configuration
 
-Each instance requires an `enable` value, `homeserver-url`, `room-id`, `socket-path`, `sleep-on-idle-id`, unique Squid listener ports, and SOPS credential names. These service options intentionally have no per-instance defaults. For example:
+Each instance requires `enable`, `homeserver-url`, `room-id`, `socket-path`, unique Squid listener ports, and SOPS credential names. The `netns-id`, `squid-id`, and `sleep-on-idle-id` identifiers default to the instance name and can be overridden independently. `readyServiceName` configures the readiness unit and defaults to `${cfg.serviceName}-ready`; `serviceUnit` is a read-only generated option. For example:
 
 ```nix
 myOpt.message-to-matrix.alerts = {
@@ -12,7 +12,9 @@ myOpt.message-to-matrix.alerts = {
   homeserver-url = "https://matrix.example.org";
   room-id = "!room:example.org";
   socket-path = "/run/message-to-matrix-alerts/message-to-matrix.sock";
-  sleep-on-idle-id = "message-to-matrix-alerts";
+  sleep-on-idle-id = "alerts";
+  netns-id = "alerts";
+  squid-id = "alerts";
   squid = {
     http-port = 3128;
     proxy-port = 3129;
