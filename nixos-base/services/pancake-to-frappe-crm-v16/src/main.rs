@@ -10,18 +10,23 @@ use reqwest::{Client, Url};
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::net::IpAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
-use tokio::sync::mpsc::{self, Sender};
+use tokio::sync::{Mutex, Notify};
 
 type HmacSha1 = Hmac<Sha1>;
 
 const MAX_BODY: usize = 1_048_576;
+const MAX_QUEUED_EVENTS: usize = 1_024;
+const MAX_QUEUED_BYTES: u64 = 64 * 1_024 * 1_024;
+static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 struct Settings {
@@ -56,7 +61,8 @@ struct MatrixNotifier {
 #[derive(Clone)]
 struct AppState {
     settings: Settings,
-    sender: Sender<Value>,
+    queue_lock: Arc<Mutex<()>>,
+    queue_notify: Arc<Notify>,
 }
 
 fn setting(args: &[String], key: &str) -> Result<String, String> {
@@ -501,6 +507,215 @@ async fn sync_record(
     Ok(customer_id)
 }
 
+fn queue_dir(settings: &Settings) -> PathBuf {
+    settings.state_dir.join("queue")
+}
+
+async fn enqueue_record(state: &AppState, record: &Value) -> Result<(), String> {
+    let _guard = state.queue_lock.lock().await;
+    let directory = queue_dir(&state.settings);
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
+
+    let data = serde_json::to_vec(record)
+        .map_err(|_| "could not encode webhook event".to_owned())?;
+    let mut queued_events = 0usize;
+    let mut queued_bytes = 0u64;
+    for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.path().extension().is_some_and(|extension| extension == "json") {
+            queued_events += 1;
+            queued_bytes = queued_bytes.saturating_add(
+                entry.metadata().map_err(|error| error.to_string())?.len(),
+            );
+        }
+    }
+    if queued_events >= MAX_QUEUED_EVENTS
+        || queued_bytes.saturating_add(data.len() as u64) > MAX_QUEUED_BYTES
+    {
+        return Err("webhook queue is full".to_owned());
+    }
+
+    let sequence = QUEUE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let id = format!(
+        "{:020}-{}-{sequence}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        std::process::id()
+    );
+    let temporary = directory.join(format!(".{id}.tmp"));
+    let destination = directory.join(format!("event-{id}.json"));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(&data)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &destination)?;
+        fs::File::open(&directory)?.sync_all()
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("could not persist webhook event: {error}"));
+    }
+
+    state.queue_notify.notify_one();
+    Ok(())
+}
+
+struct QueuedEvent {
+    path: PathBuf,
+    id: String,
+    attempt: u32,
+    due: u64,
+}
+
+fn parse_queued_event(path: PathBuf) -> Option<QueuedEvent> {
+    let filename = path.file_name()?.to_str()?.strip_suffix(".json")?;
+    if let Some(id) = filename.strip_prefix("event-") {
+        return Some(QueuedEvent {
+            path,
+            id: id.to_owned(),
+            attempt: 0,
+            due: 0,
+        });
+    }
+
+    let retry = filename.strip_prefix("retry-")?;
+    let mut parts = retry.splitn(3, '-');
+    let due = parts.next()?.parse::<u64>().ok()?;
+    let attempt = parts.next()?.parse::<u32>().ok()?;
+    let id = parts.next()?.to_owned();
+    Some(QueuedEvent {
+        path,
+        id,
+        attempt,
+        due,
+    })
+}
+
+fn queue_retry_due(attempt: u32) -> u64 {
+    let exponent = attempt.saturating_sub(1).min(7);
+    let base = 30u64.saturating_mul(2u64.saturating_pow(exponent)).min(3_600);
+    let jitter_range = base / 2;
+    let jitter = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+        % (jitter_range + 1);
+    now_seconds().saturating_add(base / 2 + jitter)
+}
+
+fn reschedule_queued_event(event: &QueuedEvent, directory: &Path) -> Result<(), String> {
+    let attempt = event.attempt.saturating_add(1);
+    let due = queue_retry_due(attempt);
+    let destination = directory.join(format!("retry-{due:020}-{attempt:04}-{}.json", event.id));
+    fs::rename(&event.path, destination).map_err(|error| error.to_string())?;
+    fs::File::open(directory)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| error.to_string())
+}
+
+async fn process_queue(
+    settings: &Settings,
+    credentials: &Credentials,
+    client: &Client,
+    notifier: &MatrixNotifier,
+) -> Result<(), String> {
+    let directory = queue_dir(settings);
+    let mut events = fs::read_dir(&directory)
+        .map_err(|error| error.to_string())?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .filter_map(parse_queued_event)
+        .collect::<Vec<_>>();
+    events.sort_by(|left, right| left.path.cmp(&right.path));
+
+    let now = now_seconds();
+    for event in events {
+        if event.due > now {
+            continue;
+        }
+        let data = match fs::read(&event.path) {
+            Ok(data) => data,
+            Err(error) => {
+                eprintln!("Could not read queued webhook event: {error}");
+                continue;
+            }
+        };
+        let record: Value = match serde_json::from_slice(&data) {
+            Ok(record) => record,
+            Err(error) => {
+                eprintln!("Discarding invalid queued webhook event: {error}");
+                let invalid = event.path.with_extension("invalid");
+                let _ = fs::rename(&event.path, invalid);
+                continue;
+            }
+        };
+        if pancake_customer_id(&record).is_none() {
+            let conversation = conversation_id(&record)
+                .map(|id| format!(" for conversation {id}"))
+                .unwrap_or_default();
+            eprintln!(
+                "Queued Pancake webhook{conversation} has no customer ID; scheduled repair will synchronize it."
+            );
+            fs::remove_file(&event.path).map_err(|error| error.to_string())?;
+            continue;
+        }
+
+        match sync_record(settings, credentials, client, &record).await {
+            Ok(_) => {
+                fs::remove_file(&event.path).map_err(|error| error.to_string())?;
+                fs::File::open(&directory)
+                    .and_then(|directory| directory.sync_all())
+                    .map_err(|error| error.to_string())?;
+            }
+            Err(error) => {
+                reschedule_queued_event(&event, &directory)?;
+                if event.attempt == 0 || event.attempt % 6 == 5 {
+                    let operation = conversation_id(&record)
+                        .map(|id| format!("webhook processing for conversation {id}"))
+                        .unwrap_or_else(|| "webhook processing".to_owned());
+                    notifier.report(&operation, &error).await;
+                } else {
+                    eprintln!("Queued Pancake webhook retry failed: {error}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn run_queue_worker(
+    state: Arc<AppState>,
+    credentials: Credentials,
+    client: Client,
+    notifier: MatrixNotifier,
+) {
+    let mut interval = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            _ = state.queue_notify.notified() => {}
+            _ = interval.tick() => {}
+        }
+        if let Err(error) = process_queue(
+            &state.settings,
+            &credentials,
+            &client,
+            &notifier,
+        )
+        .await
+        {
+            eprintln!("Could not process Pancake webhook queue: {error}");
+        }
+    }
+}
+
 fn check_pancake_success(response: &Value) -> Result<(), String> {
     if response.get("success") == Some(&Value::Bool(false)) {
         Err("Pancake API returned success=false".to_owned())
@@ -654,9 +869,12 @@ async fn webhook(
     let Some(record) = normalize_webhook(&payload) else {
         return json_response(StatusCode::BAD_REQUEST, json!({}));
     };
-    match state.sender.try_send(record) {
+    match enqueue_record(&state, &record).await {
         Ok(()) => json_response(StatusCode::OK, json!({"accepted": true})),
-        Err(_) => json_response(StatusCode::SERVICE_UNAVAILABLE, json!({})),
+        Err(error) => {
+            eprintln!("Could not accept Pancake webhook: {error}");
+            json_response(StatusCode::SERVICE_UNAVAILABLE, json!({}))
+        }
     }
 }
 
@@ -682,37 +900,22 @@ async fn serve(
     )
     .map_err(|_| format!("could not set webhook socket permissions {}", settings.socket_path.display()))?;
 
-    let (sender, mut receiver) = mpsc::channel::<Value>(256);
-    let worker_settings = settings.clone();
-    let worker_credentials = credentials.clone();
-    let worker_client = http_client.clone();
-    let worker_notifier = notifier.clone();
-    tokio::spawn(async move {
-        while let Some(record) = receiver.recv().await {
-            if pancake_customer_id(&record).is_none() {
-                let conversation = conversation_id(&record)
-                    .map(|id| format!(" for conversation {id}"))
-                    .unwrap_or_default();
-                eprintln!(
-                    "Pancake webhook{conversation} has no customer ID; scheduled repair will synchronize it."
-                );
-                continue;
-            }
-            if let Err(error) =
-                sync_record(&worker_settings, &worker_credentials, &worker_client, &record).await
-            {
-                let operation = conversation_id(&record)
-                    .map(|id| format!("webhook processing for conversation {id}"))
-                    .unwrap_or_else(|| "webhook processing".to_owned());
-                worker_notifier.report(&operation, &error).await;
-            }
-        }
-    });
+    let queue_directory = queue_dir(settings);
+    fs::create_dir_all(&queue_directory).map_err(|error| error.to_string())?;
+    fs::set_permissions(&queue_directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
 
     let state = Arc::new(AppState {
         settings: settings.clone(),
-        sender,
+        queue_lock: Arc::new(Mutex::new(())),
+        queue_notify: Arc::new(Notify::new()),
     });
+    tokio::spawn(run_queue_worker(
+        state.clone(),
+        credentials.clone(),
+        http_client.clone(),
+        notifier.clone(),
+    ));
     let app = Router::new()
         .route("/healthz/readiness", get(readiness))
         .route("/webhook", post(webhook))
