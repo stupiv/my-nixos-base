@@ -250,6 +250,10 @@ fn conversation_id(record: &Value) -> Option<String> {
     )
 }
 
+fn pancake_customer_id(record: &Value) -> Option<String> {
+    first_string(record, &[&["customer_id"]]).filter(|id| id != "null")
+}
+
 fn pancake_url(
     settings: &Settings,
     credentials: &Credentials,
@@ -330,14 +334,13 @@ async fn sync_record(
     client: &Client,
     record: &Value,
 ) -> Result<String, String> {
-    let id = conversation_id(record)
-        .filter(|id| !id.is_empty() && id != "null")
-        .ok_or_else(|| "Pancake record has no conversation id".to_owned())?;
+    let customer_id = pancake_customer_id(record)
+        .ok_or_else(|| "Pancake conversation has no customer ID".to_owned())?;
     let frappe_auth = format!(
         "token {}:{}",
         credentials.frappe_api_key, credentials.frappe_api_secret
     );
-    let name = find_frappe_record(settings, client, &frappe_auth, &id).await?;
+    let name = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
 
     let first_name = first_string(
         record,
@@ -365,13 +368,13 @@ async fn sync_record(
             &["customer", "phone_number"],
             &["customer", "phone"],
             &["phone"],
-            &["recent_phone_numbers", "0"],
+            &["recent_phone_numbers", "0", "phone_number"],
         ],
     );
     let mut payload = Map::new();
     payload.insert(
         settings.external_id_field.clone(),
-        Value::String(id.clone()),
+        Value::String(customer_id.clone()),
     );
     payload.insert("first_name".to_owned(), Value::String(first_name));
     if let Some(email) = email {
@@ -414,7 +417,7 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
-                let name = find_frappe_record(settings, client, &frappe_auth, &id).await?;
+                let name = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
                 if let Some(name) = name {
                     let endpoint = format!(
                         "{}/api/resource/{}/{}",
@@ -436,7 +439,7 @@ async fn sync_record(
             }
         }
     }
-    Ok(id)
+    Ok(customer_id)
 }
 
 fn check_pancake_success(response: &Value) -> Result<(), String> {
@@ -551,6 +554,13 @@ fn normalize_webhook(payload: &Value) -> Option<Value> {
     {
         record.insert("message".to_owned(), message.clone());
     }
+    if !record.contains_key("customer_id") {
+        if let Some(customer_id) = json_path(payload, &["data", "customer_id"])
+            .or_else(|| payload.get("customer_id"))
+        {
+            record.insert("customer_id".to_owned(), customer_id.clone());
+        }
+    }
     Some(Value::Object(record))
 }
 
@@ -620,6 +630,15 @@ async fn serve(
     let worker_notifier = notifier.clone();
     tokio::spawn(async move {
         while let Some(record) = receiver.recv().await {
+            if pancake_customer_id(&record).is_none() {
+                let conversation = conversation_id(&record)
+                    .map(|id| format!(" for conversation {id}"))
+                    .unwrap_or_default();
+                eprintln!(
+                    "Pancake webhook{conversation} has no customer ID; scheduled repair will synchronize it."
+                );
+                continue;
+            }
             if let Err(error) =
                 sync_record(&worker_settings, &worker_credentials, &worker_client, &record).await
             {
@@ -707,7 +726,7 @@ async fn main() {
 mod tests {
     use super::{
         check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
-        normalize_webhook, setting, totp, uri,
+        normalize_webhook, pancake_customer_id, setting, totp, uri,
     };
     use serde_json::json;
     use std::net::IpAddr;
@@ -752,6 +771,17 @@ mod tests {
     }
 
     #[test]
+    fn customer_identity_is_distinct_from_conversation_identity() {
+        let record = json!({
+            "id": "conversation-1",
+            "customer_id": "customer-1"
+        });
+        assert_eq!(conversation_id(&record).as_deref(), Some("conversation-1"));
+        assert_eq!(pancake_customer_id(&record).as_deref(), Some("customer-1"));
+        assert_eq!(pancake_customer_id(&json!({"id": "conversation-1"})), None);
+    }
+
+    #[test]
     fn webhook_data_is_normalized() {
         let payload = json!({
             "data": {
@@ -762,6 +792,14 @@ mod tests {
         let normalized = normalize_webhook(&payload).unwrap();
         assert_eq!(conversation_id(&normalized).as_deref(), Some("conversation-1"));
         assert_eq!(json_path(&normalized, &["message", "text"]), Some(&json!("hello")));
+        let payload = json!({
+            "data": {
+                "customer_id": "customer-1",
+                "conversation": {"id": "conversation-1"}
+            }
+        });
+        let normalized = normalize_webhook(&payload).unwrap();
+        assert_eq!(pancake_customer_id(&normalized).as_deref(), Some("customer-1"));
     }
 
     #[test]

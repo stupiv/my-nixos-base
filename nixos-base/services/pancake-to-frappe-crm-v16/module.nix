@@ -35,7 +35,7 @@ in {
           pancake-url = "https://pages.fm/api/public_api/v2";
           frappe-url = "https://crm.example.com";
           doctype = "CRM Lead";
-          external-id-field = "custom_pancake_conversation_id";
+          external-id-field = "custom_pancake_customer_id";
           repair-interval = "*:0/5";
           webhook-allowed-ips = [ "203.171.22.6" ];
           message-to-matrix-id = "pancake-alerts";
@@ -75,7 +75,7 @@ in {
         };
         external-id-field = mkOption {
           type = types.singleLineStr;
-          description = "Unique field on the Frappe doctype containing the Pancake conversation ID.";
+          description = "Unique field on the Frappe doctype containing the Pancake customer ID.";
           example = "custom_pancake_conversation_id";
         };
         repair-interval = mkOption {
