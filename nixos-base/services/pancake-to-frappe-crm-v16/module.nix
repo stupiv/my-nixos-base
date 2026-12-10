@@ -24,7 +24,24 @@ in {
             proxy-port = 3131;
           };
           modules.proxy-compose = {hostname = "pancake-sync.example.com";};
-          sops.credentials.sopsFile = ./secrets/pancake-to-frappe-crm-v16.json;
+          sops.credentials = {
+            pancake-page-id = {
+              key = "pancake-page-id";
+              sopsFile = ./secrets/pancake-page-id.sops;
+            };
+            pancake-page-access-token = {
+              key = "pancake-page-access-token";
+              sopsFile = ./secrets/pancake-page-access-token.sops;
+            };
+            frappe-api-key = {
+              key = "frappe-api-key";
+              sopsFile = ./secrets/frappe-api-key.sops;
+            };
+            frappe-api-secret = {
+              key = "frappe-api-secret";
+              sopsFile = ./secrets/frappe-api-secret.sops;
+            };
+          };
         };
       }
     '';
@@ -94,10 +111,55 @@ in {
           description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
           example = {hostname = "pancake-sync.example.com";};
         };
-        sops.credentials.sopsFile = mkOption {
-          type = types.path;
-          description = "SOPS-encrypted JSON file with separate keys for the Pancake page ID, page access token, Frappe API key, and Frappe API secret.";
-          example = literalExpression "./secrets/pancake-to-frappe-crm-v16.json";
+        sops.credentials = {
+          pancake-page-id = {
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier for the Pancake page ID.";
+              example = "pancake-page-id";
+            };
+            sopsFile = mkOption {
+              type = types.path;
+              description = "SOPS-encrypted plain-text file containing the Pancake page ID.";
+              example = literalExpression "./secrets/pancake-page-id.sops";
+            };
+          };
+          pancake-page-access-token = {
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier for the Pancake page access token.";
+              example = "pancake-page-access-token";
+            };
+            sopsFile = mkOption {
+              type = types.path;
+              description = "SOPS-encrypted plain-text file containing the Pancake page access token.";
+              example = literalExpression "./secrets/pancake-page-access-token.sops";
+            };
+          };
+          frappe-api-key = {
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier for the Frappe API key.";
+              example = "frappe-api-key";
+            };
+            sopsFile = mkOption {
+              type = types.path;
+              description = "SOPS-encrypted plain-text file containing the Frappe API key.";
+              example = literalExpression "./secrets/frappe-api-key.sops";
+            };
+          };
+          frappe-api-secret = {
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier for the Frappe API secret.";
+              example = "frappe-api-secret";
+            };
+            sopsFile = mkOption {
+              type = types.path;
+              description = "SOPS-encrypted plain-text file containing the Frappe API secret.";
+              example = literalExpression "./secrets/frappe-api-secret.sops";
+            };
+          };
         };
         systemd-credential-names = {
           pancake-page-id = mkOption {
@@ -206,20 +268,13 @@ in {
 
   config = mkIf (instances != {}) {
     sops.secrets = mkMerge (
-      mapAttrsToList (name: cfg: let
-        secretPrefix = "pancake-to-frappe-crm-v16/${name}";
-        secret = jsonKey: {
-          sopsFile = cfg.sops.credentials.sopsFile;
-          format = "json";
-          key = jsonKey;
+      mapAttrsToList (_: cfg:
+        listToAttrs (map (credential: nameValuePair credential.key {
+          inherit (credential) sopsFile;
+          format = "binary";
           restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
-        };
-      in {
-        "${secretPrefix}-pancake-page-id" = secret "pancake_page_id";
-        "${secretPrefix}-pancake-page-access-token" = secret "pancake_page_access_token";
-        "${secretPrefix}-frappe-api-key" = secret "frappe_api_key";
-        "${secretPrefix}-frappe-api-secret" = secret "frappe_api_secret";
-      })
+        }) (attrValues cfg.sops.credentials))
+      )
       instances
       ++ mapAttrsToList (_: cfg: let
         matrix = matrixInstance cfg;
