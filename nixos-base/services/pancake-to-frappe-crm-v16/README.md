@@ -48,7 +48,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
 };
 ```
 
-Configure the named `myOpt.message-to-matrix` instance separately. Each entry under `sops.credentials` requires a `key` and a separate `sopsFile`. The `key` is the required sops-nix secret identifier (the attribute name under `sops.secrets`); it is not a field inside the encrypted file and has no default.
+Configure the named `myOpt.message-to-matrix` instance separately. Each entry under `sops.credentials` requires a `key` and a separate `sopsFile`. The `key` is the required sops-nix secret identifier (the attribute name under `sops.secrets`); it is not a field inside the encrypted file, has no default, and must be globally unique across enabled Pancake instances.
 
 Each SOPS file contains exactly one plain-text value: the page ID, page access token, Frappe API key, or Frappe API secret. They are configured with sops-nix `format = "binary"`, so the decrypted file contains the text directly rather than JSON or another structured document. Keep each credential in its own encrypted file and do not commit decrypted credentials.
 
