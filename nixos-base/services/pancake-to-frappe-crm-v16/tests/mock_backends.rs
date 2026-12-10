@@ -123,6 +123,25 @@ fn mock_frappe_reuses_customer() -> (String, Receiver<String>, JoinHandle<()>) {
     (format!("http://{address}"), receiver, worker)
 }
 
+fn mock_frappe_retrying_lookup() -> (String, Receiver<String>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        for index in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            sender.send(request.clone()).unwrap();
+            match index {
+                0 => respond_status(&mut stream, 503, "Service Unavailable", "{}"),
+                1 => respond(&mut stream, r#"{"data":[]}"#),
+                _ => respond(&mut stream, r#"{"data":{"name":"CRM-LEAD-RETRY"}}"#),
+            }
+        }
+    });
+    (format!("http://{address}"), receiver, worker)
+}
+
 fn mock_failing_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -289,6 +308,35 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
 }
 
 #[test]
+fn webhook_retries_transient_frappe_lookup_failures() {
+    let directory = temp_dir("pancake-request-retry-test");
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe_retrying_lookup();
+    let args = credentials_and_args(
+        &directory,
+        &frappe_url,
+        "https://pancake.invalid/api/public_api/v2",
+    );
+    let socket_path = directory.join("webhook.sock");
+    let mut child = start_service(&args);
+    wait_for_socket(&socket_path, &mut child);
+
+    let body = r#"{"data":{"conversation":{"id":"conversation-retry","customer_id":"customer-retry"}}}"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+
+    let first_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let retried_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(first_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(retried_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     let directory = temp_dir("pancake-customer-dedup-test");
     let (frappe_url, frappe_requests, frappe_worker) = mock_frappe_reuses_customer();
@@ -383,6 +431,12 @@ fn webhook_sync_failure_is_sent_to_message_to_matrix() {
     assert!(matrix_request.starts_with("POST /send HTTP/1.1"));
     assert!(matrix_request.to_ascii_lowercase().contains("x-totp-code:"));
     assert!(matrix_request.contains("Pancake to Frappe CRM v16 synchronization failed"));
+    let queued_events = fs::read_dir(directory.join("state/queue"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    assert!(queued_events.iter().any(|name| name.starts_with("retry-") && name.ends_with(".json")));
 
     child.kill().unwrap();
     child.wait().unwrap();
