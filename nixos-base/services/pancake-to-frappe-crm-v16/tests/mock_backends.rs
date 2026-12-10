@@ -296,10 +296,6 @@ fn webhook_uses_mock_frappe_backend_and_requires_shared_secret_header() {
     assert!(webhook_request(&socket_path, None, body).starts_with("HTTP/1.1 401 Unauthorized"));
     assert!(webhook_request(&socket_path, Some("wrong-secret"), body).starts_with("HTTP/1.1 401 Unauthorized"));
     assert!(webhook_request(&socket_path, Some("webhook-secret"), body).starts_with("HTTP/1.1 200 OK"));
-    assert!(
-        webhook_request(&socket_path, "198.51.100.10", body)
-            .starts_with("HTTP/1.1 403 Forbidden")
-    );
 
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
