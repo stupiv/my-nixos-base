@@ -14,11 +14,11 @@ with lib; let
 in {
   config = mkIf (instances != {}) {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-      ${cfg.serviceName} = {
+      ${cfg.squid-id} = {
         enable = true;
         package = pkgs.squid;
-        netns-id = cfg.serviceName;
-        sleep-on-idle-id = cfg.serviceName;
+        netns-id = cfg.netns-id;
+        sleep-on-idle-id = cfg.sleep-on-idle-id;
         tcp-to-unix.origin.port = cfg.squid.http-port;
         unix-to-tcp.proxy.port = cfg.squid.proxy-port;
         egress-restriction.fqdns = unique (filter (host: host != null) [
@@ -29,13 +29,13 @@ in {
     }) instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
-      ${cfg.serviceName} = {
+      ${cfg.netns-id} = {
         enable = true;
         ipv4.disable = false;
         set-network-namespace = {
           systemd-services = [
             cfg.serviceName
-            "${cfg.serviceName}-repair"
+            (removeSuffix ".service" cfg.repairServiceUnit)
           ];
           systemd-sockets = [];
           oci-containers = [];
@@ -45,14 +45,15 @@ in {
     }) instances);
 
     systemd.services = mkMerge (mapAttrsToList (_: cfg: let
-      squid = config.myOpt.squid.${cfg.serviceName};
+      squid = config.myOpt.squid.${cfg.squid-id};
+      repairServiceName = removeSuffix ".service" cfg.repairServiceUnit;
       healthCheckUnit = "${squid.health-check.serviceName}.service";
     in {
       ${cfg.serviceName} = {
         requires = [healthCheckUnit];
         after = [healthCheckUnit];
       };
-      "${cfg.serviceName}-repair" = {
+      ${repairServiceName} = {
         requires = [healthCheckUnit];
         after = [healthCheckUnit];
         wants = ["network-online.target"];

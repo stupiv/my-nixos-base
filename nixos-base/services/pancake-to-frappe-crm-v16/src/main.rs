@@ -287,6 +287,43 @@ fn uri(value: &str) -> String {
         .collect()
 }
 
+async fn find_frappe_record(
+    settings: &Settings,
+    client: &Client,
+    frappe_auth: &str,
+    id: &str,
+) -> Result<Option<String>, String> {
+    let filters = json!([[settings.external_id_field, "=", id]]);
+    let filters = serde_json::to_string(&filters)
+        .map_err(|_| "could not encode the Frappe filter".to_owned())?;
+    let endpoint = format!(
+        "{}/api/resource/{}",
+        settings.frappe_url.trim_end_matches('/'),
+        uri(&settings.doctype)
+    );
+    let mut url = Url::parse(&endpoint).map_err(|_| "invalid Frappe CRM URL".to_owned())?;
+    url.query_pairs_mut()
+        .append_pair("filters", &filters)
+        .append_pair("fields", "[\"name\"]")
+        .append_pair("limit_page_length", "2");
+    let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None).await?;
+    let response = parse_json_response(&response)?;
+    let records = response
+        .get("data")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Frappe CRM lookup response did not contain a data array".to_owned())?;
+    if records.len() > 1 {
+        return Err(format!(
+            "multiple {} records use {} value {}",
+            settings.doctype, settings.external_id_field, id
+        ));
+    }
+    Ok(records
+        .first()
+        .and_then(|record| record.get("name"))
+        .and_then(value_string))
+}
+
 async fn sync_record(
     settings: &Settings,
     credentials: &Credentials,
@@ -296,38 +333,11 @@ async fn sync_record(
     let id = conversation_id(record)
         .filter(|id| !id.is_empty() && id != "null")
         .ok_or_else(|| "Pancake record has no conversation id".to_owned())?;
-    let filters = json!([[settings.external_id_field, "=", id]]);
-    let filters = serde_json::to_string(&filters)
-        .map_err(|_| "could not encode the Frappe filter".to_owned())?;
-    let lookup_endpoint = format!(
-        "{}/api/resource/{}",
-        settings.frappe_url.trim_end_matches('/'),
-        uri(&settings.doctype)
-    );
-    let mut lookup_url = Url::parse(&lookup_endpoint)
-        .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
-    lookup_url
-        .query_pairs_mut()
-        .append_pair("filters", &filters)
-        .append_pair("fields", "[\"name\"]")
-        .append_pair("limit_page_length", "1");
-
     let frappe_auth = format!(
         "token {}:{}",
         credentials.frappe_api_key, credentials.frappe_api_secret
     );
-    let found = send_request(
-        client,
-        Method::GET,
-        lookup_url.as_str(),
-        Some(&frappe_auth),
-        None,
-    )
-    .await?;
-    let found = parse_json_response(&found)?;
-    let name = json_path(&found, &["data", "0", "name"])
-        .and_then(value_string)
-        .unwrap_or_default();
+    let name = find_frappe_record(settings, client, &frappe_auth, &id).await?;
 
     let first_name = first_string(
         record,
@@ -372,34 +382,60 @@ async fn sync_record(
     }
     payload.insert("source".to_owned(), Value::String("Pancake".to_owned()));
 
-    let (method, endpoint) = if name.is_empty() {
-        (
-            Method::POST,
-            format!(
-                "{}/api/resource/{}",
-                settings.frappe_url.trim_end_matches('/'),
-                uri(&settings.doctype)
-            ),
-        )
-    } else {
-        (
+    if let Some(name) = name {
+        let endpoint = format!(
+            "{}/api/resource/{}/{}",
+            settings.frappe_url.trim_end_matches('/'),
+            uri(&settings.doctype),
+            uri(&name)
+        );
+        send_request(
+            client,
             Method::PUT,
-            format!(
-                "{}/api/resource/{}/{}",
-                settings.frappe_url.trim_end_matches('/'),
-                uri(&settings.doctype),
-                uri(&name)
-            ),
+            &endpoint,
+            Some(&frappe_auth),
+            Some(&Value::Object(payload)),
         )
-    };
-    send_request(
-        client,
-        method,
-        &endpoint,
-        Some(&frappe_auth),
-        Some(&Value::Object(payload)),
-    )
-    .await?;
+        .await?;
+    } else {
+        let endpoint = format!(
+            "{}/api/resource/{}",
+            settings.frappe_url.trim_end_matches('/'),
+            uri(&settings.doctype)
+        );
+        match send_request(
+            client,
+            Method::POST,
+            &endpoint,
+            Some(&frappe_auth),
+            Some(&Value::Object(payload.clone())),
+        )
+        .await
+        {
+            Ok(_) => {}
+            Err(create_error) => {
+                let name = find_frappe_record(settings, client, &frappe_auth, &id).await?;
+                if let Some(name) = name {
+                    let endpoint = format!(
+                        "{}/api/resource/{}/{}",
+                        settings.frappe_url.trim_end_matches('/'),
+                        uri(&settings.doctype),
+                        uri(&name)
+                    );
+                    send_request(
+                        client,
+                        Method::PUT,
+                        &endpoint,
+                        Some(&frappe_auth),
+                        Some(&Value::Object(payload)),
+                    )
+                    .await?;
+                } else {
+                    return Err(create_error);
+                }
+            }
+        }
+    }
     Ok(id)
 }
 

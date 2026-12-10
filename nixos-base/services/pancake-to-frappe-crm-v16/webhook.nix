@@ -28,8 +28,8 @@ in {
     ${cfg.serviceName} = {
       description = "Pancake to Frappe CRM v16 webhook sync (${cfg.serviceName})";
       wantedBy = ["multi-user.target"];
-      after = ["network-online.target"] ++ optionals matrixEnabled ["${matrix.serviceName}.service"];
-      wants = ["network-online.target"] ++ optionals matrixEnabled ["${matrix.serviceName}.service"];
+      after = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
+      wants = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "simple";
         User = cfg.userName;

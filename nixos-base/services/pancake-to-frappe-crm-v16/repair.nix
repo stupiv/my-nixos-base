@@ -16,11 +16,12 @@ in {
       then config.sops.secrets.${matrix.sops.totp-secret-key}.path
       else "/dev/null";
     args = import ./service-args.nix cfg name matrixSocketPath;
+    repairServiceName = removeSuffix ".service" cfg.repairServiceUnit;
   in {
-    "${cfg.serviceName}-repair" = {
+    "${repairServiceName}" = {
       description = "Repair Pancake to Frappe CRM v16 synchronization (${cfg.serviceName})";
-      after = ["network-online.target"] ++ optionals matrixEnabled ["${matrix.serviceName}.service"];
-      wants = ["network-online.target"] ++ optionals matrixEnabled ["${matrix.serviceName}.service"];
+      after = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
+      wants = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "oneshot";
         User = cfg.userName;

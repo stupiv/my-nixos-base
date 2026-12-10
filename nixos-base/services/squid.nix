@@ -105,7 +105,7 @@ in {
           type = types.singleLineStr;
           default = getExe (pkgs.writeShellApplication {
             name = "squid-health-check-${name}";
-            runtimeInputs = [pkgs.coreutils pkgs.curl pkgs.systemd];
+            runtimeInputs = [pkgs.coreutils pkgs.curl];
             text = ''
               ${optionalString (cfg.egress-restriction.fqdns == []) ''
                 echo "No FQDNs are configured for the Squid health check." >&2
@@ -132,7 +132,6 @@ in {
                 done
                 if (( status == 0 )); then
                   echo "Squid egress is healthy."
-                  systemd-notify --pid=$$ --ready
                   exit 0
                 fi
                 elapsed=$((SECONDS - start))
@@ -230,7 +229,7 @@ in {
       mapAttrsToList (name: cfg: {
         ${cfg.health-check.serviceName} = {
           serviceConfig = {
-            Type = "notify";
+            Type = "oneshot";
             RemainAfterExit = true;
             TimeoutStartSec = "${toString (cfg.health-check.timeout + 15)}s";
             ExecStart = cfg.health-check.command;

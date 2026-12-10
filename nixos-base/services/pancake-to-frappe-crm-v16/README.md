@@ -4,7 +4,11 @@
 
 ## Configuration
 
-All per-instance options are required. For example:
+The connection, service, and secret options are required. `netns-id`,
+`squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
+instance name and can be overridden independently. `readyServiceName`
+defaults to `${cfg.serviceName}-ready`; `serviceUnit` and
+`repairServiceUnit` are read-only generated unit names. For example:
 
 ```nix
 myOpt.pancake-to-frappe-crm-v16.crm = {
@@ -16,6 +20,10 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   repair-interval = "*:0/5";
   webhook-allowed-ips = [ "203.171.22.6" ];
   message-to-matrix-id = "pancake-alerts";
+  netns-id = "pancake-crm";
+  squid-id = "pancake-crm";
+  sleep-on-idle-id = "pancake-crm";
+  proxy-compose-id = "pancake-crm";
   squid = {
     http-port = 3130;
     proxy-port = 3131;
@@ -36,7 +44,11 @@ Configure the named `myOpt.message-to-matrix` instance separately. The encrypted
 }
 ```
 
-Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The Frappe doctype must have the configured external-ID field, and it must be unique to prevent duplicate leads during concurrent webhook and repair requests. Create the `Pancake` CRM Lead Source before syncing. The mapping writes `first_name`, `email`, `mobile_no`, `source`, and the external ID; customize it if your site requires other fields.
+Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The Frappe doctype must have the configured external-ID field with its
+**Unique** property enabled. The service requests up to two matches and stops
+with an error if existing duplicates are found. If webhook and repair requests
+race to create the same record, a uniqueness conflict triggers a second lookup
+and updates the record that won the insert. Create the `Pancake` CRM Lead Source before syncing. The mapping writes `first_name`, `email`, `mobile_no`, `source`, and the external ID; customize it if your site requires other fields.
 
 ## Egress and alerts
 

@@ -114,6 +114,22 @@ fn mock_failing_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
     (format!("http://{address}"), receiver, worker)
 }
 
+fn mock_duplicate_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream);
+        sender.send(request).unwrap();
+        respond(
+            &mut stream,
+            r#"{"data":[{"name":"CRM-LEAD-1"},{"name":"CRM-LEAD-2"}]}"#,
+        );
+    });
+    (format!("http://{address}"), receiver, worker)
+}
+
 fn mock_matrix(path: &PathBuf) -> (Receiver<String>, JoinHandle<()>) {
     use std::os::unix::net::UnixListener;
 
@@ -248,6 +264,37 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
     child.kill().unwrap();
     child.wait().unwrap();
     frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn webhook_rejects_duplicate_frappe_external_ids() {
+    let directory = temp_dir("pancake-duplicate-test");
+    let (frappe_url, frappe_requests, frappe_worker) = mock_duplicate_frappe();
+    let matrix_socket = directory.join("matrix.sock");
+    let (matrix_requests, matrix_worker) = mock_matrix(&matrix_socket);
+    let args = credentials_and_args(
+        &directory,
+        &frappe_url,
+        "https://pancake.invalid/api/public_api/v2",
+    );
+    let socket_path = directory.join("webhook.sock");
+    let mut child = start_service(&args);
+    wait_for_socket(&socket_path, &mut child);
+
+    let body = r#"{"data":{"conversation":{"id":"conversation-duplicate"}}}"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+
+    let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(lookup.contains("limit_page_length=2"));
+    let matrix_request = matrix_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matrix_request.starts_with("POST /send HTTP/1.1"));
+    assert!(matrix_request.contains("multiple CRM Lead records use custom_pancake_conversation_id value conversation-duplicate"));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    frappe_worker.join().unwrap();
+    matrix_worker.join().unwrap();
     fs::remove_dir_all(directory).unwrap();
 }
 
