@@ -3,12 +3,12 @@ with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
 in {
   systemd.services = mkMerge (mapAttrsToList (_: cfg: {
-    "${cfg.serviceName}-ready" = {
+    "${cfg.readyServiceName}" = {
       description = "Check Pancake to Frappe CRM v16 readiness (${cfg.serviceName})";
       wantedBy = ["multi-user.target"];
-      requires = ["${cfg.serviceName}.service"];
-      bindsTo = ["${cfg.serviceName}.service"];
-      after = ["${cfg.serviceName}.service"];
+      requires = [cfg.serviceUnit];
+      bindsTo = [cfg.serviceUnit];
+      after = [cfg.serviceUnit];
       path = [pkgs.curl];
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "oneshot";

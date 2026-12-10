@@ -40,7 +40,13 @@ in {
           type = types.strMatching "^custom_[a-z0-9_]+$";
           default = "custom_latest_notes";
           example = "custom_pancake_notes";
-          description = "Frappe fieldname used for the latest-note column on CRM Lead and CRM Deal.";
+          description = "Database fieldname used for the latest-note column on CRM Lead and CRM Deal.";
+        };
+        crm-note-column-label = mkOption {
+          type = types.nullOr types.singleLineStr;
+          default = null;
+          example = "Latest Notes";
+          description = "Required GUI label for the CRM note column when the feature is enabled.";
         };
         modules = {
           proxy-compose = mkOption {
