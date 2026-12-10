@@ -1130,6 +1130,7 @@ dependencies = [
  "base32",
  "hmac",
  "reqwest",
+ "serde",
  "serde_json",
  "sha1",
  "tokio",
