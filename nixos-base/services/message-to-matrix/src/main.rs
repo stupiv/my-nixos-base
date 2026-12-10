@@ -101,7 +101,7 @@ fn verify_totp(key: &[u8], code: &str, now: u64) -> bool {
 }
 
 fn matrix_api_url(homeserver: &str, segments: &[&str]) -> Result<Url, String> {
-    let mut url = Url::parse(homeserver.trim_end_matches('/'))
+    let mut url = Url::parse(homeserver.trim().trim_end_matches('/'))
         .map_err(|_| "invalid Matrix homeserver URL".to_owned())?;
     url.path_segments_mut()
         .map_err(|_| "invalid Matrix homeserver URL".to_owned())?
