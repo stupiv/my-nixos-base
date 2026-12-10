@@ -46,7 +46,8 @@ struct Settings {
     instance: String,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Default)]
+#[serde(default)]
 struct Credentials {
     pancake_page_id: String,
     pancake_page_access_token: String,
@@ -79,7 +80,7 @@ fn setting(args: &[String], key: &str) -> Result<String, String> {
 fn read_credentials(path: &Path) -> Result<Credentials, String> {
     let data = fs::read(path).map_err(|_| "could not read credentials".to_owned())?;
     let credentials: Credentials = serde_json::from_slice(&data)
-        .map_err(|_| "credentials must contain valid JSON with all required string fields".to_owned())?;
+        .map_err(|_| "credentials must contain valid JSON".to_owned())?;
     for (key, value) in [
         ("pancake_page_id", &credentials.pancake_page_id),
         ("pancake_page_access_token", &credentials.pancake_page_access_token),
