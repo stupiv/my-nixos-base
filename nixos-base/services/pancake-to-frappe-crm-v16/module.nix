@@ -9,7 +9,7 @@ with lib; let
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
   options.myOpt.pancake-to-frappe-crm-v16 = mkOption {
-    description = "Pancake.vn to Frappe CRM v16 synchronization instances with Squid-restricted egress and Matrix error notifications.";
+    description = "Pancake.vn to Frappe CRM v16 synchronization instances with shared-secret webhook authentication, Squid-restricted egress, and Matrix error notifications."
     example = literalExpression ''
       {
         crm = {
@@ -70,12 +70,6 @@ in {
           description = "systemd calendar expression for the incremental repair run.";
           example = "*:0/5";
         };
-        webhook-allowed-ips = mkOption {
-          type = types.listOf types.singleLineStr;
-          default = ["203.171.22.6"];
-          readOnly = true;
-          description = "Single observed webhook source IP, 203.171.22.6. A third-party integration reports this as the only observed Botcake POST source address; this is an observation, not an official Pancake guarantee: https://github.com/angelitoforbeast/likha/blob/0dedd97c36974647355cb02db1b347cdd0a61eb2/docs/specs/067-chat-endpoint-security.md.";
-        };
         message-to-matrix-id = mkOption {
           type = types.singleLineStr;
           description = "Enabled myOpt.message-to-matrix instance used for webhook and repair failure alerts.";
@@ -95,7 +89,7 @@ in {
         };
         modules.proxy-compose = mkOption {
           type = types.anything;
-          description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
+          description = "Proxy-compose host configuration; Cloudflared is disabled for this route, and the ingress backend is selected by the host.";
           example = {hostname = "pancake-sync.example.com";};
         };
         sops.credentials = {
@@ -124,6 +118,11 @@ in {
             description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
             example = "frappe-api-secret";
           };
+          webhook-secret.key = mkOption {
+            type = types.singleLineStr;
+            description = "Required sops-nix secret identifier and YAML key path for the Pancake webhook shared secret.";
+            example = "webhook-secret";
+          };
         };
         systemd-credential-names = {
           pancake-page-id = mkOption {
@@ -149,6 +148,12 @@ in {
             default = "frappe-api-secret";
             description = "systemd credential name for the Frappe API secret.";
             example = "frappe-api-secret";
+          };
+          webhook-secret = mkOption {
+            type = types.singleLineStr;
+            default = "webhook-secret";
+            description = "systemd credential name for the Pancake webhook shared secret.";
+            example = "webhook-secret";
           };
           matrix-totp-secret = mkOption {
             type = types.singleLineStr;
@@ -261,9 +266,8 @@ in {
     in
       {
         ${endpoint.proxy.name}.socketConfig = {
-          SocketMode = "0660";
+          SocketMode = "0666";
           SocketUser = "root";
-          SocketGroup = "caddy";
         };
       }
       // optionalAttrs (matrixEndpoint != null) {
@@ -282,19 +286,6 @@ in {
             sleep-on-idle-id = cfg.sleep-on-idle-id;
             modules = {
               cloudflared = mkForce {};
-              caddy = {
-                add-handle-reverse-proxy = false;
-                request_body.max_size = "1MiB";
-                mk-extraConfig = caddyCfg: ''
-                  route {
-                    @blocked not remote_ip ${concatStringsSep " " cfg.webhook-allowed-ips}
-                    respond @blocked 403
-                    reverse_proxy ${caddyCfg.caddy-origin-socket} {
-                      header_up X-Forwarded-For {http.request.remote.host}
-                    }
-                  }
-                '';
-              };
               sleep-on-idle = {
                 health-check.path = "/healthz/readiness";
                 endpoints.default.origin.ip-socket = cfg.socketPath;
