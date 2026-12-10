@@ -26,6 +26,7 @@ fn credentials(directory: &PathBuf) {
         ("pancake-page-access-token", "page-token"),
         ("frappe-api-key", "frappe-key"),
         ("frappe-api-secret", "frappe-secret"),
+        ("webhook-secret", "webhook-secret"),
     ] {
         fs::write(directory.join(name), value).unwrap();
     }
@@ -196,6 +197,7 @@ fn credentials_and_args(
         ("--pancake-page-access-token", "pancake-page-access-token"),
         ("--frappe-api-key", "frappe-api-key"),
         ("--frappe-api-secret", "frappe-api-secret"),
+        ("--webhook-secret", "webhook-secret"),
     ] {
         args.push(flag.to_owned());
         args.push(directory.join(name).to_string_lossy().into_owned());
@@ -213,8 +215,6 @@ fn credentials_and_args(
         directory.join("webhook.sock").to_string_lossy().into_owned(),
         "--state-dir".to_owned(),
         directory.join("state").to_string_lossy().into_owned(),
-        "--webhook-allowed-ips".to_owned(),
-        "203.171.22.6".to_owned(),
         "--matrix-socket".to_owned(),
         directory.join("matrix.sock").to_string_lossy().into_owned(),
         "--matrix-totp-secret".to_owned(),
@@ -251,17 +251,20 @@ fn wait_for_socket(path: &PathBuf, child: &mut Child) {
     panic!("webhook socket did not appear");
 }
 
-fn webhook_request(path: &PathBuf, source_ip: &str, body: &str) -> String {
+fn webhook_request(path: &PathBuf, secret: Option<&str>, body: &str) -> String {
     let mut stream = UnixStream::connect(path).unwrap();
+    let auth_header = secret
+        .map(|secret| format!("X-API-KEY: {secret}\r\n"))
+        .unwrap_or_default();
     write!(
         stream,
         concat!(
             "POST /webhook HTTP/1.1\r\nHost: localhost\r\n",
-            "X-Forwarded-For: {source_ip}\r\nContent-Length: {}\r\n",
+            "{auth_header}Content-Length: {}\r\n",
             "Connection: close\r\n\r\n{body}"
         ),
         body.len(),
-        source_ip = source_ip,
+        auth_header = auth_header,
         body = body
     )
     .unwrap();
@@ -271,7 +274,7 @@ fn webhook_request(path: &PathBuf, source_ip: &str, body: &str) -> String {
 }
 
 #[test]
-fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
+fn webhook_uses_mock_frappe_backend_and_requires_shared_secret_header() {
     let directory = temp_dir("pancake-webhook-test");
     let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
     let args = credentials_and_args(
@@ -290,7 +293,9 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
             "message":{"from":{"name":"Ada Lovelace"}}
         }
     }"#;
-    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, None, body).starts_with("HTTP/1.1 401 Unauthorized"));
+    assert!(webhook_request(&socket_path, Some("wrong-secret"), body).starts_with("HTTP/1.1 401 Unauthorized"));
+    assert!(webhook_request(&socket_path, Some("webhook-secret"), body).starts_with("HTTP/1.1 200 OK"));
     assert!(
         webhook_request(&socket_path, "198.51.100.10", body)
             .starts_with("HTTP/1.1 403 Forbidden")
@@ -326,7 +331,7 @@ fn webhook_retries_transient_frappe_lookup_failures() {
     wait_for_socket(&socket_path, &mut child);
 
     let body = r#"{"data":{"conversation":{"id":"conversation-retry","customer_id":"customer-retry"}}}"#;
-    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, Some("webhook-secret"), body).starts_with("HTTP/1.1 200 OK"));
 
     let first_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let retried_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -356,8 +361,8 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
 
     let first = r#"{"data":{"conversation":{"id":"conversation-1","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0100"}}}}"#;
     let second = r#"{"data":{"conversation":{"id":"conversation-2","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0200"}}}}"#;
-    assert!(webhook_request(&socket_path, "203.171.22.6", first).starts_with("HTTP/1.1 200 OK"));
-    assert!(webhook_request(&socket_path, "203.171.22.6", second).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, Some("webhook-secret"), first).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, Some("webhook-secret"), second).starts_with("HTTP/1.1 200 OK"));
 
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -397,7 +402,7 @@ fn webhook_rejects_duplicate_frappe_external_ids() {
     wait_for_socket(&socket_path, &mut child);
 
     let body = r#"{"data":{"conversation":{"id":"conversation-duplicate","customer_id":"customer-duplicate"}}}"#;
-    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, Some("webhook-secret"), body).starts_with("HTTP/1.1 200 OK"));
 
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(lookup.contains("limit_page_length=2"));
@@ -428,7 +433,7 @@ fn webhook_sync_failure_is_sent_to_message_to_matrix() {
     wait_for_socket(&socket_path, &mut child);
 
     let body = r#"{"data":{"conversation":{"id":"conversation-error","customer_id":"customer-error"}}}"#;
-    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, Some("webhook-secret"), body).starts_with("HTTP/1.1 200 OK"));
     let frappe_request = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(frappe_request.starts_with("GET /api/resource/CRM%20Lead?filters="));
 
