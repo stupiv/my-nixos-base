@@ -102,6 +102,27 @@ fn mock_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
     (format!("http://{address}"), receiver, worker)
 }
 
+fn mock_frappe_reuses_customer() -> (String, Receiver<String>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        for index in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            sender.send(request).unwrap();
+            let response = match index {
+                0 => r#"{"data":[]}"#,
+                1 => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
+                2 => r#"{"data":[{"name":"CRM-LEAD-1"}]}"#,
+                _ => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
+            };
+            respond(&mut stream, response);
+        }
+    });
+    (format!("http://{address}"), receiver, worker)
+}
+
 fn mock_failing_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -163,7 +184,7 @@ fn credentials_and_args(
         "--doctype".to_owned(),
         "CRM Lead".to_owned(),
         "--external-id-field".to_owned(),
-        "custom_pancake_conversation_id".to_owned(),
+        "custom_pancake_customer_id".to_owned(),
         "--socket-path".to_owned(),
         directory.join("webhook.sock").to_string_lossy().into_owned(),
         "--state-dir".to_owned(),
@@ -241,7 +262,7 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
     let body = r#"{
         "event_type":"messaging",
         "data":{
-            "conversation":{"id":"conversation-1","from":{"name":"Ada Lovelace"}},
+            "conversation":{"id":"conversation-1","customer_id":"customer-1","from":{"name":"Ada Lovelace"}},
             "message":{"from":{"name":"Ada Lovelace"}}
         }
     }"#;
@@ -258,8 +279,48 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
         .to_ascii_lowercase()
         .contains("authorization: token frappe-key:frappe-secret"));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
-    assert!(create.contains("\"custom_pancake_conversation_id\":\"conversation-1\""));
+    assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
     assert!(create.contains("Ada Lovelace"));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
+    let directory = temp_dir("pancake-customer-dedup-test");
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe_reuses_customer();
+    let args = credentials_and_args(
+        &directory,
+        &frappe_url,
+        "https://pancake.invalid/api/public_api/v2",
+    );
+    let socket_path = directory.join("webhook.sock");
+    let mut child = start_service(&args);
+    wait_for_socket(&socket_path, &mut child);
+
+    let first = r#"{"data":{"conversation":{"id":"conversation-1","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0100"}}}}"#;
+    let second = r#"{"data":{"conversation":{"id":"conversation-2","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0200"}}}}"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", first).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, "203.171.22.6", second).starts_with("HTTP/1.1 200 OK"));
+
+    let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let second_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let update = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
+    assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
+    assert!(create.contains("\"mobile_no\":\"555-0100\""));
+    assert!(second_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(second_lookup.contains("custom_pancake_customer_id"));
+    assert!(second_lookup.contains("customer-1"));
+    assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
+    assert!(update.contains("\"custom_pancake_customer_id\":\"customer-1\""));
+    assert!(update.contains("\"mobile_no\":\"555-0200\""));
 
     child.kill().unwrap();
     child.wait().unwrap();
@@ -282,14 +343,14 @@ fn webhook_rejects_duplicate_frappe_external_ids() {
     let mut child = start_service(&args);
     wait_for_socket(&socket_path, &mut child);
 
-    let body = r#"{"data":{"conversation":{"id":"conversation-duplicate"}}}"#;
+    let body = r#"{"data":{"conversation":{"id":"conversation-duplicate","customer_id":"customer-duplicate"}}}"#;
     assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
 
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(lookup.contains("limit_page_length=2"));
     let matrix_request = matrix_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(matrix_request.starts_with("POST /send HTTP/1.1"));
-    assert!(matrix_request.contains("multiple CRM Lead records use custom_pancake_conversation_id value conversation-duplicate"));
+    assert!(matrix_request.contains("multiple CRM Lead records use custom_pancake_customer_id value customer-duplicate"));
 
     child.kill().unwrap();
     child.wait().unwrap();
@@ -313,7 +374,7 @@ fn webhook_sync_failure_is_sent_to_message_to_matrix() {
     let mut child = start_service(&args);
     wait_for_socket(&socket_path, &mut child);
 
-    let body = r#"{"data":{"conversation":{"id":"conversation-error"}}}"#;
+    let body = r#"{"data":{"conversation":{"id":"conversation-error","customer_id":"customer-error"}}}"#;
     assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
     let frappe_request = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(frappe_request.starts_with("GET /api/resource/CRM%20Lead?filters="));
@@ -347,12 +408,19 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
                 "success":true,
                 "conversations":[{
                     "id":"conversation-2",
-                    "page_customer":{"name":"Grace Hopper","phone_number":"555-0100"}
+                    "customer_id":"customer-2",
+                    "page_customer":{"name":"Grace Hopper"},
+                    "recent_phone_numbers":[{"phone_number":"555-0100"}]
+                },{
+                    "id":"conversation-3",
+                    "customer_id":"customer-2",
+                    "page_customer":{"name":"Grace Hopper"},
+                    "recent_phone_numbers":[{"phone_number":"555-0200"}]
                 }]
             }"#,
         );
     });
-    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe_reuses_customer();
     let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
     let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
     let output = Command::new(BINARY)
@@ -378,9 +446,14 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
     )));
     let _ = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(create.contains("conversation-2"));
+    assert!(create.contains("\"custom_pancake_customer_id\":\"customer-2\""));
     assert!(create.contains("Grace Hopper"));
     assert!(create.contains("555-0100"));
+    let update_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let update = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(update_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
+    assert!(update.contains("\"mobile_no\":\"555-0200\""));
 
     pancake_worker.join().unwrap();
     frappe_worker.join().unwrap();

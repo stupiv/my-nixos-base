@@ -16,7 +16,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   pancake-url = "https://pages.fm/api/public_api/v2";
   frappe-url = "https://crm.example.com";
   doctype = "CRM Lead";
-  external-id-field = "custom_pancake_conversation_id";
+  external-id-field = "custom_pancake_customer_id";
   repair-interval = "*:0/5";
   webhook-allowed-ips = [ "203.171.22.6" ];
   message-to-matrix-id = "pancake-alerts";
@@ -44,11 +44,24 @@ Configure the named `myOpt.message-to-matrix` instance separately. The encrypted
 }
 ```
 
-Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The Frappe doctype must have the configured external-ID field with its
-**Unique** property enabled. The service requests up to two matches and stops
-with an error if existing duplicates are found. If webhook and repair requests
-race to create the same record, a uniqueness conflict triggers a second lookup
-and updates the record that won the insert. Create the `Pancake` CRM Lead Source before syncing. The mapping writes `first_name`, `email`, `mobile_no`, `source`, and the external ID; customize it if your site requires other fields.
+Do not commit decrypted credentials. The units load credentials using systemd `LoadCredential`; secrets are not passed as environment variables. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
+conversation ID or a phone number. Conversations from the same customer
+therefore update the same Frappe Lead, including changes to the customer's
+name, email, and phone number. Create the field on the Frappe doctype and enable
+its **Unique** property. The service requests up to two matches and stops with
+an error if existing duplicate customer IDs are found. If webhook and repair
+requests race to create the same record, a uniqueness conflict triggers a
+second lookup and updates the record that won the insert. Create the
+`Pancake` CRM Lead Source before syncing. The mapping writes `first_name`,
+`email`, `mobile_no`, `source`, and the customer ID; customize it if your
+site requires other fields.
+
+Webhook payloads without a customer ID are not used to create a Lead; the
+periodic conversation repair obtains the full conversation record, including
+its customer ID, and synchronizes it. Existing Leads created by earlier
+conversation-ID-based versions are not automatically merged. Before switching
+an existing deployment, create and configure a unique customer-ID field and
+reconcile its existing conversation-based Leads.
 
 ## Egress and alerts
 
