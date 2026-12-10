@@ -70,7 +70,7 @@ in {
         {
           assertion =
             let
-              allSopsSecretKeys = flatten (mapAttrsToList (_: cfg: map (credential: credential.key) (attrValues cfg.sops.credentials)) instances);
+              allSopsSecretKeys = flatten (mapAttrsToList (_: cfg: map (credential: credential.key) (attrValues (removeAttrs cfg.sops.credentials ["sopsFile"]))) instances);
             in
             length (unique allSopsSecretKeys) == length allSopsSecretKeys;
           message = "Each enabled myOpt.pancake-to-frappe-crm-v16 instance must use globally unique sops-nix secret identifiers.";
