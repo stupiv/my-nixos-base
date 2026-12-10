@@ -14,6 +14,7 @@ in {
         Type = "oneshot";
         RemainAfterExit = true;
         User = cfg.userName;
+        DynamicUser = true;
         Group = "caddy";
         ExecStart = utils.escapeSystemdExecArgs [
           "${pkgs.curl}/bin/curl"
