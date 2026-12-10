@@ -577,9 +577,10 @@ struct QueuedEvent {
 fn parse_queued_event(path: PathBuf) -> Option<QueuedEvent> {
     let filename = path.file_name()?.to_str()?.strip_suffix(".json")?;
     if let Some(id) = filename.strip_prefix("event-") {
+        let id = id.to_owned();
         return Some(QueuedEvent {
             path,
-            id: id.to_owned(),
+            id,
             attempt: 0,
             due: 0,
         });
