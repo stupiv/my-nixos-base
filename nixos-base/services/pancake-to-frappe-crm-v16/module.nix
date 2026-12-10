@@ -1,16 +1,12 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  hostFromUrl = url: let
-    match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
-  in
-    if match == null
-    then null
-    else builtins.elemAt match 0;
+  inherit (pkgs.myLib) hostFromUrl;
   validEgressUrl = url: let
     host = hostFromUrl url;
     normalizedHost =
@@ -28,9 +24,7 @@ in {
       {
         crm = {
           enable = true;
-          pancake-url = "https://pages.fm/api/public_api/v2";
           frappe-url = "https://crm.example.com";
-          doctype = "CRM Lead";
           external-id-field = "custom_pancake_customer_id";
           repair-interval = "*:0/5";
           webhook-allowed-ips = [ "203.171.22.6" ];
@@ -48,6 +42,10 @@ in {
     type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
       cfg = innerArgs.config;
     in {
+      config = {
+        pancake-url = "https://pages.fm/api/public_api/v2";
+        doctype = "CRM Lead";
+      };
       options = {
         enable = mkOption {
           type = types.bool;
@@ -56,8 +54,8 @@ in {
         };
         pancake-url = mkOption {
           type = types.singleLineStr;
-          description = "HTTPS URL on port 443 with a DNS hostname for the Pancake public API v2.";
-          example = "https://pages.fm/api/public_api/v2";
+          readOnly = true;
+          description = "Fixed HTTPS URL for the Pancake public API v2.";
         };
         frappe-url = mkOption {
           type = types.singleLineStr;
@@ -66,8 +64,8 @@ in {
         };
         doctype = mkOption {
           type = types.singleLineStr;
-          description = "Frappe doctype used for synchronized leads.";
-          example = "CRM Lead";
+          readOnly = true;
+          description = "Frappe CRM lead DocType.";
         };
         external-id-field = mkOption {
           type = types.singleLineStr;
@@ -81,7 +79,8 @@ in {
         };
         webhook-allowed-ips = mkOption {
           type = types.listOf types.singleLineStr;
-          description = "Pancake source IPs or CIDRs accepted by the Caddy webhook route.";
+          readOnly = true;
+          description = "Pancake source IPs or CIDRs accepted by the Caddy webhook route; define this allowlist exactly once in the host configuration.";
           example = ["203.171.22.6"];
         };
         message-to-matrix-id = mkOption {
