@@ -16,6 +16,7 @@ in {
         pancake-page-access-token = config.sops.secrets.${cfg.sops.credentials.pancake-page-access-token.key}.path;
         frappe-api-key = config.sops.secrets.${cfg.sops.credentials.frappe-api-key.key}.path;
         frappe-api-secret = config.sops.secrets.${cfg.sops.credentials.frappe-api-secret.key}.path;
+      webhook-secret = config.sops.secrets.${cfg.sops.credentials.webhook-secret.key}.path;
       };
       matrix = config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
       matrixEnabled = matrix != null && matrix.enable;
@@ -44,6 +45,7 @@ in {
               "${cfg.systemd-credential-names.pancake-page-access-token}:${credentialPaths.pancake-page-access-token}"
               "${cfg.systemd-credential-names.frappe-api-key}:${credentialPaths.frappe-api-key}"
               "${cfg.systemd-credential-names.frappe-api-secret}:${credentialPaths.frappe-api-secret}"
+          "${cfg.systemd-credential-names.webhook-secret}:${credentialPaths.webhook-secret}"
             ] ++ optionals matrixEnabled [
               "${cfg.systemd-credential-names.matrix-totp-secret}:${matrixTotpSecret}"
             ];
