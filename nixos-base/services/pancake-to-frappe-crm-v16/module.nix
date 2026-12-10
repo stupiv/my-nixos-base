@@ -194,13 +194,6 @@ in {
           description = "Generated Unix socket path for the webhook server.";
           example = "/run/pancake-to-frappe-crm-v16-crm/webhook.sock";
         };
-        credentialKey = mkOption {
-          type = types.singleLineStr;
-          default = "pancake-to-frappe-crm-v16/${name}";
-          readOnly = true;
-          description = "Generated SOPS secret-name prefix for this instance's individual credentials.";
-          example = "pancake-to-frappe-crm-v16/crm";
-        };
         userName = mkOption {
           type = types.singleLineStr;
           default = "p2fd-${name}";
@@ -214,6 +207,7 @@ in {
   config = mkIf (instances != {}) {
     sops.secrets = mkMerge (
       mapAttrsToList (name: cfg: let
+        secretPrefix = "pancake-to-frappe-crm-v16/${name}";
         secret = jsonKey: {
           sopsFile = cfg.sops.credentials.sopsFile;
           format = "json";
@@ -221,10 +215,10 @@ in {
           restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
         };
       in {
-        "${cfg.credentialKey}-pancake-page-id" = secret "pancake_page_id";
-        "${cfg.credentialKey}-pancake-page-access-token" = secret "pancake_page_access_token";
-        "${cfg.credentialKey}-frappe-api-key" = secret "frappe_api_key";
-        "${cfg.credentialKey}-frappe-api-secret" = secret "frappe_api_secret";
+        "${secretPrefix}-pancake-page-id" = secret "pancake_page_id";
+        "${secretPrefix}-pancake-page-access-token" = secret "pancake_page_access_token";
+        "${secretPrefix}-frappe-api-key" = secret "frappe_api_key";
+        "${secretPrefix}-frappe-api-secret" = secret "frappe_api_secret";
       })
       instances
       ++ mapAttrsToList (_: cfg: let
