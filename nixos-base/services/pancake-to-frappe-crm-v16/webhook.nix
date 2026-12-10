@@ -3,14 +3,6 @@ with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
   package = pkgs.callPackage ./package.nix { inherit (inputs) fenix; };
 in {
-  users.users = mkMerge (mapAttrsToList (_: cfg: {
-    ${cfg.userName} = {
-      isSystemUser = true;
-      group = "caddy";
-      home = cfg.stateDir;
-    };
-  }) instances);
-
   systemd.services = mkMerge (mapAttrsToList (name: cfg: let
     credentials = config.sops.secrets.${cfg.credentialKey}.path;
     matrix = config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
@@ -33,6 +25,7 @@ in {
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "simple";
         User = cfg.userName;
+        DynamicUser = true;
         Group = "caddy";
         LoadCredential = ["credentials.json:${credentials}"]
           ++ optionals matrixEnabled ["matrix-totp-secret:${matrixTotpSecret}"];

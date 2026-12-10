@@ -9,19 +9,26 @@ use hmac::{Hmac, Mac};
 use reqwest::{Client, Url};
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
+use std::collections::HashSet;
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::net::IpAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
-use tokio::sync::mpsc::{self, Sender};
+use tokio::sync::{Mutex, Notify};
 
 type HmacSha1 = Hmac<Sha1>;
 
 const MAX_BODY: usize = 1_048_576;
+const MAX_QUEUED_EVENTS: usize = 1_024;
+const MAX_QUEUED_BYTES: u64 = 64 * 1_024 * 1_024;
+const MAX_QUEUE_ATTEMPTS: u32 = 12;
+static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 struct Settings {
@@ -56,7 +63,8 @@ struct MatrixNotifier {
 #[derive(Clone)]
 struct AppState {
     settings: Settings,
-    sender: Sender<Value>,
+    queue_lock: Arc<Mutex<()>>,
+    queue_notify: Arc<Notify>,
 }
 
 fn setting(args: &[String], key: &str) -> Result<String, String> {
@@ -173,6 +181,33 @@ impl MatrixNotifier {
     }
 }
 
+const MAX_HTTP_ATTEMPTS: usize = 4;
+
+fn retryable_method(method: &Method) -> bool {
+    method == Method::GET || method == Method::PUT
+}
+
+fn retryable_status(status: StatusCode) -> bool {
+    status == StatusCode::REQUEST_TIMEOUT
+        || status == StatusCode::TOO_MANY_REQUESTS
+        || status.is_server_error()
+}
+
+fn request_retry_delay(retry_after: Option<&str>, attempt: usize) -> Duration {
+    if let Some(seconds) = retry_after.and_then(|value| value.trim().parse::<u64>().ok()) {
+        return Duration::from_secs(seconds.min(300));
+    }
+
+    let base_ms = 250u64.saturating_mul(1u64 << attempt.min(5)).min(8_000);
+    let jitter_range = base_ms / 2;
+    let jitter = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+        % (jitter_range + 1);
+    Duration::from_millis(base_ms / 2 + jitter)
+}
+
 async fn send_request(
     client: &Client,
     method: Method,
@@ -180,32 +215,64 @@ async fn send_request(
     auth: Option<&str>,
     body: Option<&Value>,
 ) -> Result<Vec<u8>, String> {
-    let mut request = client
-        .request(method, url)
-        .header(header::ACCEPT, "application/json");
-    if let Some(auth) = auth {
-        request = request.header(header::AUTHORIZATION, auth);
+    let encoded_body = body
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|_| "could not encode a JSON request body".to_owned())?;
+    let attempts = if retryable_method(&method) {
+        MAX_HTTP_ATTEMPTS
+    } else {
+        1
+    };
+
+    for attempt in 0..attempts {
+        let mut request = client
+            .request(method.clone(), url)
+            .header(header::ACCEPT, "application/json");
+        if let Some(auth) = auth {
+            request = request.header(header::AUTHORIZATION, auth);
+        }
+        if let Some(body) = &encoded_body {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body.clone());
+        }
+
+        match request.send().await {
+            Ok(response) => {
+                let status = response.status();
+                if status.is_success() {
+                    match response.bytes().await {
+                        Ok(body) => return Ok(body.to_vec()),
+                        Err(_) if attempt + 1 < attempts => {
+                            tokio::time::sleep(request_retry_delay(None, attempt)).await;
+                        }
+                        Err(_) => {
+                            return Err("could not read the remote HTTP response".to_owned());
+                        }
+                    }
+                } else if retryable_status(status) && attempt + 1 < attempts {
+                    let retry_after = response
+                        .headers()
+                        .get(header::RETRY_AFTER)
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_owned);
+                    tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
+                } else {
+                    return Err(format!(
+                        "remote HTTP request failed with HTTP {}",
+                        status.as_u16()
+                    ));
+                }
+            }
+            Err(_) if attempt + 1 < attempts => {
+                tokio::time::sleep(request_retry_delay(None, attempt)).await;
+            }
+            Err(_) => return Err("remote HTTP request failed".to_owned()),
+        }
     }
-    if let Some(body) = body {
-        let encoded = serde_json::to_vec(body)
-            .map_err(|_| "could not encode a JSON request body".to_owned())?;
-        request = request
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(encoded);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|_| "remote HTTP request failed".to_owned())?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("remote HTTP request failed with HTTP {}", status.as_u16()));
-    }
-    response
-        .bytes()
-        .await
-        .map(|body| body.to_vec())
-        .map_err(|_| "could not read the remote HTTP response".to_owned())
+
+    Err("remote HTTP request failed after retries".to_owned())
 }
 
 fn parse_json_response(body: &[u8]) -> Result<Value, String> {
@@ -442,6 +509,258 @@ async fn sync_record(
     Ok(customer_id)
 }
 
+fn queue_dir(settings: &Settings) -> PathBuf {
+    settings.state_dir.join("queue")
+}
+
+async fn enqueue_record(state: &AppState, record: &Value) -> Result<(), String> {
+    let _guard = state.queue_lock.lock().await;
+    let directory = queue_dir(&state.settings);
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
+
+    let data = serde_json::to_vec(record)
+        .map_err(|_| "could not encode webhook event".to_owned())?;
+    let mut queued_events = 0usize;
+    let mut queued_bytes = 0u64;
+    for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.path().extension().is_some_and(|extension| {
+            extension == "json" || extension == "failed"
+        }) {
+            queued_events += 1;
+            queued_bytes = queued_bytes.saturating_add(
+                entry.metadata().map_err(|error| error.to_string())?.len(),
+            );
+        }
+    }
+    if queued_events >= MAX_QUEUED_EVENTS
+        || queued_bytes.saturating_add(data.len() as u64) > MAX_QUEUED_BYTES
+    {
+        return Err("webhook queue is full".to_owned());
+    }
+
+    let sequence = QUEUE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let id = format!(
+        "{:020}-{}-{sequence}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        std::process::id()
+    );
+    let temporary = directory.join(format!(".{id}.tmp"));
+    let destination = directory.join(format!("event-{id}.json"));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(&data)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &destination)?;
+        fs::File::open(&directory)?.sync_all()
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("could not persist webhook event: {error}"));
+    }
+
+    state.queue_notify.notify_one();
+    Ok(())
+}
+
+struct QueuedEvent {
+    path: PathBuf,
+    id: String,
+    attempt: u32,
+    due: u64,
+}
+
+fn parse_queued_event(path: PathBuf) -> Option<QueuedEvent> {
+    let filename = path.file_name()?.to_str()?.strip_suffix(".json")?;
+    if let Some(id) = filename.strip_prefix("event-") {
+        let id = id.to_owned();
+        return Some(QueuedEvent {
+            path,
+            id,
+            attempt: 0,
+            due: 0,
+        });
+    }
+
+    let retry = filename.strip_prefix("retry-")?;
+    let mut parts = retry.splitn(3, '-');
+    let due = parts.next()?.parse::<u64>().ok()?;
+    let attempt = parts.next()?.parse::<u32>().ok()?;
+    let id = parts.next()?.to_owned();
+    Some(QueuedEvent {
+        path,
+        id,
+        attempt,
+        due,
+    })
+}
+
+fn queue_retry_due(attempt: u32) -> u64 {
+    let exponent = attempt.saturating_sub(1).min(7);
+    let base = 30u64.saturating_mul(2u64.saturating_pow(exponent)).min(3_600);
+    let jitter_range = base / 2;
+    let jitter = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+        % (jitter_range + 1);
+    now_seconds().saturating_add((base / 2 + jitter).min(3_600))
+}
+
+fn retryable_queue_error(error: &str) -> bool {
+    let status = error
+        .rsplit_once("HTTP ")
+        .and_then(|(_, value)| value.get(..3))
+        .and_then(|value| value.parse::<u16>().ok());
+    match status {
+        Some(408 | 429) => true,
+        Some(status) => status >= 500,
+        None => matches!(
+            error,
+            "remote HTTP request failed"
+                | "remote HTTP request failed after retries"
+                | "could not read the remote HTTP response"
+                | "remote response was invalid JSON"
+                | "Pancake API returned success=false"
+        ),
+    }
+}
+
+fn reschedule_queued_event(event: &QueuedEvent, directory: &Path) -> Result<(), String> {
+    let attempt = event.attempt.saturating_add(1);
+    let due = queue_retry_due(attempt);
+    let destination = directory.join(format!("retry-{due:020}-{attempt:04}-{}.json", event.id));
+    fs::rename(&event.path, destination).map_err(|error| error.to_string())?;
+    fs::File::open(directory)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|error| error.to_string())
+}
+
+async fn process_queue(
+    settings: &Settings,
+    credentials: &Credentials,
+    client: &Client,
+    notifier: &MatrixNotifier,
+) -> Result<(), String> {
+    let directory = queue_dir(settings);
+    let mut events = fs::read_dir(&directory)
+        .map_err(|error| error.to_string())?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .filter_map(parse_queued_event)
+        .collect::<Vec<_>>();
+    events.sort_by(|left, right| left.id.cmp(&right.id));
+
+    let now = now_seconds();
+    let mut blocked_customers = HashSet::new();
+    for event in events {
+        let data = match fs::read(&event.path) {
+            Ok(data) => data,
+            Err(error) => {
+                eprintln!("Could not read queued webhook event: {error}");
+                continue;
+            }
+        };
+        let record: Value = match serde_json::from_slice(&data) {
+            Ok(record) => record,
+            Err(error) => {
+                eprintln!("Discarding invalid queued webhook event: {error}");
+                let invalid = event.path.with_extension("invalid");
+                let _ = fs::rename(&event.path, invalid);
+                continue;
+            }
+        };
+        let Some(customer_id) = pancake_customer_id(&record) else {
+            let conversation = conversation_id(&record)
+                .map(|id| format!(" for conversation {id}"))
+                .unwrap_or_default();
+            eprintln!(
+                "Queued Pancake webhook{conversation} has no customer ID; scheduled repair will synchronize it."
+            );
+            fs::remove_file(&event.path).map_err(|error| error.to_string())?;
+            continue;
+        };
+        if blocked_customers.contains(&customer_id) {
+            continue;
+        }
+        if event.due > now {
+            blocked_customers.insert(customer_id);
+            continue;
+        }
+
+        match sync_record(settings, credentials, client, &record).await {
+            Ok(_) => {
+                fs::remove_file(&event.path).map_err(|error| error.to_string())?;
+                fs::File::open(&directory)
+                    .and_then(|directory| directory.sync_all())
+                    .map_err(|error| error.to_string())?;
+            }
+            Err(error) => {
+                let operation = conversation_id(&record)
+                    .map(|id| format!("webhook processing for conversation {id}"))
+                    .unwrap_or_else(|| "webhook processing".to_owned());
+                let next_attempt = event.attempt.saturating_add(1);
+                if !retryable_queue_error(&error) || next_attempt >= MAX_QUEUE_ATTEMPTS {
+                    let failed = event.path.with_extension("failed");
+                    fs::rename(&event.path, failed).map_err(|error| error.to_string())?;
+                    fs::File::open(&directory)
+                        .and_then(|directory| directory.sync_all())
+                        .map_err(|error| error.to_string())?;
+                    notifier.report(
+                        &operation,
+                        &format!("permanently failed after {next_attempt} attempt(s): {error}"),
+                    )
+                    .await;
+                    continue;
+                }
+
+                reschedule_queued_event(&event, &directory)?;
+                blocked_customers.insert(customer_id);
+                if event.attempt == 0 || event.attempt % 6 == 5 {
+                    notifier.report(&operation, &error).await;
+                } else {
+                    eprintln!("Queued Pancake webhook retry failed: {error}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn run_queue_worker(
+    state: Arc<AppState>,
+    credentials: Credentials,
+    client: Client,
+    notifier: MatrixNotifier,
+) {
+    let mut interval = tokio::time::interval(Duration::from_secs(5));
+    loop {
+        tokio::select! {
+            _ = state.queue_notify.notified() => {}
+            _ = interval.tick() => {}
+        }
+        if let Err(error) = process_queue(
+            &state.settings,
+            &credentials,
+            &client,
+            &notifier,
+        )
+        .await
+        {
+            eprintln!("Could not process Pancake webhook queue: {error}");
+        }
+    }
+}
+
 fn check_pancake_success(response: &Value) -> Result<(), String> {
     if response.get("success") == Some(&Value::Bool(false)) {
         Err("Pancake API returned success=false".to_owned())
@@ -595,9 +914,12 @@ async fn webhook(
     let Some(record) = normalize_webhook(&payload) else {
         return json_response(StatusCode::BAD_REQUEST, json!({}));
     };
-    match state.sender.try_send(record) {
+    match enqueue_record(&state, &record).await {
         Ok(()) => json_response(StatusCode::OK, json!({"accepted": true})),
-        Err(_) => json_response(StatusCode::SERVICE_UNAVAILABLE, json!({})),
+        Err(error) => {
+            eprintln!("Could not accept Pancake webhook: {error}");
+            json_response(StatusCode::SERVICE_UNAVAILABLE, json!({}))
+        }
     }
 }
 
@@ -623,37 +945,22 @@ async fn serve(
     )
     .map_err(|_| format!("could not set webhook socket permissions {}", settings.socket_path.display()))?;
 
-    let (sender, mut receiver) = mpsc::channel::<Value>(256);
-    let worker_settings = settings.clone();
-    let worker_credentials = credentials.clone();
-    let worker_client = http_client.clone();
-    let worker_notifier = notifier.clone();
-    tokio::spawn(async move {
-        while let Some(record) = receiver.recv().await {
-            if pancake_customer_id(&record).is_none() {
-                let conversation = conversation_id(&record)
-                    .map(|id| format!(" for conversation {id}"))
-                    .unwrap_or_default();
-                eprintln!(
-                    "Pancake webhook{conversation} has no customer ID; scheduled repair will synchronize it."
-                );
-                continue;
-            }
-            if let Err(error) =
-                sync_record(&worker_settings, &worker_credentials, &worker_client, &record).await
-            {
-                let operation = conversation_id(&record)
-                    .map(|id| format!("webhook processing for conversation {id}"))
-                    .unwrap_or_else(|| "webhook processing".to_owned());
-                worker_notifier.report(&operation, &error).await;
-            }
-        }
-    });
+    let queue_directory = queue_dir(settings);
+    fs::create_dir_all(&queue_directory).map_err(|error| error.to_string())?;
+    fs::set_permissions(&queue_directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
 
     let state = Arc::new(AppState {
         settings: settings.clone(),
-        sender,
+        queue_lock: Arc::new(Mutex::new(())),
+        queue_notify: Arc::new(Notify::new()),
     });
+    tokio::spawn(run_queue_worker(
+        state.clone(),
+        credentials.clone(),
+        http_client.clone(),
+        notifier.clone(),
+    ));
     let app = Router::new()
         .route("/healthz/readiness", get(readiness))
         .route("/webhook", post(webhook))
@@ -726,10 +1033,13 @@ async fn main() {
 mod tests {
     use super::{
         check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
-        normalize_webhook, pancake_customer_id, setting, totp, uri,
+        normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
+        retryable_queue_error, retryable_status, setting, totp, uri,
     };
+    use axum::http::{Method, StatusCode};
     use serde_json::json;
     use std::net::IpAddr;
+    use std::time::Duration;
 
     #[test]
     fn flags_have_no_defaults() {
@@ -747,6 +1057,39 @@ mod tests {
     fn api_failure_is_not_treated_as_success() {
         assert!(check_pancake_success(&json!({"success": false})).is_err());
         assert!(check_pancake_success(&json!({"success": true})).is_ok());
+    }
+
+    #[test]
+    fn request_retries_only_idempotent_methods() {
+        assert!(retryable_method(&Method::GET));
+        assert!(retryable_method(&Method::PUT));
+        assert!(!retryable_method(&Method::POST));
+        assert!(!retryable_method(&Method::DELETE));
+    }
+
+    #[test]
+    fn request_retries_transient_statuses_only() {
+        assert!(retryable_status(StatusCode::REQUEST_TIMEOUT));
+        assert!(retryable_status(StatusCode::TOO_MANY_REQUESTS));
+        assert!(retryable_status(StatusCode::BAD_GATEWAY));
+        assert!(!retryable_status(StatusCode::BAD_REQUEST));
+        assert!(!retryable_status(StatusCode::UNAUTHORIZED));
+    }
+
+    #[test]
+    fn request_retry_delay_honors_numeric_retry_after() {
+        assert_eq!(request_retry_delay(Some("12"), 0), Duration::from_secs(12));
+        assert_eq!(request_retry_delay(Some("900"), 0), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn queued_events_retry_only_transient_failures() {
+        assert!(retryable_queue_error("remote HTTP request failed"));
+        assert!(retryable_queue_error("remote HTTP request failed with HTTP 429"));
+        assert!(retryable_queue_error("remote HTTP request failed with HTTP 503"));
+        assert!(retryable_queue_error("Pancake API returned success=false"));
+        assert!(!retryable_queue_error("remote HTTP request failed with HTTP 400"));
+        assert!(!retryable_queue_error("remote HTTP request failed with HTTP 401"));
     }
 
     #[test]
