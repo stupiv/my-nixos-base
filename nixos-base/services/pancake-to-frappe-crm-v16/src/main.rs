@@ -173,6 +173,33 @@ impl MatrixNotifier {
     }
 }
 
+const MAX_HTTP_ATTEMPTS: usize = 4;
+
+fn retryable_method(method: &Method) -> bool {
+    method == Method::GET || method == Method::PUT
+}
+
+fn retryable_status(status: StatusCode) -> bool {
+    status == StatusCode::REQUEST_TIMEOUT
+        || status == StatusCode::TOO_MANY_REQUESTS
+        || status.is_server_error()
+}
+
+fn request_retry_delay(retry_after: Option<&str>, attempt: usize) -> Duration {
+    if let Some(seconds) = retry_after.and_then(|value| value.trim().parse::<u64>().ok()) {
+        return Duration::from_secs(seconds.min(300));
+    }
+
+    let base_ms = 250u64.saturating_mul(1u64 << attempt.min(5)).min(8_000);
+    let jitter_range = base_ms / 2;
+    let jitter = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
+        % (jitter_range + 1);
+    Duration::from_millis(base_ms / 2 + jitter)
+}
+
 async fn send_request(
     client: &Client,
     method: Method,
@@ -180,32 +207,64 @@ async fn send_request(
     auth: Option<&str>,
     body: Option<&Value>,
 ) -> Result<Vec<u8>, String> {
-    let mut request = client
-        .request(method, url)
-        .header(header::ACCEPT, "application/json");
-    if let Some(auth) = auth {
-        request = request.header(header::AUTHORIZATION, auth);
+    let encoded_body = body
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|_| "could not encode a JSON request body".to_owned())?;
+    let attempts = if retryable_method(&method) {
+        MAX_HTTP_ATTEMPTS
+    } else {
+        1
+    };
+
+    for attempt in 0..attempts {
+        let mut request = client
+            .request(method.clone(), url)
+            .header(header::ACCEPT, "application/json");
+        if let Some(auth) = auth {
+            request = request.header(header::AUTHORIZATION, auth);
+        }
+        if let Some(body) = &encoded_body {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body.clone());
+        }
+
+        match request.send().await {
+            Ok(response) => {
+                let status = response.status();
+                if status.is_success() {
+                    match response.bytes().await {
+                        Ok(body) => return Ok(body.to_vec()),
+                        Err(_) if attempt + 1 < attempts => {
+                            tokio::time::sleep(request_retry_delay(None, attempt)).await;
+                        }
+                        Err(_) => {
+                            return Err("could not read the remote HTTP response".to_owned());
+                        }
+                    }
+                } else if retryable_status(status) && attempt + 1 < attempts {
+                    let retry_after = response
+                        .headers()
+                        .get(header::RETRY_AFTER)
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_owned);
+                    tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
+                } else {
+                    return Err(format!(
+                        "remote HTTP request failed with HTTP {}",
+                        status.as_u16()
+                    ));
+                }
+            }
+            Err(_) if attempt + 1 < attempts => {
+                tokio::time::sleep(request_retry_delay(None, attempt)).await;
+            }
+            Err(_) => return Err("remote HTTP request failed".to_owned()),
+        }
     }
-    if let Some(body) = body {
-        let encoded = serde_json::to_vec(body)
-            .map_err(|_| "could not encode a JSON request body".to_owned())?;
-        request = request
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(encoded);
-    }
-    let response = request
-        .send()
-        .await
-        .map_err(|_| "remote HTTP request failed".to_owned())?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("remote HTTP request failed with HTTP {}", status.as_u16()));
-    }
-    response
-        .bytes()
-        .await
-        .map(|body| body.to_vec())
-        .map_err(|_| "could not read the remote HTTP response".to_owned())
+
+    Err("remote HTTP request failed after retries".to_owned())
 }
 
 fn parse_json_response(body: &[u8]) -> Result<Value, String> {
@@ -726,10 +785,13 @@ async fn main() {
 mod tests {
     use super::{
         check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
-        normalize_webhook, pancake_customer_id, setting, totp, uri,
+        normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
+        retryable_status, setting, totp, uri,
     };
+    use axum::http::{Method, StatusCode};
     use serde_json::json;
     use std::net::IpAddr;
+    use std::time::Duration;
 
     #[test]
     fn flags_have_no_defaults() {
@@ -747,6 +809,29 @@ mod tests {
     fn api_failure_is_not_treated_as_success() {
         assert!(check_pancake_success(&json!({"success": false})).is_err());
         assert!(check_pancake_success(&json!({"success": true})).is_ok());
+    }
+
+    #[test]
+    fn request_retries_only_idempotent_methods() {
+        assert!(retryable_method(&Method::GET));
+        assert!(retryable_method(&Method::PUT));
+        assert!(!retryable_method(&Method::POST));
+        assert!(!retryable_method(&Method::DELETE));
+    }
+
+    #[test]
+    fn request_retries_transient_statuses_only() {
+        assert!(retryable_status(StatusCode::REQUEST_TIMEOUT));
+        assert!(retryable_status(StatusCode::TOO_MANY_REQUESTS));
+        assert!(retryable_status(StatusCode::BAD_GATEWAY));
+        assert!(!retryable_status(StatusCode::BAD_REQUEST));
+        assert!(!retryable_status(StatusCode::UNAUTHORIZED));
+    }
+
+    #[test]
+    fn request_retry_delay_honors_numeric_retry_after() {
+        assert_eq!(request_retry_delay(Some("12"), 0), Duration::from_secs(12));
+        assert_eq!(request_retry_delay(Some("900"), 0), Duration::from_secs(300));
     }
 
     #[test]
