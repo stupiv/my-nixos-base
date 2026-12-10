@@ -4,7 +4,7 @@
 
 ## Configuration
 
-The Frappe URL, service settings, and one shared SOPS credential file are required. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`. The option description records the available IP provenance and its limitation: the linked report is a third-party observation of Botcake POST traffic, not an official Pancake source-IP guarantee. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
+The Frappe URL, service settings, and one shared SOPS credential file are required. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `readyServiceName`
 defaults to `${cfg.serviceName}-ready`; `serviceUnit` and
