@@ -4,8 +4,7 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use base32::Alphabet;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -100,7 +99,7 @@ fn base32_decode(input: &str) -> Option<Vec<u8>> {
         .filter(|character| !character.is_whitespace() && *character != '=')
         .map(|character| character.to_ascii_uppercase())
         .collect();
-    base32::decode(Alphabet::Rfc4648 { padding: false }, &cleaned)
+    data_encoding::BASE32_NOPAD.decode(cleaned.as_bytes()).ok()
 }
 
 fn hotp(key: &[u8], counter: u64, digits: u32) -> String {
@@ -1018,7 +1017,7 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
+        base32_decode, check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
         normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
         retryable_queue_error, retryable_status, setting, totp, url_with_path_segments,
     };
@@ -1026,6 +1025,14 @@ mod tests {
     use serde_json::json;
     use std::net::IpAddr;
     use std::time::Duration;
+
+    #[test]
+    fn base32_decode_accepts_rfc4648_secret_with_padding_and_whitespace() {
+        assert_eq!(
+            base32_decode("jbsw y3dp ehpk3pxp==").as_deref(),
+            Some(&b"Hello!\xde\xad\xbe\xef"[..])
+        );
+    }
 
     #[test]
     fn flags_have_no_defaults() {
