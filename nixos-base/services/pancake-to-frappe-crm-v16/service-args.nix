@@ -1,6 +1,12 @@
 cfg: name: matrixSocketPath: [
-  "--credentials"
-  "%d/credentials.json"
+  "--pancake-page-id"
+  "%d/${cfg.systemd-credential-names.pancake-page-id}"
+  "--pancake-page-access-token"
+  "%d/${cfg.systemd-credential-names.pancake-page-access-token}"
+  "--frappe-api-key"
+  "%d/${cfg.systemd-credential-names.frappe-api-key}"
+  "--frappe-api-secret"
+  "%d/${cfg.systemd-credential-names.frappe-api-secret}"
   "--pancake-url"
   cfg.pancake-url
   "--frappe-url"
@@ -18,7 +24,7 @@ cfg: name: matrixSocketPath: [
   "--matrix-socket"
   matrixSocketPath
   "--matrix-totp-secret"
-  "%d/matrix-totp-secret"
+  "%d/${cfg.systemd-credential-names.matrix-totp-secret}"
   "--instance"
   name
 ]
