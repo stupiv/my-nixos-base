@@ -4,7 +4,7 @@
 
 ## Configuration
 
-The Frappe URL, webhook allowlist, service settings, and four SOPS credential files are required. Define `webhook-allowed-ips` exactly once; it is read-only after that definition. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
+The Frappe URL, service settings, and one shared SOPS credential file are required. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`. The option description records the available IP provenance and its limitation: the linked report is a third-party observation of Botcake POST traffic, not an official Pancake source-IP guarantee. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `readyServiceName`
 defaults to `${cfg.serviceName}-ready`; `serviceUnit` and
@@ -16,7 +16,6 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
   repair-interval = "*:0/5";
-  webhook-allowed-ips = [ "203.171.22.6" ];
   message-to-matrix-id = "pancake-alerts";
   netns-id = "pancake-crm";
   squid-id = "pancake-crm";
@@ -28,29 +27,16 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   };
   modules.proxy-compose = { hostname = "pancake-sync.example.com"; };
   sops.credentials = {
-    pancake-page-id = {
-      key = "pancake-page-id";
-      sopsFile = ./secrets/pancake-page-id.sops;
-    };
-    pancake-page-access-token = {
-      key = "pancake-page-access-token";
-      sopsFile = ./secrets/pancake-page-access-token.sops;
-    };
-    frappe-api-key = {
-      key = "frappe-api-key";
-      sopsFile = ./secrets/frappe-api-key.sops;
-    };
-    frappe-api-secret = {
-      key = "frappe-api-secret";
-      sopsFile = ./secrets/frappe-api-secret.sops;
-    };
+    sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
+    pancake-page-id.key = "pancake-page-id";
+    pancake-page-access-token.key = "pancake-page-access-token";
+    frappe-api-key.key = "frappe-api-key";
+    frappe-api-secret.key = "frappe-api-secret";
   };
 };
 ```
 
-Configure the named `myOpt.message-to-matrix` instance separately. Each entry under `sops.credentials` requires a `key` and a separate `sopsFile`. The `key` is the required sops-nix secret identifier (the attribute name under `sops.secrets`); it is not a field inside the encrypted file, has no default, and must be globally unique across enabled Pancake instances.
-
-Each SOPS file contains exactly one plain-text value: the page ID, page access token, Frappe API key, or Frappe API secret. They are configured with sops-nix `format = "binary"`, so the decrypted file contains the text directly rather than JSON or another structured document. Keep each credential in its own encrypted file and do not commit decrypted credentials.
+Configure the named `myOpt.message-to-matrix` instance separately. `sops.credentials.sopsFile` is the one shared SOPS YAML file. Each credential's required `key` is both its sops-nix secret identifier and the YAML key path to extract; it has no default and must be globally unique across enabled Pancake instances. The YAML file holds four scalar string values, not a JSON object. sops-nix extracts each scalar into its own decrypted file, which is then loaded as a separate plain-text systemd credential. No `binary` format override is used. Keep the encrypted file private and do not commit decrypted credentials.
 
 The webhook and repair units load the four files using systemd `LoadCredential`; credentials are not passed through environment variables. The Rust service reads and validates each credential independently. The `systemd-credential-names` options configure the names visible below `%d`; their defaults are `pancake-page-id`, `pancake-page-access-token`, `frappe-api-key`, `frappe-api-secret`, and `matrix-totp-secret`. Override an individual name with an assignment such as `systemd-credential-names.pancake-page-id = "page-id"`. Reqwest URL path segments encode the Pancake page ID, Frappe doctype, and record name separately. Replace the example webhook allowlist with verified Pancake source addresses. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
 conversation ID or a phone number. Conversations from the same customer
