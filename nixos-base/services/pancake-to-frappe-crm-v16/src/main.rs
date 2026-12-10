@@ -1034,7 +1034,7 @@ mod tests {
     use super::{
         check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
         normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
-        retryable_status, setting, totp, uri,
+        retryable_queue_error, retryable_status, setting, totp, uri,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1080,6 +1080,16 @@ mod tests {
     fn request_retry_delay_honors_numeric_retry_after() {
         assert_eq!(request_retry_delay(Some("12"), 0), Duration::from_secs(12));
         assert_eq!(request_retry_delay(Some("900"), 0), Duration::from_secs(300));
+    }
+
+    #[test]
+    fn queued_events_retry_only_transient_failures() {
+        assert!(retryable_queue_error("remote HTTP request failed"));
+        assert!(retryable_queue_error("remote HTTP request failed with HTTP 429"));
+        assert!(retryable_queue_error("remote HTTP request failed with HTTP 503"));
+        assert!(retryable_queue_error("Pancake API returned success=false"));
+        assert!(!retryable_queue_error("remote HTTP request failed with HTTP 400"));
+        assert!(!retryable_queue_error("remote HTTP request failed with HTTP 401"));
     }
 
     #[test]
