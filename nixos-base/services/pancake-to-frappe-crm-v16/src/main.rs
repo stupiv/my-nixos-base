@@ -27,6 +27,7 @@ type HmacSha1 = Hmac<Sha1>;
 const MAX_BODY: usize = 1_048_576;
 const MAX_QUEUED_EVENTS: usize = 1_024;
 const MAX_QUEUED_BYTES: u64 = 64 * 1_024 * 1_024;
+const MAX_QUEUE_ATTEMPTS: u32 = 12;
 static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
@@ -525,7 +526,9 @@ async fn enqueue_record(state: &AppState, record: &Value) -> Result<(), String> 
     let mut queued_bytes = 0u64;
     for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
-        if entry.path().extension().is_some_and(|extension| extension == "json") {
+        if entry.path().extension().is_some_and(|extension| {
+            extension == "json" || extension == "failed"
+        }) {
             queued_events += 1;
             queued_bytes = queued_bytes.saturating_add(
                 entry.metadata().map_err(|error| error.to_string())?.len(),
@@ -609,7 +612,26 @@ fn queue_retry_due(attempt: u32) -> u64 {
         .unwrap_or_default()
         .as_nanos() as u64
         % (jitter_range + 1);
-    now_seconds().saturating_add(base / 2 + jitter)
+    now_seconds().saturating_add((base / 2 + jitter).min(3_600))
+}
+
+fn retryable_queue_error(error: &str) -> bool {
+    let status = error
+        .rsplit_once("HTTP ")
+        .and_then(|(_, value)| value.get(..3))
+        .and_then(|value| value.parse::<u16>().ok());
+    match status {
+        Some(408 | 429) => true,
+        Some(status) => status >= 500,
+        None => matches!(
+            error,
+            "remote HTTP request failed"
+                | "remote HTTP request failed after retries"
+                | "could not read the remote HTTP response"
+                | "remote response was invalid JSON"
+                | "Pancake API returned success=false"
+        ),
+    }
 }
 
 fn reschedule_queued_event(event: &QueuedEvent, directory: &Path) -> Result<(), String> {
@@ -683,12 +705,27 @@ async fn process_queue(
                     .map_err(|error| error.to_string())?;
             }
             Err(error) => {
+                let operation = conversation_id(&record)
+                    .map(|id| format!("webhook processing for conversation {id}"))
+                    .unwrap_or_else(|| "webhook processing".to_owned());
+                let next_attempt = event.attempt.saturating_add(1);
+                if !retryable_queue_error(&error) || next_attempt >= MAX_QUEUE_ATTEMPTS {
+                    let failed = event.path.with_extension("failed");
+                    fs::rename(&event.path, failed).map_err(|error| error.to_string())?;
+                    fs::File::open(&directory)
+                        .and_then(|directory| directory.sync_all())
+                        .map_err(|error| error.to_string())?;
+                    notifier.report(
+                        &operation,
+                        &format!("permanently failed after {next_attempt} attempt(s): {error}"),
+                    )
+                    .await;
+                    continue;
+                }
+
                 reschedule_queued_event(&event, &directory)?;
                 blocked_customers.insert(customer_id);
                 if event.attempt == 0 || event.attempt % 6 == 5 {
-                    let operation = conversation_id(&record)
-                        .map(|id| format!("webhook processing for conversation {id}"))
-                        .unwrap_or_else(|| "webhook processing".to_owned());
                     notifier.report(&operation, &error).await;
                 } else {
                     eprintln!("Queued Pancake webhook retry failed: {error}");
