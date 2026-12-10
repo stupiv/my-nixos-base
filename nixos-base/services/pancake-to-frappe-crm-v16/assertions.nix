@@ -80,6 +80,6 @@ in {
             length (unique allSopsSecretKeys) == length allSopsSecretKeys;
           message = "Each enabled myOpt.pancake-to-frappe-crm-v16 instance must use globally unique sops-nix secret identifiers.";
         }
-      ];
+      ]);
   };
 }
