@@ -11,12 +11,7 @@ with lib; let
   defaultPackage = pkgs.callPackage ./package.nix {
     fenix = inputs.fenix.packages.${pkgs.system};
   };
-  hostFromUrl = url: let
-    match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
-  in
-    if match == null
-    then null
-    else builtins.elemAt match 0;
+  inherit (pkgs.myLib) hostFromUrl;
   validEgressUrl = url: let
     host = hostFromUrl url;
     normalizedHost =
