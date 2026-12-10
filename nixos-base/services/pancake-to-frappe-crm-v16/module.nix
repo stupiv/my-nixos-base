@@ -5,27 +5,23 @@
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  hostFromUrl = url:
-    let
-      match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
-    in
-      if match == null then null else builtins.elemAt match 0;
+  hostFromUrl = url: let
+    match = builtins.match "^https://([A-Za-z0-9.-]+)(/.*)?$" url;
+  in
+    if match == null
+    then null
+    else builtins.elemAt match 0;
   validEgressUrl = url: let
     host = hostFromUrl url;
-    normalizedHost = if host == null then null else removeSuffix "." (toLower host);
+    normalizedHost =
+      if host == null
+      then null
+      else removeSuffix "." (toLower host);
   in
     normalizedHost != null && normalizedHost != "localhost" && builtins.match ".*[A-Za-z].*" host != null;
   matrixInstance = cfg:
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
-  imports = [
-    ./egress.nix
-    ./webhook.nix
-    ./readiness.nix
-    ./repair.nix
-    ./repair-timer.nix
-  ];
-
   options.myOpt.pancake-to-frappe-crm-v16 = mkOption {
     description = "Pancake.vn to Frappe CRM v16 synchronization instances with Squid-restricted egress and Matrix error notifications.";
     example = literalExpression ''
@@ -118,7 +114,6 @@ in {
         serviceName = mkOption {
           type = types.singleLineStr;
           default = "pancake-to-frappe-crm-v16-${name}";
-          readOnly = true;
           description = "Generated systemd service prefix for this instance.";
           example = "pancake-to-frappe-crm-v16-crm";
         };
@@ -129,12 +124,14 @@ in {
           description = "Generated systemd service unit for this instance.";
           example = "pancake-to-frappe-crm-v16-crm.service";
         };
+        repairServiceName = mkOption {
+          type = types.singleLineStr;
+          default = "${cfg.serviceName}-repair";
+        };
         repairServiceUnit = mkOption {
           type = types.singleLineStr;
-          default = "${cfg.serviceName}-repair.service";
+          default = "${cfg.repairServiceName}.service";
           readOnly = true;
-          description = "Generated systemd repair service unit for this instance.";
-          example = "pancake-to-frappe-crm-v16-crm-repair.service";
         };
         readyServiceName = mkOption {
           type = types.singleLineStr;
@@ -168,29 +165,23 @@ in {
         };
         stateDir = mkOption {
           type = types.strMatching "^/var/lib/.+[^/]$";
-          default = "/var/lib/pancake-to-frappe-crm-v16/${name}";
-          readOnly = true;
           description = "Generated persistent directory for the synchronization cursor and state.";
           example = "/var/lib/pancake-to-frappe-crm-v16/crm";
         };
         socketPath = mkOption {
           type = types.strMatching "^/run/[^/]+/.+\\.sock$";
-          default = "/run/${cfg.serviceName}/webhook.sock";
-          readOnly = true;
+          default = "/run/pancake-to-frappe-crm-v16/${name}/webhook.sock";
           description = "Generated Unix socket path for the webhook server.";
           example = "/run/pancake-to-frappe-crm-v16-crm/webhook.sock";
         };
         credentialKey = mkOption {
           type = types.singleLineStr;
-          default = "pancake-to-frappe-crm-v16/${name}";
-          readOnly = true;
           description = "Generated SOPS secret name for this instance's credentials.";
           example = "pancake-to-frappe-crm-v16/crm";
         };
         userName = mkOption {
           type = types.singleLineStr;
           default = "p2fd-${name}";
-          readOnly = true;
           description = "Generated transient systemd user shared by the webhook and repair units.";
           example = "p2fd-crm";
         };
@@ -200,34 +191,36 @@ in {
 
   config = mkIf (instances != {}) {
     assertions = flatten (mapAttrsToList (name: cfg: let
-      matrix = matrixInstance cfg;
-    in [
-      {
-        assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
-        message = "myOpt.pancake-to-frappe-crm-v16 instance names must be 1 to 24 lowercase alphanumeric, underscore, or hyphen characters.";
-      }
-      {
-        assertion = cfg.webhook-allowed-ips != [];
-        message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
-      }
-      {
-        assertion = validEgressUrl cfg.pancake-url;
-        message = "myOpt.pancake-to-frappe-crm-v16.${name}.pancake-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-      }
-      {
-        assertion = validEgressUrl cfg.frappe-url;
-        message = "myOpt.pancake-to-frappe-crm-v16.${name}.frappe-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-      }
-      {
-        assertion = matrix != null && matrix.enable;
-        message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an instances myOpt.message-to-matrix instance.";
-      }
-      {
-        assertion = !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
-          && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
-        message = "myOpt.pancake-to-frappe-crm-v16.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
-      }
-    ]) instances);
+        matrix = matrixInstance cfg;
+      in [
+        {
+          assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
+          message = "myOpt.pancake-to-frappe-crm-v16 instance names must be 1 to 24 lowercase alphanumeric, underscore, or hyphen characters.";
+        }
+        {
+          assertion = cfg.webhook-allowed-ips != [];
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
+        }
+        {
+          assertion = validEgressUrl cfg.pancake-url;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.pancake-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
+        }
+        {
+          assertion = validEgressUrl cfg.frappe-url;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.frappe-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
+        }
+        {
+          assertion = matrix != null && matrix.enable;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.message-to-matrix-id must name an instances myOpt.message-to-matrix instance.";
+        }
+        {
+          assertion =
+            !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
+            && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
+          message = "myOpt.pancake-to-frappe-crm-v16.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
+        }
+      ])
+      instances);
 
     sops.secrets = mkMerge (
       mapAttrsToList (name: cfg: {
@@ -237,7 +230,8 @@ in {
           key = "";
           restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
         };
-      }) instances
+      })
+      instances
       ++ mapAttrsToList (_: cfg: let
         matrix = matrixInstance cfg;
       in
@@ -245,7 +239,8 @@ in {
         then {}
         else {
           ${matrix.sops.totp-secret-key}.restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
-        }) instances
+        })
+      instances
     );
 
     systemd.sockets = mkMerge (mapAttrsToList (name: cfg: let
@@ -268,39 +263,41 @@ in {
           SocketMode = "0666";
           SocketUser = "root";
         };
-      }) instances);
+      })
+    instances);
 
     myOpt.proxy-compose = mkMerge (mapAttrsToList (name: cfg: {
-      ${cfg.proxy-compose-id} = mkMerge [
-        cfg.modules.proxy-compose
-        {
-          enable = true;
-          sleep-on-idle-id = cfg.sleep-on-idle-id;
-          modules = {
-            cloudflared = mkForce {};
-            caddy = {
-              add-handle-reverse-proxy = false;
-              request_body.max_size = "1MiB";
-              mk-extraConfig = caddyCfg: ''
-                route {
-                  @blocked not remote_ip ${concatStringsSep " " cfg.webhook-allowed-ips}
-                  respond @blocked 403
-                  reverse_proxy ${caddyCfg.caddy-origin-socket} {
-                    header_up X-Forwarded-For {http.request.remote.host}
+        ${cfg.proxy-compose-id} = mkMerge [
+          cfg.modules.proxy-compose
+          {
+            enable = true;
+            sleep-on-idle-id = cfg.sleep-on-idle-id;
+            modules = {
+              cloudflared = mkForce {};
+              caddy = {
+                add-handle-reverse-proxy = false;
+                request_body.max_size = "1MiB";
+                mk-extraConfig = caddyCfg: ''
+                  route {
+                    @blocked not remote_ip ${concatStringsSep " " cfg.webhook-allowed-ips}
+                    respond @blocked 403
+                    reverse_proxy ${caddyCfg.caddy-origin-socket} {
+                      header_up X-Forwarded-For {http.request.remote.host}
+                    }
                   }
-                }
-              '';
+                '';
+              };
+              sleep-on-idle = {
+                health-check.path = "/healthz/readiness";
+                endpoints.default.origin.ip-socket = cfg.socketPath;
+                set-cgroup-parent.systemd-services = [cfg.serviceName];
+                set-cgroup-parent.oci-containers = [];
+                set-cgroup-parent.nixos-containers = [];
+              };
             };
-            sleep-on-idle = {
-              health-check.path = "/healthz/readiness";
-              endpoints.default.origin.ip-socket = cfg.socketPath;
-              set-cgroup-parent.systemd-services = [cfg.serviceName];
-              set-cgroup-parent.oci-containers = [];
-              set-cgroup-parent.nixos-containers = [];
-            };
-          };
-        }
-      ];
-    }) instances);
+          }
+        ];
+      })
+      instances);
   };
 }
