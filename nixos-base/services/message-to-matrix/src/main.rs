@@ -106,7 +106,7 @@ fn matrix_api_url(homeserver: &str, segments: &[&str]) -> Result<Url, String> {
     url.path_segments_mut()
         .map_err(|_| "invalid Matrix homeserver URL".to_owned())?
         .pop_if_empty()
-        .extend(segments);
+        .extend(segments.iter().copied());
     Ok(url)
 }
 
