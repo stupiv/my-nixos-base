@@ -76,7 +76,7 @@ in {
         external-id-field = mkOption {
           type = types.singleLineStr;
           description = "Unique field on the Frappe doctype containing the Pancake customer ID.";
-          example = "custom_pancake_conversation_id";
+          example = "custom_pancake_customer_id";
         };
         repair-interval = mkOption {
           type = types.singleLineStr;

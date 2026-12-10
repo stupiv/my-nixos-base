@@ -348,7 +348,7 @@ fn webhook_rejects_duplicate_frappe_external_ids() {
     assert!(lookup.contains("limit_page_length=2"));
     let matrix_request = matrix_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(matrix_request.starts_with("POST /send HTTP/1.1"));
-    assert!(matrix_request.contains("multiple CRM Lead records use custom_pancake_conversation_id value conversation-duplicate"));
+    assert!(matrix_request.contains("multiple CRM Lead records use custom_pancake_customer_id value customer-duplicate"));
 
     child.kill().unwrap();
     child.wait().unwrap();
