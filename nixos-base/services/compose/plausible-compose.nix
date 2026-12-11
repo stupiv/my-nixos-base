@@ -23,15 +23,18 @@ in {
             type = types.anything;
             default = {};
           };
-          netns = mkOption {
+          postgresql = mkOption {
+            type = types.anything;
+            default = {};
+          };
+          clickhouse = mkOption {
             type = types.anything;
             default = {};
           };
         };
-        shared-run-secrets = mkOption {
-          type = types.singleLineStr;
-          default = builtins.dirOf config.sops.secrets.${cfg.secretKeybaseFile-key}.path;
-          readOnly = true;
+        secret-credential-name = mkOption {
+          type = types.strMatching "^[A-Za-z0-9_.-]+$";
+          default = "plausible-${name}-secret-key-base";
         };
         secretKeybaseFile-key = mkOption {
           type = types.singleLineStr;
@@ -94,21 +97,6 @@ in {
   };
 
   config = {
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id} = mkMerge [
-          cfg.modules.netns
-          {
-            enable = true;
-            set-network-namespace = {
-              systemd-services = [];
-              oci-containers = [];
-              nixos-containers = [cfg.container.name];
-            };
-          }
-        ];
-      })
-      instances);
-
     myOpt.proxy-compose = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.proxy-compose-id} = mkMerge [
@@ -142,29 +130,14 @@ in {
             {
               ephemeral = true;
               autoStart = false;
-              # privateUsers = "pick";
+              privateUsers = "pick";
               config.nixpkgs.pkgs = pkgs;
+              extraFlags = [
+                "--bind=${cfg.plausible.stateDir}:/var/lib/private/plausible:rootidmap"
+                "--load-credential=${cfg.secret-credential-name}:${outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path}"
+              ];
             }
             {
-              bindMounts = {
-                "/var/lib/private/plausible" = {
-                  # plausible systemd is using DynamicUser;
-                  hostPath = cfg.plausible.stateDir;
-                  isReadOnly = false;
-                };
-                "/var/lib/${cfg.containerCfg.systemd.services.clickhouse.serviceConfig.StateDirectory}" = {
-                  hostPath = cfg.clickhouse.stateDir;
-                  isReadOnly = false;
-                };
-                ${cfg.containerCfg.services.postgresql.dataDir} = {
-                  hostPath = cfg.postgresql.stateDir;
-                  isReadOnly = false;
-                };
-                ${cfg.shared-run-secrets} = {
-                  hostPath = cfg.shared-run-secrets;
-                  isReadOnly = true;
-                };
-              };
               config = {config, ...}: let
                 innerCfg = config;
               in {
@@ -181,14 +154,8 @@ in {
                   };
                   server = {
                     baseUrl = "https://${cfg.proxy-compose.hostname}/";
-                    secretKeybaseFile = outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path;
+                    secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
                   };
-                };
-                services.postgresql = {
-                  inherit (cfg.postgresql) package;
-                };
-                services.clickhouse = {
-                  inherit (cfg.clickhouse) package;
                 };
               };
             }
@@ -197,13 +164,35 @@ in {
       )
       instances);
 
-    systemd.tmpfiles.rules = flatten (
-      mapAttrsToList (name: cfg: [
-        "d '${cfg.plausible.stateDir}' - - - - -"
-        "d '${cfg.clickhouse.stateDir}' - - - - -"
-        "d '${cfg.postgresql.stateDir}' - - - - -"
-      ])
-      instances
-    );
+    myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
+      cfg.modules.postgresql
+      {
+        enable = true;
+        container.name = cfg.container.name;
+        stateDir = cfg.postgresql.stateDir;
+        sleep-on-idle-id = null;
+        netns-id = null;
+        modules.services.postgresql = {
+          package = cfg.postgresql.package;
+          settings.port = 5432;
+        };
+      }
+    ])) instances;
+
+    myOpt.clickhouse = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
+      cfg.modules.clickhouse
+      {
+        enable = true;
+        container.name = cfg.container.name;
+        stateDir = cfg.clickhouse.stateDir;
+        sleep-on-idle-id = null;
+        netns-id = null;
+        modules.services.clickhouse.package = cfg.clickhouse.package;
+      }
+    ])) instances;
+
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
+      "d '${cfg.plausible.stateDir}' 0700 root root - -"
+    ]) instances);
   };
 }

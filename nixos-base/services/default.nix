@@ -3,6 +3,7 @@
     ./compose
     ./sleep-on-idle
     ./caddy.nix
+    ./clickhouse.nix
     ./camofox-browser-oci.nix
     ./cloudflared.nix
     # ./default.nix
