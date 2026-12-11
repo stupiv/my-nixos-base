@@ -40,6 +40,11 @@ in {
           type = types.singleLineStr;
           default = name;
         };
+        proxy-compose-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.proxy-compose.${cfg.proxy-compose-id};
+          readOnly = true;
+        };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
           default = name;
@@ -122,11 +127,7 @@ in {
           enable = true;
           container.name = cfg.container.name;
           inherit (cfg) sleep-on-idle-id netns-id;
-          modules.services.plausible = {
-            server = {
-              baseUrl = "https://${cfg.proxy-compose.hostname}/";
-            };
-          };
+          baseUrl = "https://${cfg.proxy-compose-cfg.hostname}/";
         }
       ]))
     instances;
