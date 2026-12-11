@@ -27,25 +27,18 @@ in {
         stateDir = mkOption {
           type = types.singleLineStr;
         };
-        hostname = mkOption {
-          type = types.singleLineStr;
-        };
-        database.postgres.setup = mkOption {
-          type = types.bool;
-          default = false;
-        };
-        database.clickhouse.setup = mkOption {
-          type = types.bool;
-          default = false;
-        };
-        secret-credential-name = mkOption {
-          type = types.singleLineStr;
-        };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
         netns-id = mkOption {
           type = types.nullOr types.singleLineStr;
+        };
+        secret-credential-name = mkOption {
+          type = types.strMatching "^[A-Za-z0-9_.-]+$";
+          default = "plausible-${name}-secret-key-base";
+        };
+        secretKeybaseFile-key = mkOption {
+          type = types.singleLineStr;
         };
       };
     }));
@@ -53,40 +46,46 @@ in {
 
   config = mkIf (instances != {}) {
     systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
-      "d '${cfg.stateDir}' 0700 root root - -"
-    ]) instances);
+        "d '${cfg.stateDir}' 0700 root root - -"
+      ])
+      instances);
+
+    sops.secrets =
+      mapAttrs' (name: cfg: (nameValuePair cfg.secretKeybaseFile-key (mkForce {})))
+      instances;
 
     containers = mkMerge (mapAttrsToList (_: cfg: {
-      ${cfg.container.name} = {
-        extraFlags = [
-          "--bind=${cfg.stateDir}:/var/lib/private/plausible:rootidmap"
-        ];
-        config = {config, ...}: let
-          innerCfg = config;
-        in {
-          assertions = [
-            {assertion = innerCfg.systemd.services.plausible.serviceConfig.DynamicUser;}
+        ${cfg.container.name} = {
+          extraFlags = [
+            "--bind=${cfg.stateDir}:/var/lib/private/plausible:rootidmap"
+            "--load-credential=${cfg.secret-credential-name}:${outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path}"
           ];
-          services.plausible = mkMerge [
-            cfg.modules.services.plausible
-            {
-              enable = true;
-              package = mkDefault cfg.modules.services.plausible.package;
-              database.postgres.setup = mkDefault false;
-              database.clickhouse.setup = mkDefault false;
-              server = {
-                baseUrl = "https://${cfg.hostname}/";
-                secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
-              };
-            }
-            {
-              database.postgres.setup = cfg.database.postgres.setup;
-              database.clickhouse.setup = cfg.database.clickhouse.setup;
-            }
-          ];
+          config = {config, ...}: let
+            innerCfg = config;
+          in {
+            assertions = [
+              {assertion = innerCfg.systemd.services.plausible.serviceConfig.DynamicUser;}
+            ];
+            services.plausible = mkMerge [
+              cfg.modules.services.plausible
+              {
+                enable = true;
+                package = mkDefault cfg.modules.services.plausible.package;
+                database.postgres.setup = mkDefault false;
+                database.clickhouse.setup = mkDefault false;
+                server = {
+                  secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
+                };
+              }
+              {
+                database.postgres.setup = cfg.database.postgres.setup;
+                database.clickhouse.setup = cfg.database.clickhouse.setup;
+              }
+            ];
+          };
         };
-      };
-    }) instances);
+      })
+      instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
       ${cfg.netns-id}.set-network-namespace = {

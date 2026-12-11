@@ -36,15 +36,6 @@ in {
             default = {};
           };
         };
-        secret-credential-name = mkOption {
-          type = types.strMatching "^[A-Za-z0-9_.-]+$";
-          default = "plausible-${name}-secret-key-base";
-        };
-        secretKeybaseFile-key = mkOption {
-          type = types.singleLineStr;
-          default = "${name}/secretKeybaseFile";
-          readOnly = true;
-        };
         proxy-compose-id = mkOption {
           type = types.singleLineStr;
           default = name;
@@ -91,10 +82,6 @@ in {
       )
       instances);
 
-    sops.secrets =
-      mapAttrs' (name: cfg: (nameValuePair cfg.secretKeybaseFile-key (mkForce {})))
-      instances;
-
     containers = mkMerge (mapAttrsToList (
         name: cfg: {
           ${cfg.container.name} = mkMerge [
@@ -106,7 +93,6 @@ in {
               config.nixpkgs.pkgs = pkgs;
               extraFlags = [
                 "--bind=${builtins.dirOf cfg.socketPath}:${builtins.dirOf cfg.socketPath}:idmap"
-                "--load-credential=${cfg.secret-credential-name}:${outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path}"
               ];
             }
             {
@@ -129,39 +115,47 @@ in {
       )
       instances);
 
-    myOpt.plausible = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
-      cfg.modules.plausible
-      {
-        enable = true;
-        container.name = cfg.container.name;
-        inherit (cfg) sleep-on-idle-id netns-id;
-        hostname = cfg.proxy-compose.hostname;
-        secret-credential-name = cfg.secret-credential-name;
-        database.postgres.setup = true;
-        database.clickhouse.setup = true;
-      }
-    ])) instances;
+    myOpt.plausible = mapAttrs' (name: cfg:
+      nameValuePair name (mkMerge [
+        cfg.modules.plausible
+        {
+          enable = true;
+          container.name = cfg.container.name;
+          inherit (cfg) sleep-on-idle-id netns-id;
+          modules.services.plausible = {
+            server = {
+              baseUrl = "https://${cfg.proxy-compose.hostname}/";
+            };
+          };
+        }
+      ]))
+    instances;
 
-    myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
-      cfg.modules.postgresql
-      {
-        enable = true;
-        container.name = cfg.container.name;
-        inherit (cfg) sleep-on-idle-id netns-id;
-      }
-    ])) instances;
+    myOpt.postgresql = mapAttrs' (name: cfg:
+      nameValuePair name (mkMerge [
+        cfg.modules.postgresql
+        {
+          enable = true;
+          container.name = cfg.container.name;
+          inherit (cfg) sleep-on-idle-id netns-id;
+        }
+      ]))
+    instances;
 
-    myOpt.clickhouse = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
-      cfg.modules.clickhouse
-      {
-        enable = true;
-        container.name = cfg.container.name;
-        inherit (cfg) sleep-on-idle-id netns-id;
-      }
-    ])) instances;
+    myOpt.clickhouse = mapAttrs' (name: cfg:
+      nameValuePair name (mkMerge [
+        cfg.modules.clickhouse
+        {
+          enable = true;
+          container.name = cfg.container.name;
+          inherit (cfg) sleep-on-idle-id netns-id;
+        }
+      ]))
+    instances;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
-      "d '${builtins.dirOf cfg.socketPath}' 0711 root root - -"
-    ]) instances);
+        "d '${builtins.dirOf cfg.socketPath}' 0711 root root - -"
+      ])
+      instances);
   };
 }
