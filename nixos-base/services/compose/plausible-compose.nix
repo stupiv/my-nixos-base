@@ -5,7 +5,8 @@
   ...
 }:
 with lib; let
-  instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.plausible-compose;
+  outerCfg = config;
+  instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.plausible-compose;
 in {
   options.myOpt.plausible-compose = mkOption {
     default = {};
@@ -22,11 +23,10 @@ in {
             type = types.anything;
             default = {};
           };
-        };
-        serviceName = mkOption {
-          type = types.singleLineStr;
-          default = "container@${name}";
-          readOnly = true;
+          netns = mkOption {
+            type = types.anything;
+            default = {};
+          };
         };
         shared-run-secrets = mkOption {
           type = types.singleLineStr;
@@ -68,68 +68,104 @@ in {
             example = "/var/lib/<name>/clickhouse_v____";
           };
         };
+        proxy-compose-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+        };
+        sleep-on-idle-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+        };
+        netns-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+        };
+        container.name = mkOption {
+          type = types.singleLineStr;
+          default = name;
+        };
+        containerCfg = mkOption {
+          type = types.anything;
+          default = outerCfg.containers.${cfg.container.name}.config;
+          readOnly = true;
+        };
       };
     }));
   };
 
   config = {
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.netns-id} = mkMerge [
+          cfg.modules.netns
+          {
+            enable = true;
+            set-network-namespace = {
+              systemd-services = [];
+              oci-containers = [];
+              nixos-containers = [cfg.container.name];
+            };
+          }
+        ];
+      })
+      instances);
+
+    myOpt.proxy-compose = mkMerge (mapAttrsToList (
+        name: cfg: {
+          ${cfg.proxy-compose-id} = mkMerge [
+            cfg.modules.proxy-compose
+            {
+              enable = true;
+              inherit (cfg) sleep-on-idle-id;
+              modules.sleep-on-idle = {
+                health-check.path = "/api/system/health/ready";
+                endpoints.default = {
+                  inherit (cfg) netns-id;
+                  origin.port = cfg.containerCfg.services.plausible.server.port;
+                };
+                set-cgroup-parent.systemd-services = [];
+                set-cgroup-parent.oci-containers = [];
+                set-cgroup-parent.nixos-containers = [cfg.container.name];
+              };
+            }
+          ];
+        }
+      )
+      instances);
+
     sops.secrets =
       mapAttrs' (name: cfg: (nameValuePair cfg.secretKeybaseFile-key (mkForce {})))
       instances;
 
-    myOpt.proxy-compose = mkMerge (mapAttrsToList (
-        name: cfg: (let
-          containerCfg = config.containers.${name}.config;
-        in {
-          ${name} = mkMerge [
-            cfg.modules.proxy-compose
-            {
-              enable = true;
-              modules.sleep-on-idle = {
-                health-check.path = "/api/system/health/ready";
-                endpoints.default = {
-                  origin.port = containerCfg.services.plausible.server.port;
-                };
-                set-cgroup-parent.systemd-services = [cfg.serviceName];
-                set-cgroup-parent.oci-containers = [];
-                set-cgroup-parent.nixos-containers = [];
-              };
-            }
-          ];
-        })
-      )
-      instances);
-
     containers = mkMerge (mapAttrsToList (
-        name: cfg: (let
-          containerCfg = config.containers.${name}.config;
-          outerCfg = config;
-        in {
-          ${name} = {
-            ephemeral = true;
-            autoStart = false;
-            config.nixpkgs.pkgs = pkgs;
-            bindMounts = {
-              "/var/lib/private/plausible" = {
-                # plausible systemd is using DynamicUser;
-                hostPath = cfg.plausible.stateDir;
-                isReadOnly = false;
+        name: cfg: {
+          ${cfg.container.name} = mkMerge [
+            {
+              ephemeral = true;
+              autoStart = false;
+              # privateUsers = "pick";
+              config.nixpkgs.pkgs = pkgs;
+            }
+            {
+              bindMounts = {
+                "/var/lib/private/plausible" = {
+                  # plausible systemd is using DynamicUser;
+                  hostPath = cfg.plausible.stateDir;
+                  isReadOnly = false;
+                };
+                "/var/lib/${cfg.containerCfg.systemd.services.clickhouse.serviceConfig.StateDirectory}" = {
+                  hostPath = cfg.clickhouse.stateDir;
+                  isReadOnly = false;
+                };
+                ${cfg.containerCfg.services.postgresql.dataDir} = {
+                  hostPath = cfg.postgresql.stateDir;
+                  isReadOnly = false;
+                };
+                ${cfg.shared-run-secrets} = {
+                  hostPath = cfg.shared-run-secrets;
+                  isReadOnly = true;
+                };
               };
-              "/var/lib/${containerCfg.systemd.services.clickhouse.serviceConfig.StateDirectory}" = {
-                hostPath = cfg.clickhouse.stateDir;
-                isReadOnly = false;
-              };
-              ${containerCfg.services.postgresql.dataDir} = {
-                hostPath = cfg.postgresql.stateDir;
-                isReadOnly = false;
-              };
-              ${cfg.shared-run-secrets} = {
-                hostPath = cfg.shared-run-secrets;
-                isReadOnly = true;
-              };
-            };
-            config.imports = [
-              ({config, ...}: let
+              config = {config, ...}: let
                 innerCfg = config;
               in {
                 assertions = [
@@ -154,10 +190,10 @@ in {
                 services.clickhouse = {
                   inherit (cfg.clickhouse) package;
                 };
-              })
-            ];
-          };
-        })
+              };
+            }
+          ];
+        }
       )
       instances);
 
