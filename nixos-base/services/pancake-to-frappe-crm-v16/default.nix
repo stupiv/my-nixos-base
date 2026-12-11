@@ -9,7 +9,6 @@
     ./egress.nix
     ./module.nix
     # ./package.nix
-    ./readiness.nix
     # ./README.md
     ./repair.nix
     ./repair-timer.nix

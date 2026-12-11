@@ -22,7 +22,13 @@ in {
             http-port = 3130;
             proxy-port = 3131;
           };
-          modules.proxy-compose = {hostname = "pancake-sync.example.com";};
+          modules.proxy-compose = {
+            hostname = "pancake-sync.example.com";
+            modules.cloudflared = {
+              tunnel-id = "<tunnel-id>";
+              sops.credential.sopsFile = ./secrets/cloudflared.yaml;
+            };
+          };
           sops.credentials = {
             sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
             pancake-page-id.key = "pancake-page-id";
@@ -45,8 +51,16 @@ in {
         };
         modules.proxy-compose = mkOption {
           type = types.anything;
-          description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
-          example = {hostname = "pancake-sync.example.com";};
+          description = "Proxy-compose host configuration with a Cloudflare Tunnel publishing the webhook directly.";
+          example = literalExpression ''
+            {
+              hostname = "pancake-sync.example.com";
+              modules.cloudflared = {
+                tunnel-id = "<tunnel-id>";
+                sops.credential.sopsFile = ./secrets/cloudflared.yaml;
+              };
+            }
+          '';
         };
         stateDir = mkOption {
           type = types.strMatching "^/var/lib/.+[^/]$";
@@ -62,6 +76,16 @@ in {
           type = types.singleLineStr;
           description = "Unique field on the Frappe doctype containing the Pancake customer ID.";
           example = "custom_pancake_customer_id";
+        };
+        repair.enable = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Enable scheduled cursor repair for this instance.";
+        };
+        webhook.enable = mkOption {
+          type = types.bool;
+          default = true;
+          description = "Enable the webhook server and public endpoint for this instance.";
         };
         repair-interval = mkOption {
           type = types.singleLineStr;
@@ -178,12 +202,6 @@ in {
           default = "${cfg.repairServiceName}.service";
           readOnly = true;
         };
-        readyServiceName = mkOption {
-          type = types.singleLineStr;
-          default = "${cfg.serviceName}-ready";
-          description = "Systemd readiness service name for this instance.";
-          example = "pancake-to-frappe-crm-v16-crm-ready";
-        };
         netns-id = mkOption {
           type = types.singleLineStr;
           default = name;
@@ -238,7 +256,8 @@ in {
             nameValuePair credential.key {
               sopsFile = cfg.sops.credentials.sopsFile;
               key = credential.key;
-              restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
+              restartUnits = (optional cfg.webhook.enable cfg.serviceUnit)
+                ++ (optional cfg.repair.enable cfg.repairServiceUnit);
             }) (attrValues (removeAttrs cfg.sops.credentials ["sopsFile"])))
       )
       instances
@@ -248,7 +267,8 @@ in {
         if matrix == null || !matrix.enable
         then {}
         else {
-          ${matrix.sops.totp-secret-key}.restartUnits = [cfg.serviceUnit cfg.repairServiceUnit];
+          ${matrix.sops.totp-secret-key}.restartUnits = (optional cfg.webhook.enable cfg.serviceUnit)
+            ++ (optional cfg.repair.enable cfg.repairServiceUnit);
         })
       instances
     );
@@ -261,11 +281,10 @@ in {
         then null
         else config.myOpt.sleep-on-idle.${matrix.sleep-on-idle-id}.endpoints.default;
     in
-      {
+      optionalAttrs cfg.webhook.enable {
         ${endpoint.proxy.name}.socketConfig = {
-          SocketMode = "0660";
+          SocketMode = "0600";
           SocketUser = "root";
-          SocketGroup = "caddy";
         };
       }
       // optionalAttrs (matrixEndpoint != null) {
@@ -283,20 +302,7 @@ in {
             enable = true;
             sleep-on-idle-id = cfg.sleep-on-idle-id;
             modules = {
-              cloudflared = mkForce {};
-              caddy = {
-                add-handle-reverse-proxy = false;
-                request_body.max_size = "1MiB";
-                mk-extraConfig = caddyCfg: ''
-                  route {
-                    @blocked not remote_ip ${concatStringsSep " " cfg.webhook-allowed-ips}
-                    respond @blocked 403
-                    reverse_proxy ${caddyCfg.caddy-origin-socket} {
-                      header_up X-Forwarded-For {http.request.remote.host}
-                    }
-                  }
-                '';
-              };
+              caddy = mkForce {};
               sleep-on-idle = {
                 health-check.path = "/healthz/readiness";
                 endpoints.default.origin.ip-socket = cfg.socketPath;
@@ -308,6 +314,6 @@ in {
           }
         ];
       })
-      instances);
+      (filterAttrs (_: cfg: cfg.webhook.enable) instances));
   };
 }

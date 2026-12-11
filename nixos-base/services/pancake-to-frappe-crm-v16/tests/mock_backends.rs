@@ -252,16 +252,27 @@ fn wait_for_socket(path: &PathBuf, child: &mut Child) {
 }
 
 fn webhook_request(path: &PathBuf, source_ip: &str, body: &str) -> String {
+    webhook_request_with_ips(path, source_ip, source_ip, body)
+}
+
+fn webhook_request_with_ips(
+    path: &PathBuf,
+    connecting_ip: &str,
+    forwarded_for: &str,
+    body: &str,
+) -> String {
     let mut stream = UnixStream::connect(path).unwrap();
     write!(
         stream,
         concat!(
             "POST /webhook HTTP/1.1\r\nHost: localhost\r\n",
-            "X-Forwarded-For: {source_ip}\r\nContent-Length: {}\r\n",
+            "CF-Connecting-IP: {connecting_ip}\r\n",
+            "X-Forwarded-For: {forwarded_for}\r\nContent-Length: {}\r\n",
             "Connection: close\r\n\r\n{body}"
         ),
         body.len(),
-        source_ip = source_ip,
+        connecting_ip = connecting_ip,
+        forwarded_for = forwarded_for,
         body = body
     )
     .unwrap();
@@ -271,7 +282,7 @@ fn webhook_request(path: &PathBuf, source_ip: &str, body: &str) -> String {
 }
 
 #[test]
-fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
+fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
     let directory = temp_dir("pancake-webhook-test");
     let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
     let args = credentials_and_args(
@@ -290,11 +301,12 @@ fn webhook_uses_mock_frappe_backend_and_enforces_caddy_ip_header() {
             "message":{"from":{"name":"Ada Lovelace"}}
         }
     }"#;
-    assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
-    assert!(
-        webhook_request(&socket_path, "198.51.100.10", body)
-            .starts_with("HTTP/1.1 403 Forbidden")
-    );
+    assert!(webhook_request_with_ips(&socket_path, "203.171.22.6", "203.171.22.6", body)
+        .starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request_with_ips(&socket_path, "198.51.100.10", "198.51.100.10", body)
+        .starts_with("HTTP/1.1 403 Forbidden"));
+    assert!(webhook_request_with_ips(&socket_path, "198.51.100.10", "203.171.22.6", body)
+        .starts_with("HTTP/1.1 403 Forbidden"));
 
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();

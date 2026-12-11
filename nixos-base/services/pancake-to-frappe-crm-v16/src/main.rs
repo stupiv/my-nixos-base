@@ -880,9 +880,8 @@ async fn webhook(
     body: Bytes,
 ) -> Response {
     let source = headers
-        .get("x-forwarded-for")
+        .get("cf-connecting-ip")
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.rsplit(',').next())
         .map(str::trim)
         .and_then(|value| value.parse::<IpAddr>().ok());
     if !source
