@@ -45,36 +45,6 @@ in {
           default = "${name}/secretKeybaseFile";
           readOnly = true;
         };
-        plausible = {
-          package = mkOption {
-            type = types.package;
-            example = literalExpression ''pkgs.plausible'';
-          };
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/<name>/plausible_v_";
-          };
-        };
-        postgresql = {
-          package = mkOption {
-            type = types.package;
-            example = literalExpression ''pkgs.postgresql_18'';
-          };
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/<name>/postgresql_v18";
-          };
-        };
-        clickhouse = {
-          package = mkOption {
-            type = types.package;
-            example = literalExpression ''pkgs.clickhouse-lts'';
-          };
-          stateDir = mkOption {
-            type = types.singleLineStr;
-            example = "/var/lib/<name>/clickhouse_v____";
-          };
-        };
         proxy-compose-id = mkOption {
           type = types.singleLineStr;
           default = name;
@@ -152,10 +122,6 @@ in {
                   };
                   proxy.ip-socket = cfg.socketPath;
                 };
-                assertions = [
-                  {assertion = innerCfg.systemd.services.plausible.serviceConfig.DynamicUser;} # because we are bind mounting at /var/lib/private/plausible
-                ];
-
               };
             }
           ];
@@ -163,51 +129,32 @@ in {
       )
       instances);
 
-    myOpt.plausible = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
-      {
+    myOpt.plausible = mapAttrs' (name: cfg: nameValuePair name (recursiveUpdate cfg.modules.plausible {
+      enable = true;
+      container.name = cfg.container.name;
+      inherit (cfg) sleep-on-idle-id netns-id;
+      modules.services.plausible = recursiveUpdate (cfg.modules.plausible.modules.services.plausible or {}) {
         enable = true;
-        container.name = cfg.container.name;
-        stateDir = cfg.plausible.stateDir;
-        inherit (cfg) sleep-on-idle-id netns-id;
-        modules.services.plausible = recursiveUpdate cfg.modules.plausible {
-          enable = true;
-          package = cfg.plausible.package;
-          database = {
-            postgres.setup = true;
-            clickhouse.setup = true;
-          };
-          server = {
-            baseUrl = "https://${cfg.proxy-compose.hostname}/";
-            secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
-          };
+        server = {
+          baseUrl = "https://${cfg.proxy-compose.hostname}/";
+          secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
         };
-      }
-    ])) instances;
+      };
+    })) instances;
 
-    myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
-      cfg.modules.postgresql
-      {
-        enable = true;
-        container.name = cfg.container.name;
-        stateDir = cfg.postgresql.stateDir;
-        inherit (cfg) sleep-on-idle-id netns-id;
-        modules.services.postgresql = {
-          package = cfg.postgresql.package;
-          settings.port = 5432;
-        };
-      }
-    ])) instances;
+    myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (recursiveUpdate cfg.modules.postgresql {
+      enable = true;
+      container.name = cfg.container.name;
+      inherit (cfg) sleep-on-idle-id netns-id;
+      modules.services.postgresql.settings.port =
+        cfg.modules.postgresql.modules.services.postgresql.settings.port or 5432;
+    })) instances;
 
-    myOpt.clickhouse = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
-      cfg.modules.clickhouse
-      {
-        enable = true;
-        container.name = cfg.container.name;
-        stateDir = cfg.clickhouse.stateDir;
-        inherit (cfg) sleep-on-idle-id netns-id;
-        modules.services.clickhouse.package = cfg.clickhouse.package;
-      }
-    ])) instances;
+    myOpt.clickhouse = mapAttrs' (name: cfg: nameValuePair name (recursiveUpdate cfg.modules.clickhouse {
+      enable = true;
+      container.name = cfg.container.name;
+      inherit (cfg) sleep-on-idle-id netns-id;
+    })) instances;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
       "d '${builtins.dirOf cfg.socketPath}' 0711 root root - -"

@@ -47,12 +47,19 @@ in {
         extraFlags = [
           "--bind=${cfg.stateDir}:/var/lib/private/plausible:rootidmap"
         ];
-        config = {...}: {
+        config = {config, ...}: let
+          innerCfg = config;
+        in {
+          assertions = [
+            {assertion = innerCfg.systemd.services.plausible.serviceConfig.DynamicUser;}
+          ];
           services.plausible = mkMerge [
             cfg.modules.services.plausible
             {
               enable = true;
               package = mkDefault cfg.modules.services.plausible.package;
+              database.postgres.setup = mkDefault false;
+              database.clickhouse.setup = mkDefault false;
             }
           ];
         };
