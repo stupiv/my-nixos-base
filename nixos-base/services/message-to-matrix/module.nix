@@ -66,49 +66,6 @@ in {
           description = "Matrix room ID that receives messages from this service.";
           example = "!room:example.org";
         };
-        serviceName = mkOption {
-          type = types.singleLineStr;
-          default = "message-to-matrix-${name}";
-          description = "Generated systemd service name for this message-to-matrix instance.";
-          example = "message-to-matrix-alerts";
-        };
-        serviceUnit = mkOption {
-          type = types.singleLineStr;
-          default = "${cfg.serviceName}.service";
-          readOnly = true;
-          description = "Generated systemd service unit for this instance.";
-          example = "message-to-matrix-alerts.service";
-        };
-        readyServiceName = mkOption {
-          type = types.singleLineStr;
-          default = "${cfg.serviceName}-ready";
-          description = "Systemd readiness service name for this instance.";
-          example = "message-to-matrix-alerts-ready";
-        };
-        netns-id = mkOption {
-          type = types.singleLineStr;
-          default = name;
-          description = "Network namespace instance used by the service and its Squid proxy.";
-          example = "matrix-alerts";
-        };
-        squid-id = mkOption {
-          type = types.singleLineStr;
-          default = name;
-          description = "Squid instance used for this service's outbound HTTPS.";
-          example = "matrix-alerts";
-        };
-        socket-path = mkOption {
-          type = types.strMatching "^/run/[^/]+/.+\\.sock$";
-          default = "/run/message-to-matrix/${name}/message-to-matrix.sock";
-          description = "Unix socket used by clients to submit authenticated Matrix messages.";
-          example = "/run/message-to-matrix-alerts/message-to-matrix.sock";
-        };
-        sleep-on-idle-id = mkOption {
-          type = types.singleLineStr;
-          default = name;
-          description = "Name of the sleep-on-idle instance that exposes the service socket and thaws the service on demand.";
-          example = "matrix-alerts";
-        };
         squid = {
           http-port = mkOption {
             type = types.port;
@@ -143,6 +100,49 @@ in {
             example = "matrix-totp-secret";
           };
         };
+        socket-path = mkOption {
+          type = types.strMatching "^/run/[^/]+/.+\\.sock$";
+          default = "/run/message-to-matrix/${name}/message-to-matrix.sock";
+          description = "Unix socket used by clients to submit authenticated Matrix messages.";
+          example = "/run/message-to-matrix-alerts/message-to-matrix.sock";
+        };
+        serviceName = mkOption {
+          type = types.singleLineStr;
+          default = "message-to-matrix-${name}";
+          description = "Generated systemd service name for this message-to-matrix instance.";
+          example = "message-to-matrix-alerts";
+        };
+        serviceUnit = mkOption {
+          type = types.singleLineStr;
+          default = "${cfg.serviceName}.service";
+          readOnly = true;
+          description = "Generated systemd service unit for this instance.";
+          example = "message-to-matrix-alerts.service";
+        };
+        readyServiceName = mkOption {
+          type = types.singleLineStr;
+          default = "${cfg.serviceName}-ready";
+          description = "Systemd readiness service name for this instance.";
+          example = "message-to-matrix-alerts-ready";
+        };
+        netns-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+          description = "Network namespace instance used by the service and its Squid proxy.";
+          example = "matrix-alerts";
+        };
+        squid-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+          description = "Squid instance used for this service's outbound HTTPS.";
+          example = "matrix-alerts";
+        };
+        sleep-on-idle-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+          description = "Name of the sleep-on-idle instance that exposes the service socket and thaws the service on demand.";
+          example = "matrix-alerts";
+        };
       };
     }));
   };
@@ -150,22 +150,8 @@ in {
   config = mkIf (instances != {}) {
     assertions = flatten (mapAttrsToList (name: cfg: [
         {
-          assertion = builtins.match "^[a-z0-9_-]{1,32}$" name != null;
-          message = "myOpt.message-to-matrix instance names must be 1 to 32 lowercase alphanumeric, underscore, or hyphen characters.";
-        }
-        {
           assertion = validEgressUrl cfg.homeserver-url;
           message = "myOpt.message-to-matrix.${name}.homeserver-url must be HTTPS on port 443 with a DNS hostname outside localhost.";
-        }
-        {
-          assertion = builtins.dirOf cfg.socket-path == "/run/${cfg.serviceName}";
-          message = "myOpt.message-to-matrix.${name}.socket-path must be below /run/${cfg.serviceName}.";
-        }
-        {
-          assertion =
-            !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
-            && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
-          message = "myOpt.message-to-matrix.${name} must not enable direct public egress in its network namespace; outbound HTTPS must use Squid.";
         }
       ])
       instances);

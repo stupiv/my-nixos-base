@@ -125,7 +125,8 @@ in {
                     --output /dev/null \
                     ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
                   pids+=("$!")
-                '') cfg.egress-restriction.fqdns}
+                '')
+                cfg.egress-restriction.fqdns}
                 status=0
                 for pid in "''${pids[@]}"; do
                   wait "$pid" || status=1
@@ -220,11 +221,19 @@ in {
 
   config = mkIf (instances != {}) {
     assertions = concatLists (mapAttrsToList (name: cfg: [
-      {
-        assertion = !cfg.egress-restriction.enable || cfg.egress-restriction.fqdns != [];
-        message = "myOpt.squid.${name}.egress-restriction.fqdns must be non-empty when myOpt.squid.${name}.egress-restriction.enable is true";
-      }
-    ]) instances);
+        {
+          assertion = !cfg.egress-restriction.enable || cfg.egress-restriction.fqdns != [];
+          message = "myOpt.squid.${name}.egress-restriction.fqdns must be non-empty when myOpt.squid.${name}.egress-restriction.enable is true";
+        }
+        {
+          assertion =
+            !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
+            && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
+          message = "myOpt.netns.${cfg.netns-id} must not enable direct public egress; outbound HTTPS must use Squid.";
+        }
+      ])
+      instances);
+
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: {
         ${cfg.health-check.serviceName} = {
@@ -270,11 +279,13 @@ in {
             UMask = "0077";
           };
         };
-      }) instances
+      })
+      instances
       ++ mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.systemd-services (_: {
-          inherit (cfg) environment;
-        })))
-        instances);
+        inherit (cfg) environment;
+      })))
+      instances
+    );
     virtualisation.oci-containers.containers = mkMerge (
       mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.oci-containers (_: {
         inherit (cfg) environment;
