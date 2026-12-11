@@ -30,6 +30,14 @@ in {
         hostname = mkOption {
           type = types.singleLineStr;
         };
+        database.postgres.setup = mkOption {
+          type = types.bool;
+          default = false;
+        };
+        database.clickhouse.setup = mkOption {
+          type = types.bool;
+          default = false;
+        };
         secret-credential-name = mkOption {
           type = types.singleLineStr;
         };
@@ -70,6 +78,10 @@ in {
                 baseUrl = "https://${cfg.hostname}/";
                 secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
               };
+            }
+            {
+              database.postgres.setup = cfg.database.postgres.setup;
+              database.clickhouse.setup = cfg.database.clickhouse.setup;
             }
           ];
         };

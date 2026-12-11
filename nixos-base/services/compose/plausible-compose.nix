@@ -137,6 +137,8 @@ in {
         inherit (cfg) sleep-on-idle-id netns-id;
         hostname = cfg.proxy-compose.hostname;
         secret-credential-name = cfg.secret-credential-name;
+        database.postgres.setup = true;
+        database.clickhouse.setup = true;
       }
     ])) instances;
 
