@@ -79,6 +79,11 @@ in {
           type = types.singleLineStr;
           default = name;
         };
+        netns-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+          default = null;
+          readOnly = true;
+        };
         socketPath = mkOption {
           type = types.strMatching "^/run/[^/]+/.+\\.sock$";
           default = "/run/${name}/plausible/plausible.sock";
@@ -173,8 +178,7 @@ in {
         enable = true;
         container.name = cfg.container.name;
         stateDir = cfg.postgresql.stateDir;
-        sleep-on-idle-id = null;
-        netns-id = null;
+        inherit (cfg) sleep-on-idle-id netns-id;
         modules.services.postgresql = {
           package = cfg.postgresql.package;
           settings.port = 5432;
@@ -188,8 +192,7 @@ in {
         enable = true;
         container.name = cfg.container.name;
         stateDir = cfg.clickhouse.stateDir;
-        sleep-on-idle-id = null;
-        netns-id = null;
+        inherit (cfg) sleep-on-idle-id netns-id;
         modules.services.clickhouse.package = cfg.clickhouse.package;
       }
     ])) instances;
