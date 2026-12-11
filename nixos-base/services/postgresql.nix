@@ -80,9 +80,7 @@ in {
                 enable = true;
                 package = mkDefault cfg.modules.services.postgresql.package;
                 dataDir = cfg.stateDir;
-                settings = {
-                  inherit (cfg.modules.services.postgresql.settings) port;
-                };
+                settings.port = cfg.modules.services.postgresql.settings.port or 5432;
               }
             ];
           };

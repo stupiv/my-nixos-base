@@ -27,6 +27,12 @@ in {
         stateDir = mkOption {
           type = types.singleLineStr;
         };
+        hostname = mkOption {
+          type = types.singleLineStr;
+        };
+        secret-credential-name = mkOption {
+          type = types.singleLineStr;
+        };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
@@ -60,6 +66,10 @@ in {
               package = mkDefault cfg.modules.services.plausible.package;
               database.postgres.setup = mkDefault false;
               database.clickhouse.setup = mkDefault false;
+              server = {
+                baseUrl = "https://${cfg.hostname}/";
+                secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
+              };
             }
           ];
         };

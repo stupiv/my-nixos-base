@@ -129,32 +129,34 @@ in {
       )
       instances);
 
-    myOpt.plausible = mapAttrs' (name: cfg: nameValuePair name (recursiveUpdate cfg.modules.plausible {
-      enable = true;
-      container.name = cfg.container.name;
-      inherit (cfg) sleep-on-idle-id netns-id;
-      modules.services.plausible = recursiveUpdate (cfg.modules.plausible.modules.services.plausible or {}) {
+    myOpt.plausible = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
+      cfg.modules.plausible
+      {
         enable = true;
-        server = {
-          baseUrl = "https://${cfg.proxy-compose.hostname}/";
-          secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
-        };
-      };
-    })) instances;
+        container.name = cfg.container.name;
+        inherit (cfg) sleep-on-idle-id netns-id;
+        hostname = cfg.proxy-compose.hostname;
+        secret-credential-name = cfg.secret-credential-name;
+      }
+    ])) instances;
 
-    myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (recursiveUpdate cfg.modules.postgresql {
-      enable = true;
-      container.name = cfg.container.name;
-      inherit (cfg) sleep-on-idle-id netns-id;
-      modules.services.postgresql.settings.port =
-        cfg.modules.postgresql.modules.services.postgresql.settings.port or 5432;
-    })) instances;
+    myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
+      cfg.modules.postgresql
+      {
+        enable = true;
+        container.name = cfg.container.name;
+        inherit (cfg) sleep-on-idle-id netns-id;
+      }
+    ])) instances;
 
-    myOpt.clickhouse = mapAttrs' (name: cfg: nameValuePair name (recursiveUpdate cfg.modules.clickhouse {
-      enable = true;
-      container.name = cfg.container.name;
-      inherit (cfg) sleep-on-idle-id netns-id;
-    })) instances;
+    myOpt.clickhouse = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
+      cfg.modules.clickhouse
+      {
+        enable = true;
+        container.name = cfg.container.name;
+        inherit (cfg) sleep-on-idle-id netns-id;
+      }
+    ])) instances;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
       "d '${builtins.dirOf cfg.socketPath}' 0711 root root - -"
