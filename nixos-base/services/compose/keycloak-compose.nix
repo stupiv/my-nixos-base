@@ -165,17 +165,13 @@ in {
               enable = true;
               container.name = cfg.container.name;
               inherit (cfg) sleep-on-idle-id netns-id;
-              modules.services.keycloak = {
-                database = {
-                  inherit (cfg.database) port;
-                  type = "postgresql";
-                  createLocally = false;
-                  host = "/run/postgresql";
-                };
-                settings = {
-                  hostname = "https://${cfg.modules.proxy-compose.hostname}";
-                };
+              database = {
+                inherit (cfg.database) port;
+                type = "postgresql";
+                createLocally = false;
+                host = "/run/postgresql";
               };
+              hostname = "https://${cfg.modules.proxy-compose.hostname}";
             }
           ];
         })
