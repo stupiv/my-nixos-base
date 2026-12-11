@@ -19,6 +19,7 @@ in {
         };
         modules = {
           services.keycloak = mkOption {
+            default = {};
             type = types.anything;
           };
         };
