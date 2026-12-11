@@ -41,6 +41,23 @@ in {
         package = mkOption {
           type = types.package;
         };
+        database = {
+          type = mkOption {
+            type = types.anything;
+          };
+          host = mkOption {
+            type = types.anything;
+          };
+          createLocally = mkOption {
+            type = types.anything;
+          };
+          port = mkOption {
+            type = types.port;
+          };
+        };
+        hostname = mkOption {
+          type = types.anything;
+        };
       };
     }));
   };
@@ -56,15 +73,15 @@ in {
               {
                 enable = true;
                 inherit (cfg) package;
-                plugins = optionals (hasPrefix "/" cfg.modules.services.keycloak.database.host) (with cfg.modules.services.keycloak.package.plugins; [
+                plugins = optionals (hasPrefix "/" cfg.database.host) (with cfg.package.plugins; [
                   junixsocket-common
                   junixsocket-native-common
                 ]);
                 database = {
-                  inherit (cfg.modules.services.keycloak.database) type host createLocally;
+                  inherit (cfg.database) type host createLocally port;
                 };
                 settings = {
-                  inherit (cfg.modules.services.keycloak.settings) hostname;
+                  inherit (cfg) hostname;
                   http-host = cfg.host;
                   http-port = cfg.port;
                   http-enabled = mkDefault true;
