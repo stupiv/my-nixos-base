@@ -40,6 +40,9 @@ in {
         secretKeybaseFile-key = mkOption {
           type = types.singleLineStr;
         };
+        package = mkOption {
+          type = types.package;
+        };
       };
     }));
   };
@@ -70,16 +73,12 @@ in {
               cfg.modules.services.plausible
               {
                 enable = true;
-                package = mkDefault cfg.modules.services.plausible.package;
+                inherit (cfg) package;
                 database.postgres.setup = mkDefault false;
                 database.clickhouse.setup = mkDefault false;
                 server = {
                   secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
                 };
-              }
-              {
-                database.postgres.setup = cfg.database.postgres.setup;
-                database.clickhouse.setup = cfg.database.clickhouse.setup;
               }
             ];
           };

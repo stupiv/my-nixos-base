@@ -19,36 +19,21 @@ in {
         };
         modules = {
           services.postgresql = mkOption {
+            default = {};
             type = types.anything;
-            # type = types.submodule ({...}: {
-            #   freeformType = types.anything;
-            #   options = {
-            #     package = mkOption {
-            #       type = types.anything;
-            #     };
-            #     settings.port = mkOption {
-            #       type = types.anything;
-            #     };
-            #   };
-            # });
           };
         };
-        # container = mkOption {
-        #   type = types.submodule ({...}: {
-        #     freeformType = types.anything;
-        #     options = {};
-        #   });
-        # };
-        # stateDir = mkOption {
-        #   type = types.anything;
-        #   default = "${cfg.container.stateDir}/postgresql";
-        #   readOnly = true;
-        # };
         container.name = mkOption {
           type = types.singleLineStr;
         };
         stateDir = mkOption {
           type = types.singleLineStr;
+        };
+        port = mkOption {
+          type = types.port;
+        };
+        package = mkOption {
+          type = types.package;
         };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
@@ -78,11 +63,9 @@ in {
               cfg.modules.services.postgresql
               {
                 enable = true;
-                package = mkDefault cfg.modules.services.postgresql.package;
+                inherit (cfg) package;
                 dataDir = cfg.stateDir;
-                settings = {
-                  inherit (cfg.modules.services.postgresql.settings) port;
-                };
+                settings = {inherit (cfg) port;};
               }
             ];
           };

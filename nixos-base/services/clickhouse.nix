@@ -33,6 +33,9 @@ in {
         netns-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
+        package = mkOption {
+          type = types.package;
+        };
       };
     }));
   };
@@ -55,7 +58,7 @@ in {
               cfg.modules.services.clickhouse
               {
                 enable = true;
-                package = mkDefault cfg.modules.services.clickhouse.package;
+                inherit (cfg) package;
               }
             ];
           };
