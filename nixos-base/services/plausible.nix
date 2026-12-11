@@ -48,6 +48,9 @@ in {
         package = mkOption {
           type = types.package;
         };
+        baseUrl = mkOption {
+          type = types.anything;
+        };
       };
     }));
   };
@@ -83,6 +86,7 @@ in {
                 database.postgres.setup = mkDefault false;
                 database.clickhouse.setup = mkDefault false;
                 server = {
+                  inherit (cfg) baseUrl;
                   secretKeybaseFile = "/run/credentials/@system/${cfg.credential-name.secret-keybase}";
                 };
               }
