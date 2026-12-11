@@ -15,6 +15,7 @@
     ./netns.nix
     ./pancake-to-frappe-crm-v16
     ./postgresql.nix
+    ./plausible.nix
     ./proxy-compose.nix
     ./rclone-automount.nix
     ./searxng.nix

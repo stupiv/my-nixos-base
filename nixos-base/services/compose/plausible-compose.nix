@@ -31,6 +31,10 @@ in {
             type = types.anything;
             default = {};
           };
+          plausible = mkOption {
+            type = types.anything;
+            default = {};
+          };
         };
         secret-credential-name = mkOption {
           type = types.strMatching "^[A-Za-z0-9_.-]+$";
@@ -131,8 +135,7 @@ in {
               privateUsers = "pick";
               config.nixpkgs.pkgs = pkgs;
               extraFlags = [
-                "--bind=${cfg.plausible.stateDir}:/var/lib/private/plausible:rootidmap"
-                "--bind=${builtins.dirOf cfg.socketPath}:${builtins.dirOf cfg.socketPath}:rootidmap"
+                "--bind=${builtins.dirOf cfg.socketPath}:${builtins.dirOf cfg.socketPath}:idmap"
                 "--load-credential=${cfg.secret-credential-name}:${outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path}"
               ];
             }
@@ -153,24 +156,33 @@ in {
                   {assertion = innerCfg.systemd.services.plausible.serviceConfig.DynamicUser;} # because we are bind mounting at /var/lib/private/plausible
                 ];
 
-                services.plausible = {
-                  inherit (cfg.plausible) package;
-                  enable = true;
-                  database = {
-                    postgres.setup = true;
-                    clickhouse.setup = true;
-                  };
-                  server = {
-                    baseUrl = "https://${cfg.proxy-compose.hostname}/";
-                    secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
-                  };
-                };
               };
             }
           ];
         }
       )
       instances);
+
+    myOpt.plausible = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
+      {
+        enable = true;
+        container.name = cfg.container.name;
+        stateDir = cfg.plausible.stateDir;
+        inherit (cfg) sleep-on-idle-id netns-id;
+        modules.services.plausible = recursiveUpdate cfg.modules.plausible {
+          enable = true;
+          package = cfg.plausible.package;
+          database = {
+            postgres.setup = true;
+            clickhouse.setup = true;
+          };
+          server = {
+            baseUrl = "https://${cfg.proxy-compose.hostname}/";
+            secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
+          };
+        };
+      }
+    ])) instances;
 
     myOpt.postgresql = mapAttrs' (name: cfg: nameValuePair name (mkMerge [
       cfg.modules.postgresql
@@ -198,7 +210,6 @@ in {
     ])) instances;
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
-      "d '${cfg.plausible.stateDir}' 0700 root root - -"
       "d '${builtins.dirOf cfg.socketPath}' 0711 root root - -"
     ]) instances);
   };
