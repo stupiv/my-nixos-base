@@ -38,6 +38,9 @@ in {
         port = mkOption {
           type = types.port;
         };
+        package = mkOption {
+          type = types.package;
+        };
       };
     }));
   };
@@ -52,7 +55,7 @@ in {
               cfg.modules.services.keycloak
               {
                 enable = true;
-                package = mkDefault cfg.modules.services.keycloak.package;
+                inherit (cfg) package;
                 plugins = optionals (hasPrefix "/" cfg.modules.services.keycloak.database.host) (with cfg.modules.services.keycloak.package.plugins; [
                   junixsocket-common
                   junixsocket-native-common
@@ -62,8 +65,6 @@ in {
                 };
                 settings = {
                   inherit (cfg.modules.services.keycloak.settings) hostname;
-                  # inherit (cfg.modules.services.keycloak.settings) hostname http-port;
-                  # http-host = mkDefault "::1";
                   http-host = cfg.host;
                   http-port = cfg.port;
                   http-enabled = mkDefault true;
