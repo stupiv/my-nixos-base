@@ -202,11 +202,6 @@ in {
           default = "${cfg.repairServiceName}.service";
           readOnly = true;
         };
-        webhookReadinessServiceName = mkOption {
-          type = types.singleLineStr;
-          default = "${cfg.serviceName}-webhook-readiness";
-          readOnly = true;
-        };
         netns-id = mkOption {
           type = types.singleLineStr;
           default = name;

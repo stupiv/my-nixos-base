@@ -79,18 +79,13 @@ in {
           type = types.singleLineStr;
           default = name;
         };
-        netns-id = mkOption {
-          type = types.singleLineStr;
-          default = name;
+        socketPath = mkOption {
+          type = types.strMatching "^/run/[^/]+/.+\\.sock$";
+          default = "/run/${name}/plausible/plausible.sock";
         };
         container.name = mkOption {
           type = types.singleLineStr;
           default = name;
-        };
-        containerCfg = mkOption {
-          type = types.anything;
-          default = outerCfg.containers.${cfg.container.name}.config;
-          readOnly = true;
         };
       };
     }));
@@ -106,10 +101,7 @@ in {
               inherit (cfg) sleep-on-idle-id;
               modules.sleep-on-idle = {
                 health-check.path = "/api/system/health/ready";
-                endpoints.default = {
-                  inherit (cfg) netns-id;
-                  origin.port = cfg.containerCfg.services.plausible.server.port;
-                };
+                endpoints.default.origin.ip-socket = cfg.socketPath;
                 set-cgroup-parent.systemd-services = [];
                 set-cgroup-parent.oci-containers = [];
                 set-cgroup-parent.nixos-containers = [cfg.container.name];
@@ -130,10 +122,12 @@ in {
             {
               ephemeral = true;
               autoStart = false;
+              privateNetwork = true;
               privateUsers = "pick";
               config.nixpkgs.pkgs = pkgs;
               extraFlags = [
                 "--bind=${cfg.plausible.stateDir}:/var/lib/private/plausible:rootidmap"
+                "--bind=${builtins.dirOf cfg.socketPath}:${builtins.dirOf cfg.socketPath}:rootidmap"
                 "--load-credential=${cfg.secret-credential-name}:${outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path}"
               ];
             }
@@ -141,6 +135,15 @@ in {
               config = {config, ...}: let
                 innerCfg = config;
               in {
+                imports = [../systemd-socket-proxyd.nix];
+                myOpt.systemd-socket-proxyd."plausible-${name}" = {
+                  origin = {
+                    host = innerCfg.services.plausible.server.listenAddress;
+                    port = innerCfg.services.plausible.server.port;
+                    serviceName = "plausible";
+                  };
+                  proxy.ip-socket = cfg.socketPath;
+                };
                 assertions = [
                   {assertion = innerCfg.systemd.services.plausible.serviceConfig.DynamicUser;} # because we are bind mounting at /var/lib/private/plausible
                 ];
@@ -193,6 +196,7 @@ in {
 
     systemd.tmpfiles.rules = flatten (mapAttrsToList (_: cfg: [
       "d '${cfg.plausible.stateDir}' 0700 root root - -"
+      "d '${builtins.dirOf cfg.socketPath}' 0711 root root - -"
     ]) instances);
   };
 }

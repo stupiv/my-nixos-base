@@ -6,7 +6,7 @@
 
 The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel ID and credentials are required. `webhook.enable` and `repair.enable` independently control the public webhook and scheduled repair; both default to `true`. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
-instance name and can be overridden independently. `webhookReadinessServiceName` defaults to `${cfg.serviceName}-webhook-readiness`; `serviceUnit`, `repairServiceUnit`, and `webhookReadinessServiceName` are generated unit names. For example:
+instance name and can be overridden independently. `serviceUnit` and `repairServiceUnit` are generated unit names. The sleep-on-idle proxy checks Rust readiness at `/healthz/readiness`; no separate systemd readiness service is installed. For example:
 
 ```nix
 myOpt.pancake-to-frappe-crm-v16.crm = {
@@ -72,7 +72,6 @@ The Rust service and repair unit run in a network namespace without direct publi
 ## Units and tests
 
 - `webhook.nix` runs the Axum Unix-socket service and queues accepted events for synchronization.
-- `readiness.nix` defines the `webhook-readiness` `Type=oneshot`, `RemainAfterExit=true` check. It verifies Rust readiness through the sleep-on-idle proxy and verifies that a POST to the public hostname is rejected with HTTP 403 because its source IP is not allowlisted.
 - `repair.nix` runs cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
 - `egress.nix` assigns both units to the Squid-backed network namespace.
 - `package.nix` builds with Fenix nightly's Cranelift codegen backend and enables Cargo tests.
@@ -84,4 +83,4 @@ Webhook events are persisted as JSON files under the service state directory bef
 
 Pancake and Frappe GET/PUT requests retry transient transport errors, HTTP 408, HTTP 429, and HTTP 5xx responses up to four attempts. Numeric Retry-After values are honored up to five minutes. POST requests are not automatically retried because a timeout can occur after a record was created; the integration instead looks up the unique Pancake customer ID before deciding whether to update or return the creation error. Review the field mapping and Pancake pagination against your live accounts before deployment.
 
-The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The readiness unit runs as root to connect to the root-only sleep-on-idle socket and probe the public hostname. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Cloudflare Tunnel connects to the root-only sleep-on-idle proxy socket; there is no Caddy socket for this route.
+The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Cloudflare Tunnel connects to the root-only sleep-on-idle proxy socket; there is no Caddy socket for this route.
