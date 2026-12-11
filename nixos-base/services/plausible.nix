@@ -33,12 +33,17 @@ in {
         netns-id = mkOption {
           type = types.nullOr types.singleLineStr;
         };
-        secret-credential-name = mkOption {
+        credential-name.secret-keybase = mkOption {
           type = types.strMatching "^[A-Za-z0-9_.-]+$";
-          default = "plausible-${name}-secret-key-base";
+          default = "plausible-${name}-secret-keybase";
         };
-        secretKeybaseFile-key = mkOption {
-          type = types.singleLineStr;
+        sops.secret-keybase = {
+          key = mkOption {
+            type = types.singleLineStr;
+          };
+          sopsFile = mkOption {
+            type = types.path;
+          };
         };
         package = mkOption {
           type = types.package;
@@ -53,15 +58,16 @@ in {
       ])
       instances);
 
-    sops.secrets =
-      mapAttrs' (name: cfg: (nameValuePair cfg.secretKeybaseFile-key (mkForce {})))
-      instances;
+    sops.secrets = mkMerge (mapAttrsToList (_: cfg: {
+        ${cfg.sops.secret-keybase.key} = {inherit (cfg.sops.secret-keybase) sopsFile;};
+      })
+      instances);
 
     containers = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.container.name} = {
           extraFlags = [
             "--bind=${cfg.stateDir}:/var/lib/private/plausible:rootidmap"
-            "--load-credential=${cfg.secret-credential-name}:${outerCfg.sops.secrets.${cfg.secretKeybaseFile-key}.path}"
+            "--load-credential=${cfg.credential-name.secret-keybase}:${outerCfg.sops.secrets.${cfg.sops.secret-keybase.key}.path}"
           ];
           config = {config, ...}: let
             innerCfg = config;
@@ -77,7 +83,7 @@ in {
                 database.postgres.setup = mkDefault false;
                 database.clickhouse.setup = mkDefault false;
                 server = {
-                  secretKeybaseFile = "/run/credentials/@system/${cfg.secret-credential-name}";
+                  secretKeybaseFile = "/run/credentials/@system/${cfg.credential-name.secret-keybase}";
                 };
               }
             ];
