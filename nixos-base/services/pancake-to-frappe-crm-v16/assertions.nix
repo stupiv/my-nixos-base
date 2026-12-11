@@ -22,6 +22,7 @@ in {
     assertions = flatten (mapAttrsToList (name: cfg: let
         matrix = matrixInstance cfg;
         cloudflared = cfg.modules.proxy-compose.modules.cloudflared or {};
+        proxyCompose = config.myOpt.proxy-compose.${cfg.proxy-compose-id} or {};
         credentialNames = attrValues cfg.systemd-credential-names;
         sopsCredentials = attrValues (removeAttrs cfg.sops.credentials ["sopsFile"]);
         sopsSecretKeys = map (credential: credential.key) sopsCredentials;
@@ -33,6 +34,14 @@ in {
         {
           assertion = cfg.webhook-allowed-ips != [];
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
+        }
+        {
+          assertion = proxyCompose.enable or false;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name} must enable its proxy-compose instance.";
+        }
+        {
+          assertion = proxyCompose.cloudflared.enable or false;
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.proxy-compose-id must configure Cloudflared in proxy-compose to publish the webhook.";
         }
         {
           assertion = (cloudflared.tunnel-id or "") != "";

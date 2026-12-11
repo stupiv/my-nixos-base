@@ -8,7 +8,8 @@ in {
       wantedBy = ["multi-user.target"];
       requires = [cfg.serviceUnit];
       bindsTo = [cfg.serviceUnit];
-      after = [cfg.serviceUnit];
+      wants = ["network-online.target" cfg.serviceUnit];
+      after = ["network-online.target" cfg.serviceUnit];
       path = [pkgs.curl];
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "oneshot";
@@ -25,12 +26,10 @@ in {
           "1"
           "--max-time"
           "2"
-          "--unix-socket"
-          cfg.socketPath
           "--fail"
           "--silent"
           "--show-error"
-          "http://localhost/healthz/readiness"
+          "https://${cfg.modules.proxy-compose.hostname}/healthz/readiness"
         ];
       };
     };

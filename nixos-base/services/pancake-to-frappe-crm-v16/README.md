@@ -72,7 +72,7 @@ The Rust service and repair unit run in a network namespace without direct publi
 ## Units and tests
 
 - `webhook.nix` runs the Axum Unix-socket service and queues accepted events for synchronization.
-- `readiness.nix` defines a `Type=oneshot`, `RemainAfterExit=true` systemd check that retries the socket readiness endpoint until it responds; sleep-on-idle also checks readiness before proxying.
+- `readiness.nix` defines a `Type=oneshot`, `RemainAfterExit=true` systemd check that waits for `network-online.target` and retries the public `https://${hostname}/healthz/readiness` endpoint until it responds; sleep-on-idle also checks readiness before proxying.
 - `cloudflare.tf` configures the proxied tunnel DNS record and Cloudflare WAF IP allowlist.
 - `repair.nix` runs cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
 - `egress.nix` assigns both units to the Squid-backed network namespace.
@@ -85,4 +85,4 @@ Webhook events are persisted as JSON files under the service state directory bef
 
 Pancake and Frappe GET/PUT requests retry transient transport errors, HTTP 408, HTTP 429, and HTTP 5xx responses up to four attempts. Numeric Retry-After values are honored up to five minutes. POST requests are not automatically retried because a timeout can occur after a record was created; the integration instead looks up the unique Pancake customer ID before deciding whether to update or return the creation error. Review the field mapping and Pancake pagination against your live accounts before deployment.
 
-The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The readiness unit uses the same identity to access the webhook socket. All three use that identity’s dynamic primary group. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Pancake proxy socket is `root:caddy` with mode `0660` for Caddy access; Caddy does not apply the source-IP policy.
+The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The readiness unit uses the same identity and checks the webhook through its public HTTPS URL, not the local Unix socket. All three use that identity’s dynamic primary group. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Pancake proxy socket is `root:caddy` with mode `0660` for Caddy access; Caddy does not apply the source-IP policy.
