@@ -1,10 +1,10 @@
 # Pancake to Frappe CRM v16
 
-`myOpt.pancake-to-frappe-crm-v16.<instance>` performs one-way lead synchronization from a Pancake page to a Frappe CRM v16 site. The Axum webhook endpoint listens on a Unix socket. The module publishes it through `myOpt.proxy-compose`, forces the Caddy backend, disables Cloudflared for this route, and enforces the configured source IP allowlist in both Caddy and the application. Caddy overwrites `X-Forwarded-For` with the direct TCP peer address rather than trusting incoming headers. Expose Caddy directly to Pancake; this configuration does not trust a CDN or another reverse proxy in front of Caddy.
+`myOpt.pancake-to-frappe-crm-v16.<instance>` performs one-way lead synchronization from a Pancake page to a Frappe CRM v16 site. The Axum webhook endpoint listens on a Unix socket and is published through a Cloudflare Tunnel and a local Caddy Unix-socket proxy. Caddy only forwards requests; Cloudflare's WAF rule and the application enforce the source IP allowlist. The application checks `CF-Connecting-IP`, not `X-Forwarded-For`, and the tunnel must be the only public ingress path.
 
 ## Configuration
 
-The Frappe URL, service settings, and one shared SOPS credential file are required. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
+The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel credentials are required. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. Keep the allowlist in `cloudflare.tf` synchronized with this value. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `readyServiceName`
 defaults to `${cfg.serviceName}-ready`; `serviceUnit` and
@@ -25,7 +25,13 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
     http-port = 3130;
     proxy-port = 3131;
   };
-  modules.proxy-compose = { hostname = "pancake-sync.example.com"; };
+  modules.proxy-compose = {
+    hostname = "pancake-sync.example.com";
+    modules.cloudflared = {
+      tunnel-id = "<existing-tunnel-uuid>";
+      sops.credential.sopsFile = ./secrets/cloudflared.yaml;
+    };
+  };
   sops.credentials = {
     sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
     pancake-page-id.key = "pancake-page-id";
@@ -35,6 +41,8 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   };
 };
 ```
+
+`cloudflare.tf` configures a proxied CNAME for the existing locally managed tunnel and blocks non-allowlisted requests to this hostname in the zone's custom WAF phase. Set `zone_id`, `hostname`, and `tunnel_id` in `terraform.tfvars`, keep `webhook_allowed_ips` aligned with the NixOS allowlist, and provide a Cloudflare API token with DNS and WAF edit permissions through `CLOUDFLARE_API_TOKEN`. Run `tofu init`, `tofu plan`, and `tofu apply` from this directory. If the zone already has a custom WAF ruleset in this phase, add the rule to that managed ruleset rather than creating a competing ruleset.
 
 Configure the named `myOpt.message-to-matrix` instance separately. `sops.credentials.sopsFile` is the one shared SOPS YAML file. Each credential's required `key` is both its sops-nix secret identifier and the YAML key path to extract; it has no default and must be globally unique across enabled Pancake instances. The YAML file holds four scalar string values, not a JSON object. sops-nix extracts each scalar into its own decrypted file, which is then loaded as a separate plain-text systemd credential. No `binary` format override is used. Keep the encrypted file private and do not commit decrypted credentials.
 
@@ -64,7 +72,8 @@ The Rust service and repair unit run in a network namespace without direct publi
 ## Units and tests
 
 - `webhook.nix` runs the Axum Unix-socket service and queues accepted events for synchronization.
-- `readiness.nix` defines a `Type=oneshot`, `RemainAfterExit=true` check against the socket.
+- `readiness.nix` defines a `Type=oneshot`, `RemainAfterExit=true` systemd check that retries the socket readiness endpoint until it responds; sleep-on-idle also checks readiness before proxying.
+- `cloudflare.tf` configures the proxied tunnel DNS record and Cloudflare WAF IP allowlist.
 - `repair.nix` runs cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
 - `egress.nix` assigns both units to the Squid-backed network namespace.
 - `package.nix` builds with Fenix nightly's Cranelift codegen backend and enables Cargo tests.
@@ -76,4 +85,4 @@ Webhook events are persisted as JSON files under the service state directory bef
 
 Pancake and Frappe GET/PUT requests retry transient transport errors, HTTP 408, HTTP 429, and HTTP 5xx responses up to four attempts. Numeric Retry-After values are honored up to five minutes. POST requests are not automatically retried because a timeout can occur after a record was created; the integration instead looks up the unique Pancake customer ID before deciding whether to update or return the creation error. Review the field mapping and Pancake pagination against your live accounts before deployment.
 
-The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The readiness unit uses the same identity to access the webhook socket. All three use that identity’s dynamic primary group. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The public-facing Pancake proxy socket remains `root:caddy` with mode `0660` for Caddy access.
+The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The readiness unit uses the same identity to access the webhook socket. All three use that identity’s dynamic primary group. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Pancake proxy socket is `root:caddy` with mode `0660` for Caddy access; Caddy does not apply the source-IP policy.

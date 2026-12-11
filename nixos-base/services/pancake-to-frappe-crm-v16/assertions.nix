@@ -21,6 +21,7 @@ in {
   config = mkIf (instances != {}) {
     assertions = flatten (mapAttrsToList (name: cfg: let
         matrix = matrixInstance cfg;
+        cloudflared = cfg.modules.proxy-compose.modules.cloudflared or {};
         credentialNames = attrValues cfg.systemd-credential-names;
         sopsCredentials = attrValues (removeAttrs cfg.sops.credentials ["sopsFile"]);
         sopsSecretKeys = map (credential: credential.key) sopsCredentials;
@@ -32,6 +33,10 @@ in {
         {
           assertion = cfg.webhook-allowed-ips != [];
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
+        }
+        {
+          assertion = (cloudflared.tunnel-id or "") != "";
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.modules.proxy-compose.modules.cloudflared.tunnel-id must name the Cloudflare Tunnel used to publish the webhook.";
         }
         {
           assertion = validEgressUrl cfg.pancake-url;

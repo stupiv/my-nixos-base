@@ -22,7 +22,13 @@ in {
             http-port = 3130;
             proxy-port = 3131;
           };
-          modules.proxy-compose = {hostname = "pancake-sync.example.com";};
+          modules.proxy-compose = {
+            hostname = "pancake-sync.example.com";
+            modules.cloudflared = {
+              tunnel-id = "<tunnel-id>";
+              sops.credential.sopsFile = ./secrets/cloudflared.yaml;
+            };
+          };
           sops.credentials = {
             sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
             pancake-page-id.key = "pancake-page-id";
@@ -45,8 +51,16 @@ in {
         };
         modules.proxy-compose = mkOption {
           type = types.anything;
-          description = "Proxy-compose host configuration; Caddy is required and Cloudflared is disabled for this route.";
-          example = {hostname = "pancake-sync.example.com";};
+          description = "Proxy-compose host configuration with a Cloudflared tunnel and Caddy Unix-socket proxy.";
+          example = literalExpression ''
+            {
+              hostname = "pancake-sync.example.com";
+              modules.cloudflared = {
+                tunnel-id = "<tunnel-id>";
+                sops.credential.sopsFile = ./secrets/cloudflared.yaml;
+              };
+            }
+          '';
         };
         stateDir = mkOption {
           type = types.strMatching "^/var/lib/.+[^/]$";
@@ -283,18 +297,11 @@ in {
             enable = true;
             sleep-on-idle-id = cfg.sleep-on-idle-id;
             modules = {
-              cloudflared = mkForce {};
               caddy = {
                 add-handle-reverse-proxy = false;
                 request_body.max_size = "1MiB";
                 mk-extraConfig = caddyCfg: ''
-                  route {
-                    @blocked not remote_ip ${concatStringsSep " " cfg.webhook-allowed-ips}
-                    respond @blocked 403
-                    reverse_proxy ${caddyCfg.caddy-origin-socket} {
-                      header_up X-Forwarded-For {http.request.remote.host}
-                    }
-                  }
+                  reverse_proxy ${caddyCfg.caddy-origin-socket}
                 '';
               };
               sleep-on-idle = {
