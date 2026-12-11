@@ -163,8 +163,8 @@ in {
             cfg.modules.keycloak
             {
               enable = true;
-              inherit (cfg) sleep-on-idle-id netns-id;
               container.name = cfg.container.name;
+              inherit (cfg) sleep-on-idle-id netns-id;
               modules.services.keycloak = {
                 database = {
                   inherit (cfg.database) port;
@@ -186,12 +186,10 @@ in {
           cfg.modules.postgresql
           {
             enable = true;
-            inherit (cfg) sleep-on-idle-id netns-id;
             container.name = cfg.container.name;
+            inherit (cfg) sleep-on-idle-id netns-id;
+            inherit (cfg.database) port;
             modules.services.postgresql = {
-              settings = {
-                inherit (cfg.database) port;
-              };
               ensureDatabases = ["keycloak"];
               ensureUsers = [
                 {
