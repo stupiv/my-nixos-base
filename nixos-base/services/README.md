@@ -8,7 +8,7 @@
 - **Socket proxies** (`systemd-socket-proxyd.nix`) bridge Unix or TCP sockets to service endpoints; set an endpoint's `netns-id` to place its proxy service and listening socket in a network namespace.
 - **Sleep-on-idle** activates a proxy on demand, checks application readiness, and freezes the workload's cgroup after the idle timeout. See its [dedicated guide](sleep-on-idle/README.md).
 - **Proxy composition** (`proxy-compose.nix`) connects application endpoints to Caddy and optional Cloudflared ingress.
-- **Squid and environment injection** (`squid.nix`, `set-env-vars.nix`) support explicitly configured outbound proxy access for isolated workloads.
+- **Squid and environment injection** (`squid.nix`, `set-env-vars.nix`) support outbound proxy access for isolated workloads. A Squid instance uses `host` and `port` for its TCP listener and exposes it through a sleep-on-idle Unix socket. Each `clients.<name>.modules.systemd-socket-proxyd` supplies the client's `netns-id`, `sleep-on-idle-id`, and `proxy.port`; proxy environment variables are injected into workloads in that namespace. Existing Squid consumers must migrate to these options.
 
 These are building blocks rather than a single fixed network topology. Review the namespace, cgroup, ingress, and egress settings together when composing a service.
 
