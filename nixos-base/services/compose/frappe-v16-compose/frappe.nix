@@ -58,6 +58,54 @@ with lib; let
     ${pkgs.coreutils}/bin/chown 1000:0 -- ${escapeShellArg file}
   '';
 
+  migrate-fingerprint = cfg: builtins.hashString "sha256" (builtins.toJSON {
+    appsJson = cfg.appsJson;
+    siteName = cfg.frappe.siteName;
+    readOnlyMode = cfg.frappe.readOnlyMode;
+    migrate = builtins.readFile ./migrate.sh;
+    checkMigrateDependencies = builtins.readFile ./check-migrate-dependencies.py;
+    features = "${./features}";
+    crmNoteColumnEnabled = cfg.features.crm-note-column or false;
+    crmNoteColumnFieldname = cfg.crm-note-column-fieldname;
+    crmNoteColumnLabel = cfg.crm-note-column-label;
+  });
+
+  migrate-fingerprint-path = cfg: "${cfg.frappe.sitesDir}/.migrate-fingerprint";
+  migrate-skip-path = cfg: "${cfg.frappe.sitesDir}/.migrate-skip";
+
+  gate-migrate = name: cfg: pkgs.writeShellScript "frappe-gate-migrate-${name}" ''
+    set -euo pipefail
+    marker=${escapeShellArg (migrated-marker-path cfg)}
+    fingerprint_file=${escapeShellArg (migrate-fingerprint-path cfg)}
+    skip_file=${escapeShellArg (migrate-skip-path cfg)}
+    bench_hash="$(${pkgs.coreutils}/bin/cat ${escapeShellArg cfg.frappe.bench-hash-path} 2>/dev/null || true)"
+    expected="$bench_hash:${migrate-fingerprint cfg}"
+    if [ ${if cfg.frappe.readOnlyMode then "1" else "0"} = "1" ] || [ -z "$bench_hash" ]; then
+      ${pkgs.coreutils}/bin/rm -f -- "$marker" "$fingerprint_file" "$skip_file"
+      exit 0
+    fi
+    if [ -f "$marker" ] && [ -f "$fingerprint_file" ] && [ "$(${pkgs.coreutils}/bin/cat "$fingerprint_file")" = "$expected" ]; then
+      ${pkgs.coreutils}/bin/touch -- "$skip_file"
+      exit 0
+    fi
+    ${pkgs.coreutils}/bin/rm -f -- "$marker" "$fingerprint_file" "$skip_file"
+  '';
+
+  record-migrate-fingerprint = name: cfg: pkgs.writeShellScript "frappe-record-migrate-fingerprint-${name}" ''
+    set -euo pipefail
+    marker=${escapeShellArg (migrated-marker-path cfg)}
+    fingerprint_file=${escapeShellArg (migrate-fingerprint-path cfg)}
+    skip_file=${escapeShellArg (migrate-skip-path cfg)}
+    bench_hash="$(${pkgs.coreutils}/bin/cat ${escapeShellArg cfg.frappe.bench-hash-path} 2>/dev/null || true)"
+    if [ -f "$skip_file" ]; then
+      ${pkgs.coreutils}/bin/rm -f -- "$skip_file"
+      exit 0
+    fi
+    if [ -n "$bench_hash" ] && [ -f "$marker" ]; then
+      printf '%s\n' "$bench_hash:${migrate-fingerprint cfg}" > "$fingerprint_file"
+    fi
+  '';
+
   frappe-bench-store = getExe (pkgs.writeShellApplication {
     name = "frappe-bench-store";
     runtimeInputs = with pkgs; [podman nix coreutils gnugrep gnused];
@@ -166,10 +214,10 @@ in {
         serviceName = containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName;
         waitForSite = toString (wait-for-marker "site-ready-${name}" (site-ready-marker-path cfg) 3600);
       in {
-        ${serviceName cfg.frappe.migrate.containerName}.serviceConfig.ExecStartPre =
-          optionals (!cfg.frappe.readOnlyMode) [
-            (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
-          ];
+        ${serviceName cfg.frappe.migrate.containerName}.serviceConfig = {
+          ExecStartPre = [(toString (gate-migrate name cfg))];
+          ExecStartPost = [(toString (record-migrate-fingerprint name cfg))];
+        };
 
         ${serviceName cfg.frappe.configurator.containerName}.serviceConfig.ExecStartPre = [
           (toString (clear-marker "configured-${name}" (configured-marker-path cfg)))

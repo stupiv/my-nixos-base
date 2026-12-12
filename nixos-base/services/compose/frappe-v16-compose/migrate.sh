@@ -18,6 +18,11 @@ if [ "$READONLY" = "1" ]; then
   exit 0
 fi
 
+if [ -f "sites/.migrate-skip" ]; then
+  echo "migrate fingerprint unchanged; skipping."
+  exit 0
+fi
+
 : "${MARIADB_SOCKET:?MARIADB_SOCKET is required}"
 : "${VALKEY_CACHE_SOCKET:?VALKEY_CACHE_SOCKET is required}"
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
