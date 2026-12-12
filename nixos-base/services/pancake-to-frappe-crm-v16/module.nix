@@ -79,12 +79,10 @@ in {
         };
         repair.enable = mkOption {
           type = types.bool;
-          default = true;
           description = "Enable scheduled cursor repair for this instance.";
         };
         webhook.enable = mkOption {
           type = types.bool;
-          default = true;
           description = "Enable the webhook server and public endpoint for this instance.";
         };
         repair-interval = mkOption {
