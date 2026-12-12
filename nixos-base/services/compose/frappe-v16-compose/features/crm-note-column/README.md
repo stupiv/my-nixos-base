@@ -21,15 +21,14 @@ The feature creates read-only Long Text custom fields and two FCRM Note
 DocType Event Server Scripts. The scripts synchronize the complete plain-text
 content of the newest note after a note is saved or deleted, including when a
 note is moved between CRM records. The post-migration hook backfills existing
-records. Disabling the feature removes the managed Server Scripts and fields
-during a writable migration.
+records. While disabled, no hooks or app files are mounted.
 
 The pre-migration hook uninstalls the legacy
 `frappe_compose_crm_note_column` app before `bench migrate`, while its source
 is temporarily mounted so its uninstall hook can run. The post-migration hook
-then installs the Server Scripts and manages the custom fields. Read-only
-mode skips these hooks, so enable, disable, or migrate the feature in writable
-mode.
+then installs the Server Scripts and manages the custom fields. When the
+feature is not enabled, its hooks and app files are not mounted. Read-only
+mode skips these hooks, so enable or migrate the feature in writable mode.
 
 Server Scripts are disabled by default. The migration hook enables
 `server_script_enabled` in the bench-wide `common_site_config.json`. This
