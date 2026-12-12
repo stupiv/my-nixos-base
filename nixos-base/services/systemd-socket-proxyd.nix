@@ -8,8 +8,6 @@
 with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.systemd-socket-proxyd;
-  netnsEnabled = filterAttrs (name: cfg: cfg.netns-id != null) instances;
-  inherit (pkgs.myLib) mkEndpointOpt;
 in {
   imports = [
     ../common/myLib/mkEndpointOpt.nix
@@ -26,7 +24,7 @@ in {
           default = true;
         };
         origin =
-          mkEndpointOpt {
+          pkgs.myLib.mkEndpointOpt {
             cfg = cfg.origin;
             ipv6-brackets = false; # proxyd dial target: no brackets
           }
@@ -39,8 +37,12 @@ in {
           type = types.nullOr types.singleLineStr;
           default = null;
         };
+        sleep-on-idle-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+          default = null;
+        };
         proxy =
-          mkEndpointOpt {
+          pkgs.myLib.mkEndpointOpt {
             cfg = cfg.proxy;
             ipv6-brackets = true; # ListenStream=: brackets required
           }
@@ -78,11 +80,24 @@ in {
       instances);
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id}.set-network-namespace = {
-          systemd-services = [cfg.proxy.serviceName];
-          systemd-sockets = [cfg.proxy.serviceName];
+        ${cfg.netns-id} = {
+          set-network-namespace = {
+            systemd-services = [cfg.proxy.serviceName];
+            systemd-sockets = [cfg.proxy.serviceName];
+          };
         };
       })
-      netnsEnabled);
+      filterAttrs (name: cfg: cfg.netns-id != null)
+      instances);
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.sleep-on-idle-id} = {
+          set-cgroup-parent = {
+            systemd-services = [cfg.proxy.serviceName];
+          };
+        };
+      })
+      filterAttrs (name: cfg: cfg.sleep-on-idle-id != null)
+      instances);
   };
 }
