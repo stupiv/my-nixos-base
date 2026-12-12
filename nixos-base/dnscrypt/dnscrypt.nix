@@ -19,6 +19,15 @@ in {
       type = types.lines;
       default = '''';
     };
+    readyServiceName = mkOption {
+      type = types.str;
+      default = "dnscrypt-ready";
+    };
+    readyUnit = mkOption {
+      type = types.str;
+      readOnly = true;
+      default = "${cfg.readyServiceName}.service";
+    };
   };
 
   config = mkIf (cfg.enable) {
@@ -47,6 +56,20 @@ in {
         require_nolog = false;
         require_nofilter = true;
         blocked_names.blocked_names_file = pkgs.writeText "filter.txt" cfg.filter;
+      };
+    };
+
+    systemd.services.${cfg.readyServiceName} = {
+      requires = ["dnscrypt-proxy.service"];
+      after = ["dnscrypt-proxy.service"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = pkgs.writeShellScript "dnscrypt-ready" ''
+          until ${pkgs.dnsutils}/bin/dig +time=1 +tries=1 +short @127.0.0.1 example.com | ${pkgs.gnugrep}/bin/grep -q .; do
+            ${pkgs.coreutils}/bin/sleep 5
+          done
+        '';
       };
     };
   };
