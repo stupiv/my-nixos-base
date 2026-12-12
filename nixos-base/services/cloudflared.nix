@@ -62,8 +62,8 @@ in {
 
     systemd.services =
       mapAttrs' (name: cfg: (nameValuePair "cloudflared-tunnel-${cfg.tunnel-id}" {
-        requires = ["dnscrypt-proxy.service"];
-        after = ["dnscrypt-proxy.service"];
+        requires = [outerCfg.myOpt.dnscrypt.readyUnit];
+        after = [outerCfg.myOpt.dnscrypt.readyUnit];
         unitConfig = {
           StartLimitIntervalSec = "10";
           StartLimitBurst = "5";

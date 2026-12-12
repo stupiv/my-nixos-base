@@ -15,6 +15,6 @@ When enabled, the module:
 
 The public resolver lists are downloaded and cached at runtime; the OISD blocklist is part of the flake input and changes when that input is updated. The configured filter is store-readable, so do not put secrets in `myOpt.dnscrypt.filter`.
 
-Add extra blocked domains through the lines-valued `myOpt.dnscrypt.filter` option or adjust the DNSCrypt settings in the module. If DNSCrypt is disabled, its NetworkManager DNS override is disabled as well. Cloudflared tunnel services depend on the DNSCrypt service.
+Add extra blocked domains through the lines-valued `myOpt.dnscrypt.filter` option or adjust the DNSCrypt settings in the module. If DNSCrypt is disabled, its NetworkManager DNS override is disabled as well. The `myOpt.dnscrypt.readyServiceName` option (default `dnscrypt-ready`) configures the oneshot readiness service; `myOpt.dnscrypt.readyUnit` is its read-only systemd unit name. The service retries a DNS lookup for `example.com` through DNSCrypt every five seconds until it succeeds, and Cloudflared tunnel services require that unit.
 
 See the [shared-system README](../README.md) for the required option and the [services README](../services/README.md) for Cloudflared and other service modules.
