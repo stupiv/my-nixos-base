@@ -16,7 +16,11 @@ in {
           enable = true;
           frappe-url = "https://crm.example.com";
           external-id-field = "custom_pancake_customer_id";
-          repair-interval = "*:0/5";
+          repair = {
+            OnBootSec = "60min";
+            OnUnitActiveSec = "60min";
+            RandomizedDelaySec = "59sec";
+          };
           message-to-matrix-id = "pancake-alerts";
           squid = {
             http-port = 3130;
@@ -85,10 +89,20 @@ in {
           type = types.bool;
           description = "Enable the webhook server and public endpoint for this instance.";
         };
-        repair-interval = mkOption {
+        repair.OnBootSec = mkOption {
           type = types.singleLineStr;
-          description = "systemd calendar expression for the incremental repair run.";
-          example = "*:0/5";
+          description = "systemd timer delay after boot before the first repair run.";
+          example = "60min";
+        };
+        repair.OnUnitActiveSec = mkOption {
+          type = types.singleLineStr;
+          description = "systemd timer delay after the previous repair run.";
+          example = "60min";
+        };
+        repair.RandomizedDelaySec = mkOption {
+          type = types.singleLineStr;
+          description = "Maximum randomized delay for each scheduled repair run.";
+          example = "59sec";
         };
         message-to-matrix-id = mkOption {
           type = types.singleLineStr;
