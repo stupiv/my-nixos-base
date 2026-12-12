@@ -78,7 +78,7 @@ in {
         };
         external-id-field = mkOption {
           type = types.singleLineStr;
-          description = "Unique field on the Frappe doctype containing the Pancake customer ID.";
+          description = "Unique field on the Frappe doctype containing the Pancake customer ID. Field name of the CRM Lead DocType, not the field label.";
           example = "custom_pancake_customer_id";
         };
         repair.enable = mkOption {
