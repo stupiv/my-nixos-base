@@ -15,6 +15,7 @@ in {
             enable = true;
             clients.default.modules.systemd-socket-proxyd = {
               inherit (cfg) netns-id sleep-on-idle-id;
+              proxy.port = cfg.squid.proxy-port;
             };
             egress-restriction.fqdns = optionals cfg.allow-egress.exchange-rate [
               "api.frankfurter.app"

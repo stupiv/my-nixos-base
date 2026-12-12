@@ -48,6 +48,11 @@ in {
           example = "Latest Notes";
           description = "Required GUI label for the CRM note column when the feature is enabled.";
         };
+        squid.proxy-port = mkOption {
+          type = types.port;
+          description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+          example = 3129;
+        };
         modules = {
           proxy-compose = mkOption {
             default = {};

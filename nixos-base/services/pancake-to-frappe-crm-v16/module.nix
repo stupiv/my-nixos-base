@@ -23,10 +23,8 @@ in {
           };
           message-to-matrix-id = "pancake-alerts";
           squid-id = "squid-crm";
-          modules.squid = {
-            port = 3130;
-            clients.crm.modules.systemd-socket-proxyd.proxy.port = 3131;
-          };
+          squid.proxy-port = 3131;
+          modules.squid.port = 3130;
           modules.proxy-compose = {
             hostname = "pancake-sync.example.com";
             modules.cloudflared = {
@@ -122,6 +120,11 @@ in {
           type = types.singleLineStr;
           description = "Enabled myOpt.message-to-matrix instance used for webhook and repair failure alerts.";
           example = "pancake-alerts";
+        };
+        squid.proxy-port = mkOption {
+          type = types.port;
+          description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+          example = 3131;
         };
         modules.squid = mkOption {
           default = {};

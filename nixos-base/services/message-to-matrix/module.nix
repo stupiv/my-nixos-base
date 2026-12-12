@@ -33,10 +33,8 @@ in {
           netns-id = "alerts";
           sleep-on-idle-id = "alerts";
           squid-id = "squid-alerts";
-          modules.squid = {
-            port = 3128;
-            clients.alerts.modules.systemd-socket-proxyd.proxy.port = 3129;
-          };
+          squid.proxy-port = 3129;
+          modules.squid.port = 3128;
           sops = {
             sopsFile = ./secrets/message-to-matrix.json;
             username-key = "matrix-username";
@@ -65,6 +63,11 @@ in {
           type = types.singleLineStr;
           description = "Matrix room ID that receives messages from this service.";
           example = "!room:example.org";
+        };
+        squid.proxy-port = mkOption {
+          type = types.port;
+          description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+          example = 3129;
         };
         modules.squid = mkOption {
           default = {};
@@ -249,9 +252,9 @@ in {
           cfg.modules.squid
           {
             enable = true;
-            package = mkDefault pkgs.squid;
             clients.${name}.modules.systemd-socket-proxyd = {
               inherit (cfg) netns-id sleep-on-idle-id;
+              proxy.port = cfg.squid.proxy-port;
             };
             egress-restriction.fqdns = optional (host != null) host;
           }
