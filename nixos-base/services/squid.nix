@@ -18,7 +18,7 @@ with lib; let
   in {
     HTTP_PROXY = "http://${proxyd.proxy.ip-socket}";
     HTTPS_PROXY = "http://${proxyd.proxy.ip-socket}";
-    NO_PROXY = "localhost,127.0.0.1,::1";
+    NO_PROXY = client.environment.NO_PROXY;
   };
   configFiles = mapAttrs (name: cfg: let
     text = ''
@@ -164,7 +164,6 @@ in {
               ...
             } @ clientArgs: let
               clientName = clientArgs.name;
-              clientCfg = clientArgs.config;
             in {
               options = {
                 enable = mkOption {
@@ -179,6 +178,10 @@ in {
                 systemd-socket-proxyd-id = mkOption {
                   type = types.singleLineStr;
                   default = "${squidName}-${clientName}";
+                };
+                environment.NO_PROXY = mkOption {
+                  type = types.singleLineStr;
+                  default = "localhost,127.0.0.1,::1";
                 };
               };
             }));
