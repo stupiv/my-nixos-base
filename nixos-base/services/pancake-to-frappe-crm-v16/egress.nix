@@ -30,7 +30,7 @@ in {
     myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.netns-id} = {
           enable = true;
-          ipv4.disable = false;
+          ipv4.disable = false; # Can cfg.pancake-url be reached via IPv6 yet?
           set-network-namespace = {
             systemd-services =
               (optional cfg.webhook.enable cfg.serviceName)
