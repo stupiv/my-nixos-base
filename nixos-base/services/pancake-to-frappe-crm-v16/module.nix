@@ -19,7 +19,7 @@ in {
           repair = {
             OnBootSec = "60min";
             OnUnitActiveSec = "60min";
-            RandomizedDelaySec = "5min";
+            RandomizedDelaySec = "59sec";
           };
           message-to-matrix-id = "pancake-alerts";
           squid = {
@@ -104,7 +104,7 @@ in {
         repair.RandomizedDelaySec = mkOption {
           type = types.singleLineStr;
           description = "Maximum randomized delay for each scheduled repair run.";
-          example = "5min";
+          example = "59sec";
         };
         message-to-matrix-id = mkOption {
           type = types.singleLineStr;

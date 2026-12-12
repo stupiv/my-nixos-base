@@ -18,7 +18,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   repair = {
     OnBootSec = "60min";
     OnUnitActiveSec = "60min";
-    RandomizedDelaySec = "5min";
+    RandomizedDelaySec = "59sec";
   };
   message-to-matrix-id = "pancake-alerts";
   netns-id = "pancake-crm";
