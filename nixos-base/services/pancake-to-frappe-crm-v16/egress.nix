@@ -18,10 +18,10 @@ in {
               inherit (cfg) netns-id sleep-on-idle-id;
               proxy.port = cfg.squid.proxy-port;
             };
-            egress-restriction.fqdns = unique (filter (host: host != null) [
+            egress-restriction.fqdns = unique [
               (hostFromUrl cfg.pancake-url)
               (hostFromUrl cfg.frappe-url)
-            ]);
+            ];
           }
         ];
       })
