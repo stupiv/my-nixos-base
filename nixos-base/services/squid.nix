@@ -140,7 +140,7 @@ in {
           default = "/run/squid/${name}/${name}.sock";
         };
         enabled-clients = mkOption {
-          type = types.anyting;
+          type = types.anything;
           default = filterAttrs (_: client: client.enable) cfg.clients;
           readOnly = true;
         };
