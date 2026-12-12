@@ -13,7 +13,6 @@ in {
           cfg.modules.squid
           {
             enable = true;
-            sleep-on-idle-id = mkDefault "squid-${name}";
             clients.default.modules.systemd-socket-proxyd = {
               inherit (cfg) netns-id sleep-on-idle-id;
             };

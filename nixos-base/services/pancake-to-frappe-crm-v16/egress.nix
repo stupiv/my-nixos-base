@@ -10,20 +10,20 @@ with lib; let
 in {
   config = mkIf (instances != {}) {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.squid-id} = {
-          enable = true;
-          package = pkgs.squid;
-          sleep-on-idle-id = "squid-${cfg.squid-id}";
-          port = cfg.squid.http-port;
-          clients.${name}.modules.systemd-socket-proxyd = {
-            inherit (cfg) netns-id sleep-on-idle-id;
-            proxy.port = cfg.squid.proxy-port;
-          };
-          egress-restriction.fqdns = unique (filter (host: host != null) [
-            (hostFromUrl cfg.pancake-url)
-            (hostFromUrl cfg.frappe-url)
-          ]);
-        };
+        ${cfg.squid-id} = mkMerge [
+          cfg.modules.squid
+          {
+            enable = true;
+            package = mkDefault pkgs.squid;
+            clients.${name}.modules.systemd-socket-proxyd = {
+              inherit (cfg) netns-id sleep-on-idle-id;
+            };
+            egress-restriction.fqdns = unique (filter (host: host != null) [
+              (hostFromUrl cfg.pancake-url)
+              (hostFromUrl cfg.frappe-url)
+            ]);
+          }
+        ];
       })
       instances);
 
