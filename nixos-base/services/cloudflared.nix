@@ -6,6 +6,7 @@
 with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.cloudflared;
+  dnscrypt-cfg = outerCfg.myOpt.dnscrypt;
 in {
   options.myOpt.cloudflared = mkOption {
     default = {};
@@ -37,6 +38,12 @@ in {
     }));
   };
   config = mkIf (instances != {}) {
+    assertions = [
+      {
+        assertion = dnscrypt-cfg.enable;
+        message = "Sorry, we haven't implemented the logic without dnscrypt-proxy yet.";
+      }
+    ];
     services.cloudflared.enable = true;
 
     sops.secrets =
@@ -62,8 +69,8 @@ in {
 
     systemd.services =
       mapAttrs' (name: cfg: (nameValuePair "cloudflared-tunnel-${cfg.tunnel-id}" {
-        requires = optional outerCfg.myOpt.dnscrypt.enable outerCfg.myOpt.dnscrypt.readyUnit;
-        after = optional outerCfg.myOpt.dnscrypt.enable outerCfg.myOpt.dnscrypt.readyUnit;
+        requires = [dnscrypt-cfg.readyUnit];
+        after = [dnscrypt-cfg.readyUnit];
         unitConfig = {
           StartLimitIntervalSec = "10";
           StartLimitBurst = "5";
