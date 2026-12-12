@@ -4,9 +4,10 @@
   ...
 }:
 with lib; let
-  instances = filterAttrs (_: cfg: cfg.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
+  outerCfg = config;
+  instances = filterAttrs (_: cfg: cfg.enable) (outerCfg.myOpt.pancake-to-frappe-crm-v16 or {});
   matrixInstance = cfg:
-    config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
+    outerCfg.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
   options.myOpt.pancake-to-frappe-crm-v16 = mkOption {
     description = "Pancake.vn to Frappe CRM v16 synchronization instances with Squid-restricted egress and Matrix error notifications.";
@@ -320,12 +321,12 @@ in {
     );
 
     systemd.sockets = mkMerge (mapAttrsToList (name: cfg: let
-      endpoint = config.myOpt.sleep-on-idle.${cfg.sleep-on-idle-id}.endpoints.default;
+      endpoint = outerCfg.myOpt.sleep-on-idle.${cfg.sleep-on-idle-id}.endpoints.default;
       matrix = matrixInstance cfg;
       matrixEndpoint =
         if matrix == null || !matrix.enable
         then null
-        else config.myOpt.sleep-on-idle.${matrix.sleep-on-idle-id}.endpoints.default;
+        else outerCfg.myOpt.sleep-on-idle.${matrix.sleep-on-idle-id}.endpoints.default;
     in
       optionalAttrs cfg.webhook.enable {
         ${endpoint.proxy.name}.socketConfig = {
