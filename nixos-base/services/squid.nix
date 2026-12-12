@@ -235,58 +235,54 @@ in {
 
     systemd.services = mkMerge (
       (mapAttrsToList (name: cfg: {
-          ${cfg.readyServiceName}.serviceConfig = {
+          ${cfg.readyServiceName} = {
             requires = [cfg.serviceUnit];
             after = [cfg.serviceUnit];
-            Type = "oneshot";
-            RemainAfterExit = true;
-            TimeoutStartSec = "${toString (cfg.readiness-check.timeout + 15)}s";
-            ExecStart = "${getExe (pkgs.writeShellApplication {
-              name = "squid-readiness-check-${name}";
-              runtimeInputs = [pkgs.coreutils pkgs.curl];
-              text = ''
-                ${optionalString (cfg.egress-restriction.fqdns == []) ''
-                  echo "No FQDNs are configured for the Squid health check." >&2
-                  exit 1
-                ''}
-                proxy_args=(--proxy ${escapeShellArg "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}"})
-                if [[ "''${1:-}" == "--via-socket" ]]; then
-                  proxy_args=(--proxy http://localhost --unix-socket ${escapeShellArg cfg.unix-socket})
-                fi
-                start=$SECONDS
-                while true; do
-                  pids=()
-                  ${concatMapStringsSep "\n" (fqdn: ''
-                    curl \
-                      --silent \
-                      --show-error \
-                      --noproxy "" \
-                      "''${proxy_args[@]}" \
-                      --connect-timeout 3 \
-                      --max-time 10 \
-                      --output /dev/null \
-                      ${escapeShellArg "https://${removePrefix "." fqdn}/"} &
-                    pids+=("$!")
-                  '')
-                  cfg.egress-restriction.fqdns}
-                  status=0
-                  for pid in "''${pids[@]}"; do
-                    wait "$pid" || status=1
-                  done
-                  if (( status == 0 )); then
-                    echo "Squid egress is healthy."
-                    exit 0
-                  fi
-                  elapsed=$((SECONDS - start))
-                  if (( elapsed >= ${toString cfg.readiness-check.timeout} )); then
-                    echo "Squid egress did not become healthy within ${toString cfg.readiness-check.timeout} seconds." >&2
-                    exit 1
-                  fi
-                  echo "Squid egress is not ready; retrying in 5 seconds..." >&2
-                  sleep 5
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              TimeoutStartSec = "${toString (cfg.readiness-check.timeout + 15)}s";
+            };
+            path = [pkgs.coreutils pkgs.curl];
+            script = ''
+              set -euo pipefail
+              urls=(${escapeShellArgs (map (fqdn: "https://${removePrefix "." fqdn}/") cfg.egress-restriction.fqdns)})
+              if (( ''${#urls[@]} == 0 )); then
+                echo "No FQDNs are configured for the Squid health check." >&2
+                exit 1
+              fi
+              start=$SECONDS
+              while true; do
+                pids=()
+                for url in "''${urls[@]}"; do
+                  curl \
+                    --silent \
+                    --show-error \
+                    --noproxy "" \
+                    --proxy ${escapeShellArg "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}"} \
+                    --connect-timeout 3 \
+                    --max-time 10 \
+                    --output /dev/null \
+                    "$url" &
+                  pids+=("$!")
                 done
-              '';
-            })} --via-socket";
+                status=0
+                for pid in "''${pids[@]}"; do
+                  wait "$pid" || status=1
+                done
+                if (( status == 0 )); then
+                  echo "Squid egress is healthy."
+                  exit 0
+                fi
+                elapsed=$((SECONDS - start))
+                if (( elapsed >= ${toString cfg.readiness-check.timeout} )); then
+                  echo "Squid egress did not become healthy within ${toString cfg.readiness-check.timeout} seconds." >&2
+                  exit 1
+                fi
+                echo "Squid egress is not ready; retrying in 5 seconds..." >&2
+                sleep 5
+              done
+            '';
           };
           ${cfg.serviceName} = {
             requires = [dnscrypt-cfg.readyUnit];
