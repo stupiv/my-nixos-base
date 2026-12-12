@@ -15,7 +15,7 @@ with lib; let
       cache_dir ufs /var/lib/${cfg.StateDirectory} 100 16 256
       pid_filename /run/${cfg.RuntimeDirectory}/squid.pid
 
-      http_port ${pkgs.myLib.bracketIpv6 "${cfg.tcp-to-unix.cfg.origin.host}:${toString cfg.tcp-to-unix.origin.port}"}
+      http_port ${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}
       http_access deny manager
       ${optionalString cfg.egress-restriction.enable ''
         acl my_squid_connect method CONNECT
@@ -55,6 +55,7 @@ in {
     default = {};
     type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
       cfg = innerArgs.config;
+      squidName = name;
     in {
       options = {
         enable = mkOption {
@@ -63,9 +64,22 @@ in {
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
+          default = "squid-${name}";
+          readOnly = true;
         };
-        netns-id = mkOption {
+        sleep-on-idle-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.sleep-on-idle.${cfg.sleep-on-idle-id};
+          readOnly = true;
+        };
+        host = mkOption {
           type = types.singleLineStr;
+          default = "::1";
+          description = "Host-side address on which Squid listens.";
+        };
+        port = mkOption {
+          type = types.port;
+          description = "Host-side TCP port on which Squid listens.";
         };
         StateDirectory = mkOption {
           type = types.addCheck (types.strMatching "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$") (s: s != "private" && !(hasPrefix "private/" s));
@@ -111,6 +125,10 @@ in {
                 echo "No FQDNs are configured for the Squid health check." >&2
                 exit 1
               ''}
+              proxy_args=(--proxy ${escapeShellArg "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}"})
+              if [[ "''${1:-}" == "--via-socket" ]]; then
+                proxy_args=(--proxy http://localhost --unix-socket ${escapeShellArg cfg.unix-socket})
+              fi
               start=$SECONDS
               while true; do
                 pids=()
@@ -119,7 +137,7 @@ in {
                     --silent \
                     --show-error \
                     --noproxy "" \
-                    --proxy ${escapeShellArg cfg.environment.HTTP_PROXY} \
+                    "''${proxy_args[@]}" \
                     --connect-timeout 3 \
                     --max-time 10 \
                     --output /dev/null \
@@ -158,62 +176,73 @@ in {
             default = [];
           };
         };
-        tcp-to-unix = {
-          id = mkOption {
-            type = types.singleLineStr;
-            default = "${name}-tcp-to-unix";
-          };
-          cfg = mkOption {
-            type = types.anything;
-            default = outerCfg.myOpt.systemd-socket-proxyd.${cfg.tcp-to-unix.id};
-            readOnly = true;
-          };
-          origin = {
-            port = mkOption {
-              type = types.port;
-            };
-          };
-        };
         unix-socket = mkOption {
           type = types.strMatching "^/run/[^/]+/.*[^/]$";
           default = "/run/squid/${name}.sock";
         };
-        unix-to-tcp = {
-          id = mkOption {
-            type = types.singleLineStr;
-            default = "${name}-unix-to-tcp";
-          };
-          cfg = mkOption {
-            type = types.anything;
-            default = outerCfg.myOpt.systemd-socket-proxyd.${cfg.unix-to-tcp.id};
-            readOnly = true;
-          };
-          proxy = {
-            port = mkOption {
-              type = types.port;
+        clients = mkOption {
+          default = {};
+          type = types.attrsOf (types.submodule ({name, config, ...}: let
+            clientName = name;
+            client = config;
+          in {
+            options = {
+              netns-id = mkOption {
+                type = types.singleLineStr;
+                default = client.proxyd.netns-id;
+                readOnly = true;
+                description = "Required network namespace, set through modules.systemd-socket-proxyd.netns-id.";
+              };
+              sleep-on-idle-id = mkOption {
+                type = types.singleLineStr;
+                default = client.proxyd.sleep-on-idle-id;
+                readOnly = true;
+                description = "Required client sleep-on-idle instance, set through modules.systemd-socket-proxyd.sleep-on-idle-id.";
+              };
+              proxy-port = mkOption {
+                type = types.port;
+                default = client.proxyd.proxy.port;
+                readOnly = true;
+                description = "Required TCP port, set through modules.systemd-socket-proxyd.proxy.port.";
+              };
+              modules.systemd-socket-proxyd = mkOption {
+                type = types.attrs;
+                default = {};
+                description = "Additional options merged into this client's socket-proxyd instance.";
+              };
+              proxyd-id = mkOption {
+                type = types.singleLineStr;
+                default = "squid-client-${builtins.hashString "sha256" (builtins.toJSON [squidName clientName])}";
+                readOnly = true;
+              };
+              proxyd = mkOption {
+                type = types.anything;
+                default = outerCfg.myOpt.systemd-socket-proxyd.${client.proxyd-id};
+                readOnly = true;
+              };
+              environment = {
+                HTTP_PROXY = mkOption {
+                  type = types.singleLineStr;
+                  default = "http://${client.proxyd.proxy.ip-socket}";
+                  readOnly = true;
+                };
+                HTTPS_PROXY = mkOption {
+                  type = types.singleLineStr;
+                  default = client.environment.HTTP_PROXY;
+                  readOnly = true;
+                };
+                NO_PROXY = mkOption {
+                  type = types.singleLineStr;
+                  default = "localhost,127.0.0.1,::1";
+                };
+              };
+              set-env-vars = mkOption {
+                type = types.anything;
+                default = outerCfg.myOpt.netns.${client.netns-id}.set-network-namespace;
+                readOnly = true;
+              };
             };
-          };
-        };
-        environment = {
-          HTTP_PROXY = mkOption {
-            type = types.strMatching "^http.+[^/]$";
-            default = "http://${cfg.unix-to-tcp.cfg.proxy.ip-socket}";
-            readOnly = true;
-          };
-          HTTPS_PROXY = mkOption {
-            type = types.strMatching "^http.+[^/]$";
-            default = cfg.environment.HTTP_PROXY;
-            readOnly = true;
-          };
-          NO_PROXY = mkOption {
-            type = types.singleLineStr;
-            default = "localhost,127.0.0.1,::1";
-          };
-        };
-        set-env-vars = mkOption {
-          type = types.anything;
-          default = outerCfg.myOpt.netns.${cfg.netns-id}.set-network-namespace;
-          readOnly = true;
+          }));
         };
       };
     }));
@@ -225,24 +254,33 @@ in {
           assertion = !cfg.egress-restriction.enable || cfg.egress-restriction.fqdns != [];
           message = "myOpt.squid.${name}.egress-restriction.fqdns must be non-empty when myOpt.squid.${name}.egress-restriction.enable is true";
         }
-        {
-          assertion =
-            !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv4.enable or false)
-            && !(config.myOpt.netns.${cfg.netns-id}.public-egress.ipv6.enable or false);
-          message = "myOpt.netns.${cfg.netns-id} must not enable direct public egress; outbound HTTPS must use Squid.";
-        }
-      ])
+      ] ++ mapAttrsToList (clientName: client: {
+        assertion =
+          !(config.myOpt.netns.${client.netns-id}.public-egress.ipv4.enable or false)
+          && !(config.myOpt.netns.${client.netns-id}.public-egress.ipv6.enable or false);
+        message = "myOpt.netns.${client.netns-id} for myOpt.squid.${name}.clients.${clientName} must not enable direct public egress; outbound HTTPS must use Squid.";
+      }) cfg.clients ++ mapAttrsToList (clientName: client: {
+        assertion = client.proxyd.enable
+          && client.sleep-on-idle-id != ""
+          && client.proxyd.proxy.ip-socket == pkgs.myLib.bracketIpv6 "${client.proxyd.proxy.host}:${toString client.proxy-port}"
+          && client.proxyd.origin.port == null
+          && client.proxyd.origin.ip-socket == cfg.unix-socket;
+        message = "myOpt.squid.${name}.clients.${clientName} must expose exactly its TCP proxy port and connect to the Squid Unix socket.";
+      }) cfg.clients
+      )
       instances);
 
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: {
-        ${cfg.health-check.serviceName} = {
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            TimeoutStartSec = "${toString (cfg.health-check.timeout + 15)}s";
-            ExecStart = cfg.health-check.command;
-          };
+        ${cfg.health-check.serviceName}.serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          TimeoutStartSec = "${toString (cfg.health-check.timeout + 15)}s";
+          ExecStart = "${cfg.health-check.command} --via-socket";
+        };
+        ${cfg.sleep-on-idle-cfg.endpoints.default.proxy.name}.serviceConfig = {
+          ExecStartPre = mkForce cfg.health-check.command;
+          TimeoutStartSec = mkForce (cfg.health-check.timeout + 15);
         };
         ${cfg.serviceName} = {
           after = ["network-online.target" "nss-lookup.target"];
@@ -281,59 +319,49 @@ in {
         };
       })
       instances
-      ++ mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.systemd-services (_: {
-        inherit (cfg) environment;
-      })))
-      instances
+      ++ concatLists (mapAttrsToList (_: cfg:
+        mapAttrsToList (_: client: genAttrs client.set-env-vars.systemd-services (_: {
+          inherit (client) environment;
+        })) cfg.clients) instances)
     );
     virtualisation.oci-containers.containers = mkMerge (
-      mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.oci-containers (_: {
-        inherit (cfg) environment;
-      })))
-      instances
+      concatLists (mapAttrsToList (_: cfg:
+        mapAttrsToList (_: client: genAttrs client.set-env-vars.oci-containers (_: {
+          inherit (client) environment;
+        })) cfg.clients) instances)
     );
     containers = mkMerge (
-      mapAttrsToList (name: cfg: (genAttrs cfg.set-env-vars.nixos-containers (_: {
-        config.environment.variables = cfg.environment;
-      })))
-      instances
+      concatLists (mapAttrsToList (_: cfg:
+        mapAttrsToList (_: client: genAttrs client.set-env-vars.nixos-containers (_: {
+          config.environment.variables = client.environment;
+        })) cfg.clients) instances)
     );
 
-    myOpt.systemd-socket-proxyd = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.tcp-to-unix.id} = {
+    myOpt.systemd-socket-proxyd = mkMerge (concatLists (mapAttrsToList (_: cfg:
+      mapAttrsToList (_: client: {
+        ${client.proxyd-id} = mkMerge [
+          client.modules.systemd-socket-proxyd
+          {
+            origin = {
+              ip-socket = cfg.unix-socket;
+              serviceName = cfg.sleep-on-idle-cfg.endpoints.default.proxy.name;
+            };
+          }
+        ];
+      }) cfg.clients) instances));
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (_: cfg: {
+      ${cfg.sleep-on-idle-id} = {
+        endpoints.default = {
           origin = {
-            inherit (cfg) serviceName;
-            inherit (cfg.tcp-to-unix.origin) port;
+            host = cfg.host;
+            port = cfg.port;
           };
           proxy.ip-socket = cfg.unix-socket;
         };
-        ${cfg.unix-to-tcp.id} = {
-          inherit (cfg) netns-id;
-          proxy = cfg.unix-to-tcp.proxy;
-          origin = {
-            inherit (cfg.tcp-to-unix.cfg.proxy) serviceName ip-socket;
-          };
-        };
-      })
-      instances);
-
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id}.set-network-namespace = {
-          systemd-services = [cfg.health-check.serviceName];
-        };
-      })
-      instances);
-
-    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
-          systemd-services = [
-            cfg.serviceName
-            cfg.health-check.serviceName
-            cfg.tcp-to-unix.cfg.proxy.serviceName
-            cfg.unix-to-tcp.cfg.proxy.serviceName
-          ];
-        };
-      })
-      instances);
+        health-check.path = "/";
+        set-cgroup-parent.systemd-services = [cfg.serviceName];
+      };
+    }) instances);
   };
 }
