@@ -20,29 +20,34 @@ in {
         (mapAttrs' (_: endpointCfg: let
           inherit (endpointCfg) proxy origin;
           socketUnit = "${proxy.name}.socket";
-          requires_and_after = [socketUnit freezeUnit] ++ (optional (!cfg.workaround.no-proxy-ready-unit) endpointCfg.readyUnit);
-        in (nameValuePair proxy.name {
-          requires = requires_and_after;
-          after = requires_and_after;
-          serviceConfig = {
-            TimeoutStartSec = mkIf (!cfg.workaround.no-proxy-exec-start-pre) cfg.TimeoutStartSec;
-            ExecStartPre = mkIf (!cfg.workaround.no-proxy-exec-start-pre) [
-              (getExe (writeShellScriptBin "${sliceName}-health-check" ''
-                until ${
-                  if (hasPrefix "/" health-check.ip-socket)
-                  then
-                    (
-                      if (hasInfix "phpfpm" health-check.ip-socket)
-                      then "${cgi-fcgi} -bind -connect ${health-check.ip-socket}"
-                      else "${curl} -sf --unix-socket ${health-check.ip-socket} http://localhost${health-check.path}"
-                    )
-                  else "${curl} -sf ${health-check.ip-socket}${health-check.path}"
-                }; do ${sleep} ${health-check.sleep}; done
-              ''))
-            ];
-            ExecStart = "${systemd-socket-proxyd} --exit-idle-time=${toString exit-idle-time} ${origin.ip-socket}";
-          };
-        })))
+        in (nameValuePair proxy.name (mkMerge [
+          {
+            requires = [socketUnit freezeUnit];
+            after = [socketUnit freezeUnit];
+            serviceConfig = {
+              TimeoutStartSec = mkIf (!cfg.workaround.no-proxy-exec-start-pre) cfg.TimeoutStartSec;
+              ExecStartPre = mkIf (!cfg.workaround.no-proxy-exec-start-pre) [
+                (getExe (writeShellScriptBin "${sliceName}-health-check" ''
+                  until ${
+                    if (hasPrefix "/" health-check.ip-socket)
+                    then
+                      (
+                        if (hasInfix "phpfpm" health-check.ip-socket)
+                        then "${cgi-fcgi} -bind -connect ${health-check.ip-socket}"
+                        else "${curl} -sf --unix-socket ${health-check.ip-socket} http://localhost${health-check.path}"
+                      )
+                    else "${curl} -sf ${health-check.ip-socket}${health-check.path}"
+                  }; do ${sleep} ${health-check.sleep}; done
+                ''))
+              ];
+              ExecStart = "${systemd-socket-proxyd} --exit-idle-time=${toString exit-idle-time} ${origin.ip-socket}";
+            };
+          }
+          (mkIf (!cfg.workaround.no-proxy-ready-unit) {
+            requires = [endpointCfg.readyUnit];
+            after = [endpointCfg.readyUnit];
+          })
+        ]))))
         cfg.endpoints)
     instances;
 
