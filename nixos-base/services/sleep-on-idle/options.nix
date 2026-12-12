@@ -14,6 +14,16 @@ in {
       cfg = innerArgs.config;
     in {
       options = {
+        workaround = {
+          no-proxy-ready-unit = mkOption {
+            type = types.bool;
+            default = true;
+          };
+          no-proxy-exec-start-pre = mkOption {
+            type = types.bool;
+            default = false;
+          };
+        };
         enable = mkOption {
           type = types.bool;
           default = true;
@@ -45,6 +55,9 @@ in {
               netns-id = mkOption {
                 type = types.nullOr types.singleLineStr;
                 default = null;
+              };
+              readyUnit = mkOption {
+                type = types.singleLineStr;
               };
               origin = mkEndpointOpt {
                 cfg = endPointArgs.config.origin;
