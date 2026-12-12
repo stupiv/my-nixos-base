@@ -139,11 +139,6 @@ in {
           type = types.strMatching "^/run/[^/]+/.*[^/]$";
           default = "/run/squid/${name}/${name}.sock";
         };
-        enabled-clients = mkOption {
-          type = types.anything;
-          default = filterAttrs (_: client: client.enable) cfg.clients;
-          readOnly = true;
-        };
         clients = mkOption {
           default = {};
           type = types.attrsOf (types.submodule ({
@@ -225,7 +220,7 @@ in {
               && !(client.netns-cfg.public-egress.ipv6.enable or false);
             message = "myOpt.netns.${client.systemd-socket-proxyd-cfg.netns-id} for myOpt.squid.${name}.clients.${clientName} must not enable direct public egress; outbound HTTPS must use Squid.";
           })
-          cfg.enabled-clients)
+          (filterAttrs (_: client: client.enable) cfg.clients))
         ++ (mapAttrsToList (clientName: client: let
             proxyd = client.systemd-socket-proxyd-cfg;
           in {
@@ -239,7 +234,7 @@ in {
               && proxyd.origin.ip-socket == cfg.unix-socket;
             message = "myOpt.squid.${name}.clients.${clientName} must expose exactly its TCP proxy port and connect to the Squid Unix socket.";
           })
-          cfg.enabled-clients)
+          (filterAttrs (_: client: client.enable) cfg.clients))
       ))
       instances
     );
@@ -338,7 +333,7 @@ in {
             genAttrs client.set-env-vars.systemd-services (_: {
               inherit (client) environment;
             }))
-          cfg.enabled-clients
+          (filterAttrs (_: client: client.enable) cfg.clients)
         ))
         instances
       ))
@@ -349,7 +344,7 @@ in {
           genAttrs client.set-env-vars.oci-containers (_: {
             inherit (client) environment;
           }))
-        cfg.enabled-clients
+        (filterAttrs (_: client: client.enable) cfg.clients)
       ))
       instances
     ));
@@ -360,7 +355,7 @@ in {
             config.environment.variables = client.environment;
           })
         ))
-        cfg.enabled-clients
+        (filterAttrs (_: client: client.enable) cfg.clients)
       ))
       instances
     ));
@@ -378,7 +373,7 @@ in {
             }
           ];
         })
-        cfg.enabled-clients
+        (filterAttrs (_: client: client.enable) cfg.clients)
       ))
       instances
     ));

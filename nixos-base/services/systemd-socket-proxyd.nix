@@ -79,7 +79,8 @@ in {
       })
       instances);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+    myOpt.netns = mkMerge (
+      mapAttrsToList (name: cfg: {
         ${cfg.netns-id} = {
           set-network-namespace = {
             systemd-services = [cfg.proxy.serviceName];
@@ -87,17 +88,18 @@ in {
           };
         };
       })
-      filterAttrs (name: cfg: cfg.netns-id != null)
-      instances);
+      (filterAttrs (name: cfg: cfg.netns-id != null) instances)
+    );
 
-    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
+    myOpt.sleep-on-idle = mkMerge (
+      mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
           set-cgroup-parent = {
             systemd-services = [cfg.proxy.serviceName];
           };
         };
       })
-      filterAttrs (name: cfg: cfg.sleep-on-idle-id != null)
-      instances);
+      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances)
+    );
   };
 }
