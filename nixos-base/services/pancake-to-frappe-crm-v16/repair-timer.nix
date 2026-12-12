@@ -11,9 +11,9 @@ in {
         description = "Periodic Pancake to Frappe CRM v16 repair (${cfg.serviceName})";
         wantedBy = ["timers.target"];
         timerConfig = {
-          OnCalendar = cfg.repair-interval;
-          Persistent = true;
-          RandomizedDelaySec = "30s";
+          OnBootSec = cfg.repair.OnBootSec;
+          OnUnitActiveSec = cfg.repair.OnUnitActiveSec;
+          RandomizedDelaySec = cfg.repair.RandomizedDelaySec;
           Unit = cfg.repairServiceUnit;
         };
       };

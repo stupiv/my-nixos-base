@@ -4,7 +4,7 @@
 
 ## Configuration
 
-The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel ID and credentials are required. `webhook.enable` and `repair.enable` independently control the public webhook and scheduled repair; both default to `true`. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
+The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel ID and credentials are required. `webhook.enable` and `repair.enable` independently control the public webhook and scheduled repair; both default to `true`. Scheduled repairs require `repair.OnBootSec`, `repair.OnUnitActiveSec`, and `repair.RandomizedDelaySec`, with no defaults. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `serviceUnit` and `repairServiceUnit` are generated unit names. The sleep-on-idle proxy checks Rust readiness at `/healthz/readiness`; no separate systemd readiness service is installed. For example:
 
@@ -15,7 +15,11 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   webhook.enable = true;
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
-  repair-interval = "*:0/5";
+  repair = {
+    OnBootSec = "60min";
+    OnUnitActiveSec = "60min";
+    RandomizedDelaySec = "5min";
+  };
   message-to-matrix-id = "pancake-alerts";
   netns-id = "pancake-crm";
   squid-id = "pancake-crm";
