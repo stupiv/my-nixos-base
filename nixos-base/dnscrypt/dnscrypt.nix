@@ -19,6 +19,20 @@ in {
       type = types.lines;
       default = '''';
     };
+    readinessCheck = {
+      enable = mkOption {
+        type = types.bool;
+        default = true;
+      };
+      timeout = mkOption {
+        type = types.ints.positive;
+        default = 60;
+      };
+      retrySleep = mkOption {
+        type = types.ints.positive;
+        default = 1;
+      };
+    };
   };
 
   config = mkIf (cfg.enable) {
@@ -47,6 +61,27 @@ in {
         require_nolog = false;
         require_nofilter = true;
         blocked_names.blocked_names_file = pkgs.writeText "filter.txt" cfg.filter;
+      };
+    };
+
+    systemd.services.dnscrypt-proxy-ready = mkIf cfg.readinessCheck.enable {
+      requires = ["dnscrypt-proxy.service"];
+      after = ["dnscrypt-proxy.service"];
+      wantedBy = ["multi-user.target"];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        TimeoutStartSec = cfg.readinessCheck.timeout + 30;
+        ExecStart = pkgs.writeShellScript "dnscrypt-proxy-ready" ''
+          export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.dig]}:$PATH
+          end=$(($(date +%s) + ${toString cfg.readinessCheck.timeout}))
+          until dig +time=2 +tries=1 @127.0.0.1 example.com >/dev/null 2>&1; do
+            if [ "$(date +%s)" -ge "$end" ]; then
+              exit 1
+            fi
+            sleep ${toString cfg.readinessCheck.retrySleep}
+          done
+        '';
       };
     };
   };
