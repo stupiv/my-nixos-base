@@ -65,18 +65,25 @@ in {
           description = "Enable this one-way Pancake to Frappe CRM synchronization instance.";
           example = true;
         };
-        modules.proxy-compose = mkOption {
-          type = types.anything;
-          description = "Proxy-compose host configuration with a Cloudflare Tunnel publishing the webhook directly.";
-          example = literalExpression ''
-            {
-              hostname = "pancake-sync.example.com";
-              modules.cloudflared = {
-                tunnel-id = "<tunnel-id>";
-                sops.credential.sopsFile = ./secrets/cloudflared.yaml;
-              };
-            }
-          '';
+        modules = {
+          proxy-compose = mkOption {
+            type = types.anything;
+            description = "Proxy-compose host configuration with a Cloudflare Tunnel publishing the webhook directly.";
+            example = literalExpression ''
+              {
+                hostname = "pancake-sync.example.com";
+                modules.cloudflared = {
+                  tunnel-id = "<tunnel-id>";
+                  sops.credential.sopsFile = ./secrets/cloudflared.yaml;
+                };
+              }
+            '';
+          };
+          squid = mkOption {
+            default = {};
+            type = types.anything;
+            description = "Option set merged into the Squid instance that provides egress for this service.";
+          };
         };
         stateDir = mkOption {
           type = types.strMatching "^/var/lib/.+[^/]$";
@@ -125,11 +132,6 @@ in {
           type = types.port;
           description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
           example = 3131;
-        };
-        modules.squid = mkOption {
-          default = {};
-          type = types.anything;
-          description = "Option set merged into the Squid instance that provides egress for this service.";
         };
         sops = {
           pancake-page-id = {
@@ -251,6 +253,11 @@ in {
           description = "Squid instance used for this service's outbound HTTPS.";
           example = "pancake-crm";
         };
+        squid-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.squid.${cfg.squid-id};
+          readOnly = true;
+        };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
           default = name;
@@ -295,7 +302,8 @@ in {
               restartUnits =
                 (optional cfg.webhook.enable cfg.serviceUnit)
                 ++ (optional cfg.repair.enable cfg.repairServiceUnit);
-            }) cfg.sops
+            })
+          cfg.sops
       )
       instances
       ++ mapAttrsToList (_: cfg: let
