@@ -6,7 +6,9 @@
 
 The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel ID and credentials are required. `webhook.enable` and `repair.enable` independently control the public webhook and scheduled repair; both default to `true`. Scheduled repairs require `repair.OnBootSec`, `repair.OnUnitActiveSec`, and `repair.RandomizedDelaySec`, with no defaults. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
-instance name and can be overridden independently. `serviceUnit` and `repairServiceUnit` are generated unit names. The sleep-on-idle proxy checks Rust readiness at `/healthz/readiness`; no separate systemd readiness service is installed. For example:
+instance name and can be overridden independently. `serviceUnit` and `repairServiceUnit` are generated unit names. The sleep-on-idle proxy checks Rust readiness at `/healthz/readiness`; no separate systemd readiness service is installed.
+
+Set the host listener with `modules.squid.port` and the namespace listener with `squid.proxy-port`. Supply the Squid package through `modules.squid.package` or directly on the host’s `myOpt.squid` instance. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
 
 ```nix
 myOpt.pancake-to-frappe-crm-v16.crm = {
@@ -22,13 +24,11 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   };
   message-to-matrix-id = "pancake-alerts";
   netns-id = "pancake-crm";
-  squid-id = "pancake-crm";
+  squid-id = "squid-crm";
   sleep-on-idle-id = "pancake-crm";
   proxy-compose-id = "pancake-crm";
-  squid = {
-    http-port = 3130;
-    proxy-port = 3131;
-  };
+  squid.proxy-port = 3131;
+  modules.squid.port = 3130;
   modules.proxy-compose = {
     hostname = "pancake-sync.example.com";
     modules.cloudflared = {
@@ -84,7 +84,7 @@ reconcile its existing conversation-based Leads.
 
 ## Egress and alerts
 
-The Rust service and repair unit run in a network namespace without direct public egress. Reqwest uses the proxy environment supplied by the Squid module; Squid allows HTTPS CONNECT only to the Pancake and Frappe DNS hostnames derived from the required HTTPS URLs. The unit depends on Squid's egress health check. The configured Message-to-Matrix service receives alerts over its Unix socket when webhook processing or a scheduled repair fails. The notifier authenticates to that socket with a TOTP code generated from the referenced SOPS secret.
+The Rust service and repair unit run in a network namespace without direct public egress. Reqwest uses the proxy environment supplied by the Squid module; Squid allows HTTPS CONNECT only to the Pancake and Frappe DNS hostnames derived from the required HTTPS URLs. Both units wait for Squid’s `readyUnit` before starting. The configured Message-to-Matrix service receives alerts over its Unix socket when webhook processing or a scheduled repair fails. The notifier authenticates to that socket with a TOTP code generated from the referenced SOPS secret.
 
 ## Units and tests
 

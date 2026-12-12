@@ -31,12 +31,10 @@ in {
           room-id = "!room:example.org";
           socket-path = "/run/message-to-matrix-alerts/message-to-matrix.sock";
           netns-id = "alerts";
-          squid-id = "alerts";
           sleep-on-idle-id = "alerts";
-          squid = {
-            http-port = 3128;
-            proxy-port = 3129;
-          };
+          squid-id = "squid-alerts";
+          squid.proxy-port = 3129;
+          modules.squid.port = 3128;
           sops = {
             sopsFile = ./secrets/message-to-matrix.json;
             username-key = "matrix-username";
@@ -66,17 +64,15 @@ in {
           description = "Matrix room ID that receives messages from this service.";
           example = "!room:example.org";
         };
-        squid = {
-          http-port = mkOption {
-            type = types.port;
-            description = "Unique host-side TCP port used by the Squid HTTP listener for this instance.";
-            example = 3128;
-          };
-          proxy-port = mkOption {
-            type = types.port;
-            description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
-            example = 3129;
-          };
+        squid.proxy-port = mkOption {
+          type = types.port;
+          description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+          example = 3129;
+        };
+        modules.squid = mkOption {
+          default = {};
+          type = types.anything;
+          description = "Option set merged into the Squid instance that provides egress for this service.";
         };
         sops = {
           sopsFile = mkOption {
@@ -171,12 +167,11 @@ in {
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
         squid = config.myOpt.squid.${cfg.squid-id};
-        healthCheckUnit = "${squid.health-check.serviceName}.service";
       in {
         ${cfg.serviceName} = {
           wantedBy = ["multi-user.target"];
-          after = [healthCheckUnit];
-          requires = [healthCheckUnit];
+          after = [squid.readyUnit];
+          requires = [squid.readyUnit];
           serviceConfig = {
             ExecStart = utils.escapeSystemdExecArgs [
               "${defaultPackage}/bin/message-to-matrix"
@@ -253,15 +248,17 @@ in {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: let
         host = hostFromUrl cfg.homeserver-url;
       in {
-        ${cfg.squid-id} = {
-          enable = true;
-          package = pkgs.squid;
-          netns-id = cfg.netns-id;
-          sleep-on-idle-id = cfg.sleep-on-idle-id;
-          tcp-to-unix.origin.port = cfg.squid.http-port;
-          unix-to-tcp.proxy.port = cfg.squid.proxy-port;
-          egress-restriction.fqdns = optional (host != null) host;
-        };
+        ${cfg.squid-id} = mkMerge [
+          cfg.modules.squid
+          {
+            enable = true;
+            clients.${name}.modules.systemd-socket-proxyd = {
+              inherit (cfg) netns-id sleep-on-idle-id;
+              proxy.port = cfg.squid.proxy-port;
+            };
+            egress-restriction.fqdns = optional (host != null) host;
+          }
+        ];
       })
       instances);
 

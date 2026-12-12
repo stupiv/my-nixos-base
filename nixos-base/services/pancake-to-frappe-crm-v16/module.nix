@@ -22,10 +22,9 @@ in {
             RandomizedDelaySec = "59sec";
           };
           message-to-matrix-id = "pancake-alerts";
-          squid = {
-            http-port = 3130;
-            proxy-port = 3131;
-          };
+          squid-id = "squid-crm";
+          squid.proxy-port = 3131;
+          modules.squid.port = 3130;
           modules.proxy-compose = {
             hostname = "pancake-sync.example.com";
             modules.cloudflared = {
@@ -122,17 +121,15 @@ in {
           description = "Enabled myOpt.message-to-matrix instance used for webhook and repair failure alerts.";
           example = "pancake-alerts";
         };
-        squid = {
-          http-port = mkOption {
-            type = types.port;
-            description = "Unique host-side TCP port used by this instance's Squid HTTP listener.";
-            example = 3130;
-          };
-          proxy-port = mkOption {
-            type = types.port;
-            description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
-            example = 3131;
-          };
+        squid.proxy-port = mkOption {
+          type = types.port;
+          description = "Loopback TCP port used inside this instance's network namespace to reach Squid.";
+          example = 3131;
+        };
+        modules.squid = mkOption {
+          default = {};
+          type = types.anything;
+          description = "Option set merged into the Squid instance that provides egress for this service.";
         };
         sops = {
           pancake-page-id = {

@@ -175,7 +175,7 @@ in {
                 };
                 set-env-vars = mkOption {
                   type = types.anything;
-                  default = netns-cfg.set-network-namespace;
+                  default = clientCfg.netns-cfg.set-network-namespace;
                   readOnly = true;
                 };
                 environment = {
@@ -215,18 +215,22 @@ in {
         ]
         ++ (mapAttrsToList (clientName: client: {
             assertion =
-              !(config.myOpt.netns.${client.netns-id}.public-egress.ipv4.enable or false)
-              && !(config.myOpt.netns.${client.netns-id}.public-egress.ipv6.enable or false);
-            message = "myOpt.netns.${client.netns-id} for myOpt.squid.${name}.clients.${clientName} must not enable direct public egress; outbound HTTPS must use Squid.";
+              !(client.netns-cfg.public-egress.ipv4.enable or false)
+              && !(client.netns-cfg.public-egress.ipv6.enable or false);
+            message = "myOpt.netns.${client.systemd-socket-proxyd-cfg.netns-id} for myOpt.squid.${name}.clients.${clientName} must not enable direct public egress; outbound HTTPS must use Squid.";
           })
           cfg.clients)
-        ++ (mapAttrsToList (clientName: client: {
+        ++ (mapAttrsToList (clientName: client: let
+            proxyd = client.systemd-socket-proxyd-cfg;
+          in {
             assertion =
-              client.systemd-socket-proxyd-cfg.enable
-              && client.sleep-on-idle-id != ""
-              && client.systemd-socket-proxyd-cfg.proxy.ip-socket == pkgs.myLib.bracketIpv6 "${client.systemd-socket-proxyd-cfg.proxy.host}:${toString client.proxy-port}"
-              && client.systemd-socket-proxyd-cfg.origin.port == null
-              && client.systemd-socket-proxyd-cfg.origin.ip-socket == cfg.unix-socket;
+              proxyd.enable
+              && proxyd.sleep-on-idle-id != null
+              && proxyd.sleep-on-idle-id != ""
+              && proxyd.proxy.port != null
+              && proxyd.proxy.ip-socket == pkgs.myLib.bracketIpv6 "${proxyd.proxy.host}:${toString proxyd.proxy.port}"
+              && proxyd.origin.port == null
+              && proxyd.origin.ip-socket == cfg.unix-socket;
             message = "myOpt.squid.${name}.clients.${clientName} must expose exactly its TCP proxy port and connect to the Squid Unix socket.";
           })
           cfg.clients)))
