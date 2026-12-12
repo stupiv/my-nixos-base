@@ -105,6 +105,11 @@ in {
           type = types.bool;
           default = true;
         };
+        health-check.serviceName = mkOption {
+          type = types.singleLineStr;
+          default = "squid-${name}-health-check";
+          readOnly = true;
+        };
         health-check.timeout = mkOption {
           type = types.ints.positive;
           default = 10 * 60;
@@ -120,6 +125,10 @@ in {
                 echo "No FQDNs are configured for the Squid health check." >&2
                 exit 1
               ''}
+              proxy_args=(--proxy ${escapeShellArg "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}"})
+              if [[ "''${1:-}" == "--via-socket" ]]; then
+                proxy_args=(--proxy http://localhost --unix-socket ${escapeShellArg cfg.unix-socket})
+              fi
               start=$SECONDS
               while true; do
                 pids=()
@@ -128,7 +137,7 @@ in {
                     --silent \
                     --show-error \
                     --noproxy "" \
-                    --proxy ${escapeShellArg "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}"} \
+                    "''${proxy_args[@]}" \
                     --connect-timeout 3 \
                     --max-time 10 \
                     --output /dev/null \
@@ -263,6 +272,12 @@ in {
 
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: {
+        ${cfg.health-check.serviceName}.serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          TimeoutStartSec = "${toString (cfg.health-check.timeout + 15)}s";
+          ExecStart = "${cfg.health-check.command} --via-socket";
+        };
         ${cfg.sleep-on-idle-cfg.endpoints.default.proxy.name}.serviceConfig = {
           ExecStartPre = mkForce cfg.health-check.command;
           TimeoutStartSec = mkForce (cfg.health-check.timeout + 15);
