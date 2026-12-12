@@ -12,10 +12,10 @@ with lib; let
 in {
   systemd.services = mkMerge (mapAttrsToList (name: cfg: let
       credentialPaths = {
-        pancake-page-id = config.sops.secrets.${cfg.sops.credentials.pancake-page-id.key}.path;
-        pancake-page-access-token = config.sops.secrets.${cfg.sops.credentials.pancake-page-access-token.key}.path;
-        frappe-api-key = config.sops.secrets.${cfg.sops.credentials.frappe-api-key.key}.path;
-        frappe-api-secret = config.sops.secrets.${cfg.sops.credentials.frappe-api-secret.key}.path;
+        pancake-page-id = config.sops.secrets.${cfg.sops.pancake-page-id.key}.path;
+        pancake-page-access-token = config.sops.secrets.${cfg.sops.pancake-page-access-token.key}.path;
+        frappe-api-key = config.sops.secrets.${cfg.sops.frappe-api-key.key}.path;
+        frappe-api-secret = config.sops.secrets.${cfg.sops.frappe-api-secret.key}.path;
       };
       matrix = config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
       matrixEnabled = matrix != null && matrix.enable;

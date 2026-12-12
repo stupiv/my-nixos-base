@@ -33,7 +33,7 @@ in {
               sops.credential.sopsFile = ./secrets/cloudflared.yaml;
             };
           };
-          sops.credentials = {
+          sops = {
             sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
             pancake-page-id.key = "pancake-page-id";
             pancake-page-access-token.key = "pancake-page-access-token";
@@ -121,31 +121,46 @@ in {
             example = 3131;
           };
         };
-        sops.credentials = {
-          sopsFile = mkOption {
-            type = types.path;
-            description = "Shared SOPS-encrypted YAML file containing the four credentials as plain-text scalar values.";
-            example = literalExpression "./secrets/pancake-to-frappe-crm-v16.yaml";
+        sops = {
+          pancake-page-id = {
+            sopsFile = mkOption {
+              type = types.path;
+            };
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier and YAML key path for the Pancake page ID.";
+              example = "pancake-page-id";
+            };
           };
-          pancake-page-id.key = mkOption {
-            type = types.singleLineStr;
-            description = "Required sops-nix secret identifier and YAML key path for the Pancake page ID.";
-            example = "pancake-page-id";
+          pancake-page-access-token = {
+            sopsFile = mkOption {
+              type = types.path;
+            };
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier and YAML key path for the Pancake page access token.";
+              example = "pancake-page-access-token";
+            };
           };
-          pancake-page-access-token.key = mkOption {
-            type = types.singleLineStr;
-            description = "Required sops-nix secret identifier and YAML key path for the Pancake page access token.";
-            example = "pancake-page-access-token";
+          frappe-api-key = {
+            sopsFile = mkOption {
+              type = types.path;
+            };
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key.";
+              example = "frappe-api-key";
+            };
           };
-          frappe-api-key.key = mkOption {
-            type = types.singleLineStr;
-            description = "Required sops-nix secret identifier and YAML key path for the Frappe API key.";
-            example = "frappe-api-key";
-          };
-          frappe-api-secret.key = mkOption {
-            type = types.singleLineStr;
-            description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
-            example = "frappe-api-secret";
+          frappe-api-secret = {
+            sopsFile = mkOption {
+              type = types.path;
+            };
+            key = mkOption {
+              type = types.singleLineStr;
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
+              example = "frappe-api-secret";
+            };
           };
         };
         systemd-credential-names = {
@@ -266,11 +281,12 @@ in {
         _: cfg:
           listToAttrs (map (credential:
             nameValuePair credential.key {
-              sopsFile = cfg.sops.credentials.sopsFile;
+              sopsFile = cfg.sops.sopsFile;
               key = credential.key;
-              restartUnits = (optional cfg.webhook.enable cfg.serviceUnit)
+              restartUnits =
+                (optional cfg.webhook.enable cfg.serviceUnit)
                 ++ (optional cfg.repair.enable cfg.repairServiceUnit);
-            }) (attrValues (removeAttrs cfg.sops.credentials ["sopsFile"])))
+            }) cfg.sops)
       )
       instances
       ++ mapAttrsToList (_: cfg: let
@@ -279,7 +295,8 @@ in {
         if matrix == null || !matrix.enable
         then {}
         else {
-          ${matrix.sops.totp-secret-key}.restartUnits = (optional cfg.webhook.enable cfg.serviceUnit)
+          ${matrix.sops.totp-secret-key}.restartUnits =
+            (optional cfg.webhook.enable cfg.serviceUnit)
             ++ (optional cfg.repair.enable cfg.repairServiceUnit);
         })
       instances

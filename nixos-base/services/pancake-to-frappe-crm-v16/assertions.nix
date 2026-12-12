@@ -23,8 +23,7 @@ in {
         matrix = matrixInstance cfg;
         credentialNames = attrValues cfg.systemd-credential-names;
         proxyCompose = config.myOpt.proxy-compose.${cfg.proxy-compose-id} or {};
-        sopsCredentials = attrValues (removeAttrs cfg.sops.credentials ["sopsFile"]);
-        sopsSecretKeys = map (credential: credential.key) sopsCredentials;
+        sopsSecretKeys = map (credential: credential.key) cfg.sops;
       in [
         {
           assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
@@ -60,14 +59,15 @@ in {
         }
         {
           assertion = all (key: key != "") sopsSecretKeys;
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must contain four non-empty sops-nix secret identifiers and YAML key paths.";
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.*.key must contain four non-empty sops-nix secret identifiers and YAML key paths.";
         }
         {
           assertion = matrix == null || !(elem matrix.sops.totp-secret-key sopsSecretKeys);
-          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.credentials.*.key must not reuse the Message-to-Matrix TOTP secret identifier.";
+          message = "myOpt.pancake-to-frappe-crm-v16.${name}.sops.*.key must not reuse the Message-to-Matrix TOTP secret identifier.";
         }
         {
-          assertion = all (credential: builtins.match "^[A-Za-z0-9_.-]+$" credential != null) credentialNames
+          assertion =
+            all (credential: builtins.match "^[A-Za-z0-9_.-]+$" credential != null) credentialNames
             && length (unique credentialNames) == length credentialNames;
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.systemd-credential-names must contain unique systemd credential file names without path separators.";
         }
@@ -81,10 +81,9 @@ in {
       instances
       ++ [
         {
-          assertion =
-            let
-              allSopsSecretKeys = flatten (mapAttrsToList (_: cfg: map (credential: credential.key) (attrValues (removeAttrs cfg.sops.credentials ["sopsFile"]))) instances);
-            in
+          assertion = let
+            allSopsSecretKeys = flatten (mapAttrsToList (_: cfg: map (credential: credential.key) cfg.sops) instances);
+          in
             length (unique allSopsSecretKeys) == length allSopsSecretKeys;
           message = "Each enabled myOpt.pancake-to-frappe-crm-v16 instance must use globally unique sops-nix secret identifiers.";
         }
