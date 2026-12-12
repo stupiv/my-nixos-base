@@ -18,7 +18,7 @@ in {
               inherit (cfg) netns-id sleep-on-idle-id;
               proxy.port = cfg.squid.proxy-port;
             };
-            egress-restriction.fqdns = unique [
+            egress-restriction.fqdns = [
               (hostFromUrl cfg.pancake-url)
               (hostFromUrl cfg.frappe-url)
             ];
@@ -32,7 +32,8 @@ in {
           enable = true;
           ipv4.disable = false;
           set-network-namespace = {
-            systemd-services = (optional cfg.webhook.enable cfg.serviceName)
+            systemd-services =
+              (optional cfg.webhook.enable cfg.serviceName)
               ++ (optional cfg.repair.enable cfg.repairServiceName);
             systemd-sockets = [];
             oci-containers = [];
@@ -42,23 +43,16 @@ in {
       })
       instances);
 
-    systemd.services = mkMerge (mapAttrsToList (_: cfg: let
-        squid = config.myOpt.squid.${cfg.squid-id};
-      in
-        (optionalAttrs cfg.webhook.enable {
-          ${cfg.serviceName} = {
-            requires = [squid.readyUnit];
-            after = [squid.readyUnit];
-          };
-        })
-        // (optionalAttrs cfg.repair.enable {
-          ${cfg.repairServiceName} = {
-            requires = [squid.readyUnit];
-            after = [squid.readyUnit];
-            wants = ["network-online.target"];
-          };
-        })
-      )
+    systemd.services = mkMerge (mapAttrsToList (_: cfg: {
+        ${cfg.serviceName} = mkIf (cfg.webhook.enable) {
+          requires = [cfg.squid-cfg.readyUnit];
+          after = [cfg.squid-cfg.readyUnit];
+        };
+        ${cfg.repairServiceName} = mkIf (cfg.repair.enable) {
+          requires = [cfg.squid-cfg.readyUnit];
+          after = [cfg.squid-cfg.readyUnit];
+        };
+      })
       instances);
   };
 }
