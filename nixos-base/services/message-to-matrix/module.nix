@@ -256,7 +256,7 @@ in {
               inherit (cfg) netns-id sleep-on-idle-id;
               proxy.port = cfg.squid.proxy-port;
             };
-            egress-restriction.fqdns = optional (host != null) host;
+            egress-restriction.fqdns = [host];
           }
         ];
       })
