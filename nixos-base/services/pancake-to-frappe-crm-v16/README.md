@@ -8,7 +8,7 @@ The Frappe URL, service settings, one shared SOPS credential file, and Cloudflar
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `serviceUnit` and `repairServiceUnit` are generated unit names. The sleep-on-idle proxy checks Rust readiness at `/healthz/readiness`; no separate systemd readiness service is installed.
 
-Set the host listener with `modules.squid.port` and the namespace listener with `modules.squid.clients.<instance>.modules.systemd-socket-proxyd.proxy.port`. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
+Set the host listener with `modules.squid.port` and the namespace listener with `squid.proxy-port`. Supply the Squid package through `modules.squid.package` or directly on the host’s `myOpt.squid` instance. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
 
 ```nix
 myOpt.pancake-to-frappe-crm-v16.crm = {
@@ -27,10 +27,8 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   squid-id = "squid-crm";
   sleep-on-idle-id = "pancake-crm";
   proxy-compose-id = "pancake-crm";
-  modules.squid = {
-    port = 3130;
-    clients.crm.modules.systemd-socket-proxyd.proxy.port = 3131;
-  };
+  squid.proxy-port = 3131;
+  modules.squid.port = 3130;
   modules.proxy-compose = {
     hostname = "pancake-sync.example.com";
     modules.cloudflared = {

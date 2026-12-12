@@ -14,9 +14,9 @@ in {
           cfg.modules.squid
           {
             enable = true;
-            package = mkDefault pkgs.squid;
             clients.${name}.modules.systemd-socket-proxyd = {
               inherit (cfg) netns-id sleep-on-idle-id;
+              proxy.port = cfg.squid.proxy-port;
             };
             egress-restriction.fqdns = unique (filter (host: host != null) [
               (hostFromUrl cfg.pancake-url)

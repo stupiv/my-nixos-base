@@ -6,7 +6,7 @@
 
 Each instance requires `enable`, `homeserver-url`, `room-id`, `socket-path`, unique Squid listener ports, and SOPS credential names. The `netns-id`, `squid-id`, and `sleep-on-idle-id` identifiers default to the instance name and can be overridden independently. `readyServiceName` configures the readiness unit and defaults to `${cfg.serviceName}-ready`; `serviceUnit` is a read-only generated option.
 
-Set the host listener with `modules.squid.port` and the namespace listener with `modules.squid.clients.<instance>.modules.systemd-socket-proxyd.proxy.port`. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
+Set the host listener with `modules.squid.port` and the namespace listener with `squid.proxy-port`. Supply the Squid package through `modules.squid.package` or directly on the host’s `myOpt.squid` instance. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
 
 ```nix
 myOpt.message-to-matrix.alerts = {
@@ -17,10 +17,8 @@ myOpt.message-to-matrix.alerts = {
   sleep-on-idle-id = "alerts";
   netns-id = "alerts";
   squid-id = "squid-alerts";
-  modules.squid = {
-    port = 3128;
-    clients.alerts.modules.systemd-socket-proxyd.proxy.port = 3129;
-  };
+  squid.proxy-port = 3129;
+  modules.squid.port = 3128;
   sops = {
     sopsFile = ./secrets/message-to-matrix.json;
     username-key = "matrix-username";
