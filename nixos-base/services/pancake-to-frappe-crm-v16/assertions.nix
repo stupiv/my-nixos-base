@@ -15,6 +15,7 @@ with lib; let
       else removeSuffix "." (toLower host);
   in
     normalizedHost != null && normalizedHost != "localhost" && builtins.match ".*[A-Za-z].*" host != null;
+  secretKeys = cfg: mapAttrsToList (_: credential: credential.key) cfg.sops;
   matrixInstance = cfg:
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
@@ -23,7 +24,7 @@ in {
         matrix = matrixInstance cfg;
         credentialNames = attrValues cfg.systemd-credential-names;
         proxyCompose = config.myOpt.proxy-compose.${cfg.proxy-compose-id} or {};
-        sopsSecretKeys = map (credential: credential.key) cfg.sops;
+        sopsSecretKeys = secretKeys cfg;
       in [
         {
           assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
@@ -82,7 +83,7 @@ in {
       ++ [
         {
           assertion = let
-            allSopsSecretKeys = flatten (mapAttrsToList (_: cfg: map (credential: credential.key) cfg.sops) instances);
+            allSopsSecretKeys = concatMap secretKeys (attrValues instances);
           in
             length (unique allSopsSecretKeys) == length allSopsSecretKeys;
           message = "Each enabled myOpt.pancake-to-frappe-crm-v16 instance must use globally unique sops-nix secret identifiers.";

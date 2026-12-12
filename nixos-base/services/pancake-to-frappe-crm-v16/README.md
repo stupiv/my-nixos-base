@@ -36,19 +36,32 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
       sops.credential.sopsFile = ./secrets/cloudflared.yaml;
     };
   };
-  sops.credentials = {
+  sops = let
     sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
-    pancake-page-id.key = "pancake-page-id";
-    pancake-page-access-token.key = "pancake-page-access-token";
-    frappe-api-key.key = "frappe-api-key";
-    frappe-api-secret.key = "frappe-api-secret";
+  in {
+    pancake-page-id = {
+      inherit sopsFile;
+      key = "pancake-page-id";
+    };
+    pancake-page-access-token = {
+      inherit sopsFile;
+      key = "pancake-page-access-token";
+    };
+    frappe-api-key = {
+      inherit sopsFile;
+      key = "frappe-api-key";
+    };
+    frappe-api-secret = {
+      inherit sopsFile;
+      key = "frappe-api-secret";
+    };
   };
 };
 ```
 
 Configure the hostname in the existing Cloudflare Tunnel so it points to this instance. The module adds the hostname ingress to the tunnel and targets the sleep-on-idle Unix socket directly; it does not configure DNS or use Caddy or Terraform.
 
-Configure the named `myOpt.message-to-matrix` instance separately. `sops.credentials.sopsFile` is the one shared SOPS YAML file. Each credential's required `key` is both its sops-nix secret identifier and the YAML key path to extract; it has no default and must be globally unique across enabled Pancake instances. The YAML file holds four scalar string values, not a JSON object. sops-nix extracts each scalar into its own decrypted file, which is then loaded as a separate plain-text systemd credential. No `binary` format override is used. Keep the encrypted file private and do not commit decrypted credentials.
+Configure the named `myOpt.message-to-matrix` instance separately. Each `sops.<credential>.sopsFile` points to an encrypted YAML file. The example shares one file across all four credentials. Each credential's required `key` is both its sops-nix secret identifier and the YAML key path to extract; it has no default and must be globally unique across enabled Pancake instances. The YAML file holds four scalar string values, not a JSON object. sops-nix extracts each scalar into its own decrypted file, which is then loaded as a separate plain-text systemd credential. No `binary` format override is used. Keep the encrypted file private and do not commit decrypted credentials.
 
 The webhook and repair units load the four API files using systemd `LoadCredential`; credentials are not passed through environment variables. The Rust service reads and validates each credential independently. The `systemd-credential-names` options configure the names visible below `%d`; their defaults are `pancake-page-id`, `pancake-page-access-token`, `frappe-api-key`, `frappe-api-secret`, and `matrix-totp-secret`. Override an individual name with an assignment such as `systemd-credential-names.pancake-page-id = "page-id"`. Reqwest URL path segments encode the Pancake page ID, Frappe doctype, and record name separately. The webhook allowlist uses the read-only default described above. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
 conversation ID or a phone number. Conversations from the same customer
