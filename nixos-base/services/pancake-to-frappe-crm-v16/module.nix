@@ -33,12 +33,25 @@ in {
               sops.credential.sopsFile = ./secrets/cloudflared.yaml;
             };
           };
-          sops = {
+          sops = let
             sopsFile = ./secrets/pancake-to-frappe-crm-v16.yaml;
-            pancake-page-id.key = "pancake-page-id";
-            pancake-page-access-token.key = "pancake-page-access-token";
-            frappe-api-key.key = "frappe-api-key";
-            frappe-api-secret.key = "frappe-api-secret";
+          in {
+            pancake-page-id = {
+              inherit sopsFile;
+              key = "pancake-page-id";
+            };
+            pancake-page-access-token = {
+              inherit sopsFile;
+              key = "pancake-page-access-token";
+            };
+            frappe-api-key = {
+              inherit sopsFile;
+              key = "frappe-api-key";
+            };
+            frappe-api-secret = {
+              inherit sopsFile;
+              key = "frappe-api-secret";
+            };
           };
         };
       }
@@ -279,14 +292,13 @@ in {
     sops.secrets = mkMerge (
       mapAttrsToList (
         _: cfg:
-          listToAttrs (map (credential:
+          mapAttrs' (_: credential:
             nameValuePair credential.key {
-              sopsFile = cfg.sops.sopsFile;
-              key = credential.key;
+              inherit (credential) sopsFile key;
               restartUnits =
                 (optional cfg.webhook.enable cfg.serviceUnit)
                 ++ (optional cfg.repair.enable cfg.repairServiceUnit);
-            }) cfg.sops)
+            }) cfg.sops
       )
       instances
       ++ mapAttrsToList (_: cfg: let
