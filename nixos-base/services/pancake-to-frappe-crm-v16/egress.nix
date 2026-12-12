@@ -13,10 +13,12 @@ in {
         ${cfg.squid-id} = {
           enable = true;
           package = pkgs.squid;
-          netns-id = cfg.netns-id;
-          sleep-on-idle-id = cfg.sleep-on-idle-id;
-          tcp-to-unix.origin.port = cfg.squid.http-port;
-          unix-to-tcp.proxy.port = cfg.squid.proxy-port;
+          sleep-on-idle-id = "squid-${cfg.squid-id}";
+          port = cfg.squid.http-port;
+          clients.${name}.modules.systemd-socket-proxyd = {
+            inherit (cfg) netns-id sleep-on-idle-id;
+            proxy.port = cfg.squid.proxy-port;
+          };
           egress-restriction.fqdns = unique (filter (host: host != null) [
             (hostFromUrl cfg.pancake-url)
             (hostFromUrl cfg.frappe-url)
@@ -42,18 +44,17 @@ in {
 
     systemd.services = mkMerge (mapAttrsToList (_: cfg: let
         squid = config.myOpt.squid.${cfg.squid-id};
-        healthCheckUnit = "${squid.health-check.serviceName}.service";
       in
         (optionalAttrs cfg.webhook.enable {
           ${cfg.serviceName} = {
-            requires = [healthCheckUnit];
-            after = [healthCheckUnit];
+            requires = [squid.readyUnit];
+            after = [squid.readyUnit];
           };
         })
         // (optionalAttrs cfg.repair.enable {
           ${cfg.repairServiceName} = {
-            requires = [healthCheckUnit];
-            after = [healthCheckUnit];
+            requires = [squid.readyUnit];
+            after = [squid.readyUnit];
             wants = ["network-online.target"];
           };
         })

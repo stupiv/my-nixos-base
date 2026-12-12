@@ -13,7 +13,10 @@ in {
           cfg.modules.squid
           {
             enable = true;
-            inherit (cfg) netns-id sleep-on-idle-id;
+            sleep-on-idle-id = mkDefault "squid-${name}";
+            clients.default.modules.systemd-socket-proxyd = {
+              inherit (cfg) netns-id sleep-on-idle-id;
+            };
             egress-restriction.fqdns = optionals cfg.allow-egress.exchange-rate [
               "api.frankfurter.app"
               "cdn.jsdelivr.net"

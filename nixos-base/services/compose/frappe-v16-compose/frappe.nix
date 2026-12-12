@@ -234,13 +234,13 @@ in {
       })
       instances
       ++ mapAttrsToList (name: cfg: let
-        squidHealthCheckUnit = "${outerCfg.myOpt.squid.${name}.health-check.serviceName}.service";
+        squidReadyUnit = outerCfg.myOpt.squid.${name}.readyUnit;
       in
         genAttrs
           (map (containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName) cfg.oci-containers)
           (_: {
-            requires = [squidHealthCheckUnit];
-            after = [squidHealthCheckUnit];
+            requires = [squidReadyUnit];
+            after = [squidReadyUnit];
           })
       ) instances
     );

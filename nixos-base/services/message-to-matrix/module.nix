@@ -171,12 +171,11 @@ in {
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
         squid = config.myOpt.squid.${cfg.squid-id};
-        healthCheckUnit = "${squid.health-check.serviceName}.service";
       in {
         ${cfg.serviceName} = {
           wantedBy = ["multi-user.target"];
-          after = [healthCheckUnit];
-          requires = [healthCheckUnit];
+          after = [squid.readyUnit];
+          requires = [squid.readyUnit];
           serviceConfig = {
             ExecStart = utils.escapeSystemdExecArgs [
               "${defaultPackage}/bin/message-to-matrix"
@@ -256,10 +255,12 @@ in {
         ${cfg.squid-id} = {
           enable = true;
           package = pkgs.squid;
-          netns-id = cfg.netns-id;
-          sleep-on-idle-id = cfg.sleep-on-idle-id;
-          tcp-to-unix.origin.port = cfg.squid.http-port;
-          unix-to-tcp.proxy.port = cfg.squid.proxy-port;
+          sleep-on-idle-id = "squid-${cfg.squid-id}";
+          port = cfg.squid.http-port;
+          clients.${name}.modules.systemd-socket-proxyd = {
+            inherit (cfg) netns-id sleep-on-idle-id;
+            proxy.port = cfg.squid.proxy-port;
+          };
           egress-restriction.fqdns = optional (host != null) host;
         };
       })
