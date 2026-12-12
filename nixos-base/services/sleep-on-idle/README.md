@@ -23,7 +23,7 @@ myOpt.sleep-on-idle.demo = {
 
 The endpoint's proxy socket is generated automatically under `/run/sleep-on-idle/` unless overridden. `health-check.path` and the three cgroup-membership lists must be configured. The idle timeout defaults to 300 seconds and the proxy startup timeout defaults to 30 seconds.
 
-For OCI containers and NixOS containers, list the container names in the corresponding `set-cgroup-parent` field. OCI containers also receive a `--cgroup-parent` option. Set `endpoints.<name>.netns-id` to place that endpoint's activation socket and proxy service in a network namespace.
+For OCI containers and NixOS containers, list the container names in the corresponding `set-cgroup-parent` field. OCI containers also receive a `--cgroup-parent` option. Set `endpoints.<name>.netns-id` to place that endpoint's activation socket and proxy service in a network namespace. Endpoints sharing a namespace contribute their sockets and proxy services to the same namespace configuration.
 
 ## Lifecycle
 
