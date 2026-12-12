@@ -89,7 +89,7 @@ in {
         health-check =
           (mkEndpointOpt {
             cfg = cfg.health-check;
-            default-ip-socket = cfg.endpoints.default.origin.ip-socket;
+            default-ip-socket = cfg.endpoints.default.origin.ip-socket or "";
             ipv6-brackets = true; # curl URL: brackets required
           })
           // {
