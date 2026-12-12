@@ -61,14 +61,9 @@ in {
       instances;
 
     systemd.services =
-      mapAttrs' (name: cfg: (nameValuePair "cloudflared-tunnel-${cfg.tunnel-id}" (let
-        dnscryptService =
-          if (config.myOpt.dnscrypt.enable && config.myOpt.dnscrypt.readinessCheck.enable)
-          then "dnscrypt-proxy-ready.service"
-          else "dnscrypt-proxy.service";
-      in {
-        requires = [dnscryptService];
-        after = [dnscryptService];
+      mapAttrs' (name: cfg: (nameValuePair "cloudflared-tunnel-${cfg.tunnel-id}" {
+        requires = ["dnscrypt-proxy-ready.service"];
+        after = ["dnscrypt-proxy-ready.service"];
         unitConfig = {
           StartLimitIntervalSec = "10";
           StartLimitBurst = "5";
@@ -79,7 +74,7 @@ in {
           RestartSteps = "10";
           RestartSec = "1";
         };
-      })))
+      }))
       instances;
   };
 }

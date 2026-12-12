@@ -20,13 +20,9 @@ in {
       default = '''';
     };
     readinessCheck = {
-      enable = mkOption {
-        type = types.bool;
-        default = true;
-      };
       timeout = mkOption {
         type = types.ints.positive;
-        default = 60;
+        default = 5;
       };
       retrySleep = mkOption {
         type = types.ints.positive;
@@ -64,23 +60,24 @@ in {
       };
     };
 
-    systemd.services.dnscrypt-proxy-ready = mkIf cfg.readinessCheck.enable {
+    systemd.services.dnscrypt-proxy-ready = {
       requires = ["dnscrypt-proxy.service"];
       after = ["dnscrypt-proxy.service"];
       wantedBy = ["multi-user.target"];
+      path = [pkgs.dig];
+      unitConfig = {
+        StartLimitIntervalSec = 0;
+      };
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        TimeoutStartSec = cfg.readinessCheck.timeout + 30;
+        Restart = "on-failure";
+        RestartSec = cfg.readinessCheck.retrySleep;
+        RestartSteps = 5;
+        RestartMaxDelaySec = 30;
+        TimeoutStartSec = cfg.readinessCheck.timeout;
         ExecStart = pkgs.writeShellScript "dnscrypt-proxy-ready" ''
-          export PATH=${lib.makeBinPath [pkgs.coreutils pkgs.dig]}:$PATH
-          end=$(($(date +%s) + ${toString cfg.readinessCheck.timeout}))
-          until dig +time=2 +tries=1 @127.0.0.1 example.com >/dev/null 2>&1; do
-            if [ "$(date +%s)" -ge "$end" ]; then
-              exit 1
-            fi
-            sleep ${toString cfg.readinessCheck.retrySleep}
-          done
+          dig +short +time=2 +tries=1 example.com @127.0.0.1 >/dev/null 2>&1 || dig +short +time=2 +tries=1 example.com @::1 >/dev/null 2>&1
         '';
       };
     };
