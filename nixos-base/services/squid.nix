@@ -8,6 +8,18 @@ with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.squid;
   dnscrypt-cfg = outerCfg.myOpt.dnscrypt;
+  clientProxydCfg = client: outerCfg.myOpt.systemd-socket-proxyd.${client.systemd-socket-proxyd-id};
+  clientNetnsCfg = client: let
+    proxyd = clientProxydCfg client;
+  in outerCfg.myOpt.netns.${proxyd.netns-id};
+  clientSetEnvVars = client: (clientNetnsCfg client).set-network-namespace;
+  clientEnvironment = client: let
+    proxyd = clientProxydCfg client;
+  in {
+    HTTP_PROXY = "http://${proxyd.proxy.ip-socket}";
+    HTTPS_PROXY = "http://${proxyd.proxy.ip-socket}";
+    NO_PROXY = "localhost,127.0.0.1,::1";
+  };
   configFiles = mapAttrs (name: cfg: let
     text = ''
       cache_log stdio:/var/log/squid-${name}/cache.log
@@ -168,37 +180,6 @@ in {
                   type = types.singleLineStr;
                   default = "${squidName}-${clientName}";
                 };
-                systemd-socket-proxyd-cfg = mkOption {
-                  type = types.anything;
-                  default = outerCfg.myOpt.systemd-socket-proxyd.${clientCfg.systemd-socket-proxyd-id};
-                  readOnly = true;
-                };
-                netns-cfg = mkOption {
-                  type = types.anything;
-                  default = outerCfg.myOpt.netns.${clientCfg.systemd-socket-proxyd-cfg.netns-id};
-                  readOnly = true;
-                };
-                set-env-vars = mkOption {
-                  type = types.anything;
-                  default = clientCfg.netns-cfg.set-network-namespace;
-                  readOnly = true;
-                };
-                environment = {
-                  HTTP_PROXY = mkOption {
-                    type = types.strMatching "^http.+[^/]$";
-                    default = "http://${clientCfg.systemd-socket-proxyd-cfg.proxy.ip-socket}";
-                    readOnly = true;
-                  };
-                  HTTPS_PROXY = mkOption {
-                    type = types.strMatching "^http.+[^/]$";
-                    default = clientCfg.environment.HTTP_PROXY;
-                    readOnly = true;
-                  };
-                  NO_PROXY = mkOption {
-                    type = types.singleLineStr;
-                    default = "localhost,127.0.0.1,::1";
-                  };
-                };
               };
             }));
         };
@@ -219,15 +200,18 @@ in {
             message = "myOpt.squid.${name}.egress-restriction.fqdns must be non-empty when myOpt.squid.${name}.egress-restriction.enable is true";
           }
         ]
-        ++ (mapAttrsToList (clientName: client: {
+        ++ (mapAttrsToList (clientName: client: let
+            proxyd = clientProxydCfg client;
+            netns = clientNetnsCfg client;
+          in {
             assertion =
-              !(client.netns-cfg.public-egress.ipv4.enable or false)
-              && !(client.netns-cfg.public-egress.ipv6.enable or false);
-            message = "myOpt.netns.${client.systemd-socket-proxyd-cfg.netns-id} for myOpt.squid.${name}.clients.${clientName} must not enable direct public egress; outbound HTTPS must use Squid.";
+              !(netns.public-egress.ipv4.enable or false)
+              && !(netns.public-egress.ipv6.enable or false);
+            message = "myOpt.netns.${proxyd.netns-id} for myOpt.squid.${name}.clients.${clientName} must not enable direct public egress; outbound HTTPS must use Squid.";
           })
           cfg.enabled-clients)
         ++ (mapAttrsToList (clientName: client: let
-            proxyd = client.systemd-socket-proxyd-cfg;
+            proxyd = clientProxydCfg client;
           in {
             assertion =
               proxyd.enable
@@ -335,8 +319,8 @@ in {
       ++ (concatLists (
         mapAttrsToList (_: cfg: (
           mapAttrsToList (_: client:
-            genAttrs client.set-env-vars.systemd-services (_: {
-              inherit (client) environment;
+            genAttrs (clientSetEnvVars client).systemd-services (_: {
+              environment = clientEnvironment client;
             }))
           cfg.enabled-clients
         ))
@@ -346,8 +330,8 @@ in {
     virtualisation.oci-containers.containers = mkMerge (concatLists (
       mapAttrsToList (_: cfg: (
         mapAttrsToList (_: client:
-          genAttrs client.set-env-vars.oci-containers (_: {
-            inherit (client) environment;
+          genAttrs (clientSetEnvVars client).oci-containers (_: {
+            environment = clientEnvironment client;
           }))
         cfg.enabled-clients
       ))
@@ -356,8 +340,8 @@ in {
     containers = mkMerge (concatLists (
       mapAttrsToList (_: cfg: (
         mapAttrsToList (_: client: (
-          genAttrs client.set-env-vars.nixos-containers (_: {
-            config.environment.variables = client.environment;
+          genAttrs (clientSetEnvVars client).nixos-containers (_: {
+            config.environment.variables = clientEnvironment client;
           })
         ))
         cfg.enabled-clients
