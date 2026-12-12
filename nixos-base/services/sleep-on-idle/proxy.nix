@@ -20,7 +20,7 @@ in {
         (mkMerge (mapAttrsToList (_: endpointCfg: let
           inherit (endpointCfg) proxy origin;
           socketUnit = "${proxy.name}.socket";
-          requires_and_after = [socketUnit freezeUnit] ++ (optional (!cfg.workaround.no-proxy-ready-unit) endpointCfg.readyUnit);
+          requires_and_after = [socketUnit freezeUnit] ++ (optionals (!cfg.workaround.no-proxy-ready-units) endpointCfg.readyUnits);
         in {
           ${proxy.name} = {
             requires = requires_and_after;

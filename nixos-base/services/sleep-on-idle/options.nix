@@ -15,7 +15,7 @@ in {
     in {
       options = {
         workaround = {
-          no-proxy-ready-unit = mkOption {
+          no-proxy-ready-units = mkOption {
             type = types.bool;
             default = true;
           };
@@ -56,8 +56,8 @@ in {
                 type = types.nullOr types.singleLineStr;
                 default = null;
               };
-              readyUnit = mkOption {
-                type = types.singleLineStr;
+              readyUnits = mkOption {
+                type = types.listOf types.singleLineStr;
               };
               origin = mkEndpointOpt {
                 cfg = endPointArgs.config.origin;

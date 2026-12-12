@@ -382,10 +382,10 @@ in {
         ${cfg.sleep-on-idle-id} = {
           workaround = {
             no-proxy-exec-start-pre = true;
-            no-proxy-ready-unit = false;
+            no-proxy-ready-units = false;
           };
           endpoints.default = {
-            inherit (cfg) readyUnit;
+            readyUnits = [cfg.readyUnit];
             origin = {inherit (cfg) host port;};
             proxy.ip-socket = cfg.unix-socket;
           };
