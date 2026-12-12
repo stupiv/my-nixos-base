@@ -85,6 +85,10 @@ in {
             example = {};
           };
         };
+        squid-id = mkOption {
+          type = types.anything;
+          default = name;
+        };
         proxy-compose-id = mkOption {
           type = types.anything;
           default = name;

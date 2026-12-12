@@ -9,11 +9,11 @@ with lib; let
 in {
   config = mkIf (instances != {}) {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${name} = mkMerge [
+        ${cfg.squid-id} = mkMerge [
           cfg.modules.squid
           {
             enable = true;
-            clients.default.modules.systemd-socket-proxyd = {
+            clients.${name}.modules.systemd-socket-proxyd = {
               inherit (cfg) netns-id sleep-on-idle-id;
               proxy.port = cfg.squid.proxy-port;
             };
