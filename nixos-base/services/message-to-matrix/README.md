@@ -4,7 +4,9 @@
 
 ## Configuration
 
-Each instance requires `enable`, `homeserver-url`, `room-id`, `socket-path`, unique Squid listener ports, and SOPS credential names. The `netns-id`, `squid-id`, and `sleep-on-idle-id` identifiers default to the instance name and can be overridden independently. `readyServiceName` configures the readiness unit and defaults to `${cfg.serviceName}-ready`; `serviceUnit` is a read-only generated option. For example:
+Each instance requires `enable`, `homeserver-url`, `room-id`, `socket-path`, unique Squid listener ports, and SOPS credential names. The `netns-id`, `squid-id`, and `sleep-on-idle-id` identifiers default to the instance name and can be overridden independently. `readyServiceName` configures the readiness unit and defaults to `${cfg.serviceName}-ready`; `serviceUnit` is a read-only generated option.
+
+Set the host listener with `modules.squid.port` and the namespace listener with `modules.squid.clients.<instance>.modules.systemd-socket-proxyd.proxy.port`. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
 
 ```nix
 myOpt.message-to-matrix.alerts = {
@@ -14,10 +16,10 @@ myOpt.message-to-matrix.alerts = {
   socket-path = "/run/message-to-matrix-alerts/message-to-matrix.sock";
   sleep-on-idle-id = "alerts";
   netns-id = "alerts";
-  squid-id = "alerts";
-  squid = {
-    http-port = 3128;
-    proxy-port = 3129;
+  squid-id = "squid-alerts";
+  modules.squid = {
+    port = 3128;
+    clients.alerts.modules.systemd-socket-proxyd.proxy.port = 3129;
   };
   sops = {
     sopsFile = ./secrets/message-to-matrix.json;
@@ -28,7 +30,7 @@ myOpt.message-to-matrix.alerts = {
 };
 ```
 
-The URL must use HTTPS on port 443 with a DNS hostname. The service runs in a network namespace without direct public egress and sends HTTPS through Squid, whose egress ACL allows only the configured homeserver hostname. The generated Squid health check must succeed before the service starts.
+The URL must use HTTPS on port 443 with a DNS hostname. The service runs in a network namespace without direct public egress and sends HTTPS through Squid, whose egress ACL allows only the configured homeserver hostname. The service waits for Squid’s `readyUnit` before starting.
 
 ## Authentication and credentials
 
