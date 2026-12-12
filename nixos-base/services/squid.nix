@@ -65,7 +65,7 @@ in {
         };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
-          default = name;
+          default = "squid-${name}";
         };
         sleep-on-idle-cfg = mkOption {
           type = types.anything;
