@@ -158,13 +158,7 @@ in {
         };
         clients = mkOption {
           default = {};
-          type = types.attrsOf (types.submodule ({
-              name,
-              config,
-              ...
-            } @ clientArgs: let
-              clientName = clientArgs.name;
-            in {
+          type = types.attrsOf (types.submodule ({name, ...}: {
               options = {
                 enable = mkOption {
                   type = types.bool;
@@ -177,7 +171,7 @@ in {
                 };
                 systemd-socket-proxyd-id = mkOption {
                   type = types.singleLineStr;
-                  default = "${squidName}-${clientName}";
+                  default = "${squidName}-${name}";
                 };
                 environment.NO_PROXY = mkOption {
                   type = types.singleLineStr;
