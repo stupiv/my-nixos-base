@@ -383,10 +383,7 @@ in {
             origin = {inherit (cfg) host port;};
             proxy.ip-socket = cfg.unix-socket;
           };
-          set-cgroup-parent.systemd-services = [
-            cfg.serviceName
-            cfg.readyServiceName
-          ];
+          set-cgroup-parent.systemd-services = [cfg.serviceName];
         };
       })
       instances);
