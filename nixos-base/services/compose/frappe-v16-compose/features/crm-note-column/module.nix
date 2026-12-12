@@ -4,12 +4,11 @@
   ...
 }:
 with lib; let
-  instances = filterAttrs (_: cfg: cfg.enable) config.myOpt.frappe-v16-compose;
+  instances = filterAttrs (_: cfg: cfg.enable && (cfg.features.crm-note-column or false)) config.myOpt.frappe-v16-compose;
 in {
   config = mkIf (instances != {}) {
     assertions = mapAttrsToList (name: cfg: {
-      assertion = !(cfg.features.crm-note-column or false)
-        || (cfg.crm-note-column-label != null && cfg.crm-note-column-label != "");
+      assertion = cfg.crm-note-column-label != null && cfg.crm-note-column-label != "";
       message = "myOpt.frappe-v16-compose.${name}.crm-note-column-label must be explicitly set when features.crm-note-column is enabled.";
     }) instances;
 
@@ -23,11 +22,9 @@ in {
         ];
         environment = {
           PYTHONPATH = "/opt";
-          CRM_NOTE_COLUMN_ENABLED =
-            if (cfg.features.crm-note-column or false) then "1" else "0";
+          CRM_NOTE_COLUMN_ENABLED = "1";
           CRM_NOTE_COLUMN_FIELDNAME = cfg.crm-note-column-fieldname;
-          CRM_NOTE_COLUMN_LABEL =
-            if cfg.crm-note-column-label == null then "" else cfg.crm-note-column-label;
+          CRM_NOTE_COLUMN_LABEL = cfg.crm-note-column-label;
         };
       };
     }) instances);
