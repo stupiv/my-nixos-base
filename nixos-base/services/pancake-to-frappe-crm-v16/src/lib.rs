@@ -742,6 +742,10 @@ fn queue_retry_due(attempt: u32) -> u64 {
 }
 
 fn retryable_queue_error(error: &str) -> bool {
+    if error.starts_with("Pancake API returned success=false") {
+        return true;
+    }
+
     let status = error
         .rsplit_once("HTTP ")
         .and_then(|(_, value)| value.get(..3))
@@ -755,7 +759,6 @@ fn retryable_queue_error(error: &str) -> bool {
                 | "remote HTTP request failed after retries"
                 | "could not read the remote HTTP response"
                 | "remote response was invalid JSON"
-                | "Pancake API returned success=false"
         ),
     }
 }
@@ -888,10 +891,33 @@ async fn run_queue_worker(
 }
 
 fn check_pancake_success(response: &Value) -> Result<(), String> {
-    if response.get("success") == Some(&Value::Bool(false)) {
-        Err("Pancake API returned success=false".to_owned())
+    if response.get("success") != Some(&Value::Bool(false)) {
+        return Ok(());
+    }
+
+    let details = [
+        "message",
+        "error",
+        "error_code",
+        "message_code",
+        "permission",
+    ]
+    .into_iter()
+    .filter_map(|field| {
+        response
+            .get(field)
+            .and_then(value_string)
+            .map(|value| format!("{field}: {value}"))
+    })
+    .collect::<Vec<_>>();
+
+    if details.is_empty() {
+        Err("Pancake API returned success=false without diagnostic fields".to_owned())
     } else {
-        Ok(())
+        Err(format!(
+            "Pancake API returned success=false ({})",
+            details.join(", ")
+        ))
     }
 }
 
@@ -1184,6 +1210,12 @@ mod tests {
         assert!(retryable_queue_error("remote HTTP request failed with HTTP 429"));
         assert!(retryable_queue_error("remote HTTP request failed with HTTP 503"));
         assert!(retryable_queue_error("Pancake API returned success=false"));
+        assert!(retryable_queue_error(
+            "Pancake API returned success=false (message: rate limited, error_code: 106)"
+        ));
+        assert!(retryable_queue_error(
+            "Pancake API returned success=false (message: remote HTTP 400 rejected)"
+        ));
         assert!(!retryable_queue_error("remote HTTP request failed with HTTP 400"));
         assert!(!retryable_queue_error("remote HTTP request failed with HTTP 401"));
     }
@@ -1317,6 +1349,35 @@ mod tests {
         assert!(!should_duplicate("2025-06-01", Some("2025-06-01")));
         assert!(!should_duplicate("2025-06-01", Some("2025-07-01")));
         assert!(!should_duplicate("2025-06-01", None));
+    }
+
+    #[test]
+    fn pancake_api_errors_include_available_diagnostic_fields() {
+        let error = check_pancake_success(&serde_json::json!({
+            "success": false,
+            "message": "You have reached the limit of requests",
+            "error": "rate_limit_exceeded",
+            "error_code": 106,
+            "message_code": 42,
+            "permission": "pages:read"
+        }))
+        .unwrap_err();
+
+        assert_eq!(
+            error,
+            concat!(
+                "Pancake API returned success=false (",
+                "message: You have reached the limit of requests, ",
+                "error: rate_limit_exceeded, ",
+                "error_code: 106, ",
+                "message_code: 42, ",
+                "permission: pages:read)"
+            )
+        );
+        assert_eq!(
+            check_pancake_success(&serde_json::json!({"success": false})).unwrap_err(),
+            "Pancake API returned success=false without diagnostic fields"
+        );
     }
 
     #[test]

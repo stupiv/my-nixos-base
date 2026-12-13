@@ -18,7 +18,14 @@ in
     pname = "message-to-matrix";
     version = "0.1.0";
 
-    src = ./.;
+    src = lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.unions [
+        ./Cargo.lock
+        ./Cargo.toml
+        (lib.fileset.fileFilter (file: file.name != "README.md") ./src)
+      ];
+    };
     cargoLock.lockFile = ./Cargo.lock;
 
     buildType = "debug";
