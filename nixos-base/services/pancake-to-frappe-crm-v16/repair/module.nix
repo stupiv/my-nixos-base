@@ -8,8 +8,9 @@
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable && cfg.repair.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  package = pkgs.callPackage ./package.nix {
+  package = pkgs.callPackage ../package/package.nix {
     bin = "repair";
+    app = ./.;
     inherit (inputs) fenix;
   };
 in {
@@ -30,14 +31,14 @@ in {
         if matrixEnabled
         then config.sops.secrets.${matrix.sops.totp-secret-key}.path
         else "/dev/null";
-      args = import ./service-args.nix cfg name matrixSocketPath;
+      args = import ../service-args.nix cfg name matrixSocketPath;
     in {
       "${cfg.repairServiceName}" = {
         description = "Repair Pancake to Frappe CRM v16 synchronization (${cfg.serviceName})";
         after = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
         wants = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
         serviceConfig =
-          (import ./service-hardening.nix)
+          (import ../service-hardening.nix)
           // {
             Type = "oneshot";
             User = cfg.userName;

@@ -5,7 +5,6 @@ edition = "2021"
 
 [features]
 webhook = []
-repair = []
 
 [lib]
 name = "pancake_to_frappe_crm_v16"
@@ -13,23 +12,13 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "webhook"
-path = "src/bin/webhook.rs"
+path = "src/main.rs"
 required-features = ["webhook"]
-
-[[bin]]
-name = "repair"
-path = "src/bin/repair.rs"
-required-features = ["repair"]
 
 [[test]]
 name = "webhook"
 path = "tests/webhook.rs"
 required-features = ["webhook"]
-
-[[test]]
-name = "repair"
-path = "tests/repair.rs"
-required-features = ["repair"]
 
 [dependencies]
 axum = "0.8.9"

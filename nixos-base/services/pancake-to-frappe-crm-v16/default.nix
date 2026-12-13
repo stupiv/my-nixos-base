@@ -10,10 +10,10 @@
     ./module.nix
     # ./package.nix
     # ./README.md
-    ./repair.nix
-    ./repair-timer.nix
+    ./repair/module.nix
+    ./repair/timer.nix
     # ./service-args.nix
     # ./service-hardening.nix
-    ./webhook.nix
+    ./webhook/module.nix
   ];
 }
