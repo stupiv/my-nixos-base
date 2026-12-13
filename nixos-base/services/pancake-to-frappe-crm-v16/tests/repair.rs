@@ -83,3 +83,41 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
     fs::remove_dir_all(directory).unwrap();
 }
 
+#[test]
+fn repair_reports_pancake_api_error_details() {
+    let directory = temp_dir("pancake-repair-error-test");
+    fs::create_dir_all(directory.join("state")).unwrap();
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        respond(
+            &mut stream,
+            r#"{
+                "success": false,
+                "message": "You have reached the limit of requests",
+                "error": "rate_limit_exceeded",
+                "error_code": 106,
+                "message_code": 42,
+                "permission": "pages:read"
+            }"#,
+        );
+    });
+
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let args = credentials_and_args(&directory, "http://127.0.0.1:1", &pancake_url);
+    let output = Command::new(BINARY).args(args).output().unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(
+            "during scheduled repair: Pancake API returned success=false (message: You have reached the limit of requests, error: rate_limit_exceeded, error_code: 106, message_code: 42, permission: pages:read)"
+        ),
+        "{stderr}"
+    );
+
+    pancake_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
