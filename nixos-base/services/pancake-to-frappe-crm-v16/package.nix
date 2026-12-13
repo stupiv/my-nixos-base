@@ -3,6 +3,7 @@
   cacert,
   coreutils,
   fenix,
+  lib,
   makeRustPlatform,
   stdenv,
 }:
@@ -21,7 +22,15 @@ in
 rustPlatform.buildRustPackage {
   pname = "pancake-to-frappe-crm-v16-${bin}";
   version = "0.1.0";
-  src = ./.;
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [
+      ./Cargo.lock
+      ./Cargo.toml
+      (lib.fileset.fileFilter (file: file.name != "README.md") ./src)
+      (lib.fileset.fileFilter (file: file.name != "README.md") ./tests)
+    ];
+  };
   cargoLock.lockFile = ./Cargo.lock;
   buildFeatures = [ bin ];
   cargoBuildFlags = [ "--bin" bin ];
