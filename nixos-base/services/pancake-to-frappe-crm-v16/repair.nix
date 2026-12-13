@@ -47,9 +47,9 @@ in {
             ] ++ optionals matrixEnabled [
               "${cfg.systemd-credential-names.matrix-totp-secret}:${matrixTotpSecret}"
             ];
-            StateDirectory = "pancake-to-frappe-crm-v16/${name}";
+            StateDirectory = cfg.repair.StateDirectory;
             StateDirectoryMode = "0700";
-            WorkingDirectory = cfg.stateDir;
+            WorkingDirectory = "%S/${cfg.repair.StateDirectory}";
             ExecStart = replaceStrings ["%%d"] ["%d"] (utils.escapeSystemdExecArgs (
               ["${package}/bin/pancake-to-frappe-crm-v16" "repair"] ++ args
             ));
