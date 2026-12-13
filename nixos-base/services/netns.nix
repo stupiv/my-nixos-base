@@ -7,8 +7,17 @@
 with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.netns;
-  ipv4Egress = filterAttrs (name: cfg: cfg.public-egress.ipv4.enable) instances;
-  ipv6Egress = filterAttrs (name: cfg: cfg.public-egress.ipv6.enable) instances;
+  egressFamily = family: cfg: cfg.public-egress.${family};
+  completeEgress = family: cfg: let
+    familyCfg = egressFamily family cfg;
+  in
+    familyCfg.enable && familyCfg.address != null && familyCfg.gateway != null;
+  incompleteEgress = family: cfg: let
+    familyCfg = egressFamily family cfg;
+  in
+    familyCfg.enable && (familyCfg.address == null || familyCfg.gateway == null);
+  ipv4Egress = filterAttrs (name: cfg: completeEgress "ipv4" cfg) instances;
+  ipv6Egress = filterAttrs (name: cfg: completeEgress "ipv6" cfg) instances;
   egress = ipv4Egress // ipv6Egress;
   octet = "(0|[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-5])";
   ipv4Type = types.strMatching "${octet}([.]${octet}){3}";
@@ -35,6 +44,7 @@ in {
             };
             ipv4.disable = mkOption {
               type = types.bool;
+              default = false;
             };
             public-egress.ipv4 = mkOption {
               default = {};
@@ -44,10 +54,18 @@ in {
                     type = types.bool;
                     default = options.address.isDefined || options.gateway.isDefined;
                     defaultText = literalExpression "options.address.isDefined || options.gateway.isDefined";
-                    description = "Setting either endpoint enables this family by default; both endpoints are required when instances.";
+                    description = "Setting either endpoint enables this family by default; both endpoints are required while it is enabled.";
                   };
-                  address = mkOption {type = ipv4Type;};
-                  gateway = mkOption {type = ipv4Type;};
+                  address = mkOption {
+                    type = types.nullOr ipv4Type;
+                    default = null;
+                    description = "Namespace-side IPv4 address, or null while egress for this family is not configured.";
+                  };
+                  gateway = mkOption {
+                    type = types.nullOr ipv4Type;
+                    default = null;
+                    description = "Host-side IPv4 peer address, or null while egress for this family is not configured.";
+                  };
                 };
               });
               description = ''
@@ -64,10 +82,18 @@ in {
                     type = types.bool;
                     default = options.address.isDefined || options.gateway.isDefined;
                     defaultText = literalExpression "options.address.isDefined || options.gateway.isDefined";
-                    description = "Setting either endpoint enables this family by default; both endpoints are required when instances.";
+                    description = "Setting either endpoint enables this family by default; both endpoints are required while it is enabled.";
                   };
-                  address = mkOption {type = ipv6Type;};
-                  gateway = mkOption {type = ipv6Type;};
+                  address = mkOption {
+                    type = types.nullOr ipv6Type;
+                    default = null;
+                    description = "Namespace-side IPv6 address, or null while egress for this family is not configured.";
+                  };
+                  gateway = mkOption {
+                    type = types.nullOr ipv6Type;
+                    default = null;
+                    description = "Host-side IPv6 peer address, or null while egress for this family is not configured.";
+                  };
                 };
               });
               description = ''
@@ -114,28 +140,39 @@ in {
     );
   };
   config = mkIf (instances != {}) {
-    assertions = [
-      {
-        assertion = all (addr: addr != false && builtins.match "fd[[:xdigit:]]{2}:.*" addr != null) ipv6Endpoints;
-        message = "IPv6 egress addresses and gateways must be locally assigned unique-local addresses in fd00::/8.";
-      }
-      {
-        assertion = allUnique ipv6Endpoints;
-        message = "IPv6 egress addresses and gateways must be unique across namespace links.";
-      }
-      {
-        assertion = all (addr: builtins.match "(10|172[.](1[6-9]|2[0-9]|3[01])|192[.]168)[.].*" addr != null) ipv4Endpoints;
-        message = "IPv4 egress addresses and gateways must be in 10.0.0.0/8, 172.16.0.0/12, or 192.168.0.0/16.";
-      }
-      {
-        assertion = all (cfg: !cfg.ipv4.disable) (attrValues ipv4Egress);
-        message = "IPv4 egress requires ipv4.disable = false.";
-      }
-      {
-        assertion = allUnique ipv4Endpoints;
-        message = "IPv4 egress addresses and gateways must be unique across namespace links.";
-      }
-    ];
+    assertions =
+      concatLists (mapAttrsToList (name: cfg: [
+        {
+          assertion = !(incompleteEgress "ipv4" cfg);
+          message = "myOpt.netns.${name}.public-egress.ipv4 is enabled but is missing address or gateway. Set both endpoints, or set enable = false to keep this family without egress.";
+        }
+        {
+          assertion = !(incompleteEgress "ipv6" cfg);
+          message = "myOpt.netns.${name}.public-egress.ipv6 is enabled but is missing address or gateway. Set both endpoints, or set enable = false to keep this family without egress.";
+        }
+      ]) instances)
+      ++ [
+        {
+          assertion = all (addr: addr != false && builtins.match "fd[[:xdigit:]]{2}:.*" addr != null) ipv6Endpoints;
+          message = "IPv6 egress addresses and gateways must be locally assigned unique-local addresses in fd00::/8.";
+        }
+        {
+          assertion = allUnique ipv6Endpoints;
+          message = "IPv6 egress addresses and gateways must be unique across namespace links.";
+        }
+        {
+          assertion = all (addr: builtins.match "(10|172[.](1[6-9]|2[0-9]|3[01])|192[.]168)[.].*" addr != null) ipv4Endpoints;
+          message = "IPv4 egress addresses and gateways must be in 10.0.0.0/8, 172.16.0.0/12, or 192.168.0.0/16.";
+        }
+        {
+          assertion = all (cfg: !cfg.ipv4.disable) (attrValues ipv4Egress);
+          message = "IPv4 egress requires ipv4.disable = false.";
+        }
+        {
+          assertion = allUnique ipv4Endpoints;
+          message = "IPv4 egress addresses and gateways must be unique across namespace links.";
+        }
+      ];
     networking.nat = mkIf (egress != {}) {
       enable = true;
       enableIPv6 = mkIf (ipv6Egress != {}) true;
@@ -203,12 +240,12 @@ in {
               ${ip} link add ${link} type veth peer name eth0 netns '${ns}'
               ${ip} link set ${link} up
               ${ip} -n '${ns}' link set eth0 up
-              ${optionalString (ipv6.enable) ''
+              ${optionalString (ipv6.address != null && ipv6.gateway != null) ''
                 ${ip} -6 addr add ${ipv6.gateway} peer ${ipv6.address}/128 dev ${link} nodad
                 ${ip} -6 -n '${ns}' addr add ${ipv6.address} peer ${ipv6.gateway}/128 dev eth0 nodad
                 ${ip} -6 -n '${ns}' route add default via ${ipv6.gateway} dev eth0
               ''}
-              ${optionalString (ipv4.enable) ''
+              ${optionalString (ipv4.address != null && ipv4.gateway != null) ''
                 ${ip} -4 addr add ${ipv4.gateway} peer ${ipv4.address}/32 dev ${link}
                 ${ip} -4 -n '${ns}' addr add ${ipv4.address} peer ${ipv4.gateway}/32 dev eth0
                 ${ip} -4 -n '${ns}' route add default via ${ipv4.gateway} dev eth0
