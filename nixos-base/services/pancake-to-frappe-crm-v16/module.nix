@@ -104,7 +104,7 @@ in {
         };
         date-received-field = mkOption {
           type = types.singleLineStr;
-          description = "Field on the Frappe doctype storing when the Pancake lead was received. Field name of the CRM Lead DocType, not the field label. Must be a Datetime field; the service writes the UTC+0 value as YYYY-MM-DD HH:MM:SS. Configure it explicitly; it has no default.";
+          description = "Field on the Frappe doctype storing when the Pancake lead was received. Field name of the CRM Lead DocType, not the field label. Must be a Date field; the service writes the UTC+0 date as YYYY-MM-DD. Configure it explicitly; it has no default.";
           example = "custom_pancake_date_received";
         };
         repair.enable = mkOption {

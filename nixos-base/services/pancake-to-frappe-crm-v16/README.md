@@ -77,8 +77,9 @@ second lookup and updates the record that won the insert. Create the
 customize it if your site requires other fields.
 
 The `date-received-field` option is explicitly configured with no default and
-names a Datetime field on the Frappe doctype that stores when the lead was
-received. The service writes the UTC+0 value as `YYYY-MM-DD HH:MM:SS`. The
+names a Date field on the Frappe doctype that stores when the lead was
+received. The service writes the UTC+0 date as `YYYY-MM-DD`, the calendar
+date of the received timestamp in UTC+0 without timezone conversion. The
 synchronization takes the conversation's `inserted_at` (its creation time)
 when present and otherwise the triggering webhook message's `inserted_at`. The
 value is written when the Lead is created, and later updates replace it only

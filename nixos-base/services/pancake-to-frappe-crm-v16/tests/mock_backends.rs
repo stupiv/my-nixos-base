@@ -112,7 +112,7 @@ fn mock_frappe_reuses_customer() -> (String, Receiver<String>, JoinHandle<()>) {
             let response = match index {
                 0 => r#"{"data":[]}"#,
                 1 => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
-                2 => r#"{"data":[{"name":"CRM-LEAD-1","custom_pancake_date_received":"2025-01-10 09:00:00"}]}"#,
+                2 => r#"{"data":[{"name":"CRM-LEAD-1","custom_pancake_date_received":"2025-01-10"}]}"#,
                 _ => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
             };
             respond(&mut stream, response);
@@ -318,7 +318,7 @@ fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
         .contains("authorization: token frappe-key:frappe-secret"));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
-    assert!(create.contains("\"custom_pancake_date_received\":\"2024-12-25 11:06:07\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2024-12-25\""));
     assert!(create.contains("Ada Lovelace"));
 
     child.kill().unwrap();
@@ -382,7 +382,7 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
-    assert!(create.contains("\"custom_pancake_date_received\":\"2025-01-10 09:00:00\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-01-10\""));
     assert!(create.contains("\"mobile_no\":\"555-0100\""));
     assert!(second_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(second_lookup.contains("custom_pancake_customer_id"));
@@ -525,14 +525,14 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
     let _ = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-2\""));
-    assert!(create.contains("\"custom_pancake_date_received\":\"2025-02-01 00:00:00\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-02-01\""));
     assert!(create.contains("Grace Hopper"));
     assert!(create.contains("555-0100"));
     let update_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let update = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(update_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
-    assert!(update.contains("\"custom_pancake_date_received\":\"2025-01-05 08:00:00\""));
+    assert!(update.contains("\"custom_pancake_date_received\":\"2025-01-05\""));
     assert!(update.contains("\"mobile_no\":\"555-0200\""));
 
     pancake_worker.join().unwrap();

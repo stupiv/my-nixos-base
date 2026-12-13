@@ -325,9 +325,9 @@ fn pancake_customer_id(record: &Value) -> Option<String> {
     first_string(record, &[&["customer_id"]]).filter(|id| id != "null")
 }
 
-fn frappe_datetime(value: &str) -> Option<String> {
+fn frappe_date(value: &str) -> Option<String> {
     let value = value.trim().trim_end_matches('Z').trim();
-    let (date, time) = value.split_once(['T', ' ']).unwrap_or((value, ""));
+    let (date, _) = value.split_once(['T', ' ']).unwrap_or((value, ""));
     let mut date_parts = date.trim().split('-');
     let (year, month, day) = (date_parts.next()?, date_parts.next()?, date_parts.next()?);
     if date_parts.next().is_some()
@@ -339,39 +339,12 @@ fn frappe_datetime(value: &str) -> Option<String> {
     if year > 9999 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
-    let time = time.trim();
-    if time.is_empty() {
-        return Some(format!("{year:04}-{month:02}-{day:02} 00:00:00"));
-    }
-    let time = time.split('.').next().unwrap_or("").trim();
-    let time_parts: Vec<&str> = time.split(':').collect();
-    let (hour, minute, second) = match time_parts.as_slice() {
-        [hour, minute] => (*hour, *minute, "0"),
-        [hour, minute, second] => (*hour, *minute, *second),
-        _ => return None,
-    };
-    if ![hour, minute, second]
-        .iter()
-        .all(|part| !part.is_empty() && part.len() <= 2 && part.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return None;
-    }
-    let (hour, minute, second): (u32, u32, u32) = (
-        hour.parse().ok()?,
-        minute.parse().ok()?,
-        second.parse().ok()?,
-    );
-    if hour > 23 || minute > 59 || second > 59 {
-        return None;
-    }
-    Some(format!(
-        "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}"
-    ))
+    Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
 fn pancake_date_received(record: &Value) -> Option<String> {
     first_string(record, &[&["inserted_at"], &["message", "inserted_at"]])
-        .and_then(|value| frappe_datetime(&value))
+        .and_then(|value| frappe_date(&value))
 }
 
 fn insert_date_received(
@@ -383,7 +356,7 @@ fn insert_date_received(
     let Some(received) = pancake_date_received(record) else {
         return;
     };
-    let current = current.and_then(frappe_datetime);
+    let current = current.and_then(frappe_date);
     if current.map_or(true, |current| received < current) {
         payload.insert(settings.date_received_field.clone(), Value::String(received));
     }
@@ -1110,7 +1083,7 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        base32_decode, check_pancake_success, conversation_id, first_string, frappe_datetime, ip_allowed,
+        base32_decode, check_pancake_success, conversation_id, first_string, frappe_date, ip_allowed,
         json_path, load_settings, normalize_webhook, pancake_customer_id, pancake_date_received,
         request_retry_delay, retryable_method, retryable_queue_error, retryable_status, setting, totp,
         url_with_path_segments,
@@ -1251,44 +1224,28 @@ mod tests {
     }
 
     #[test]
-    fn frappe_datetime_normalizes_pancake_timestamps() {
+    fn frappe_date_normalizes_pancake_timestamps() {
         assert_eq!(
-            frappe_datetime("2024-12-25T11:06:07.000000").as_deref(),
-            Some("2024-12-25 11:06:07")
+            frappe_date("2024-12-25T11:06:07.000000").as_deref(),
+            Some("2024-12-25")
         );
-        assert_eq!(
-            frappe_datetime("2024-12-25 11:06:07").as_deref(),
-            Some("2024-12-25 11:06:07")
-        );
-        assert_eq!(
-            frappe_datetime("2024-12-25").as_deref(),
-            Some("2024-12-25 00:00:00")
-        );
-        assert_eq!(frappe_datetime("not a date"), None);
-        assert_eq!(frappe_datetime("2024-13-25T11:06:07"), None);
-        assert_eq!(frappe_datetime("2024-12-25T25:06:07"), None);
+        assert_eq!(frappe_date("2024-12-25 11:06:07").as_deref(), Some("2024-12-25"));
+        assert_eq!(frappe_date("2024-12-25").as_deref(), Some("2024-12-25"));
+        assert_eq!(frappe_date("not a date"), None);
+        assert_eq!(frappe_date("2024-13-25T11:06:07"), None);
     }
 
     #[test]
     fn date_received_prefers_conversation_creation_time() {
         let repair = json!({"inserted_at": "2025-02-01T00:00:00.000000"});
-        assert_eq!(
-            pancake_date_received(&repair).as_deref(),
-            Some("2025-02-01 00:00:00")
-        );
+        assert_eq!(pancake_date_received(&repair).as_deref(), Some("2025-02-01"));
         let webhook = json!({"message": {"inserted_at": "2024-12-25T11:06:07.000000"}});
-        assert_eq!(
-            pancake_date_received(&webhook).as_deref(),
-            Some("2024-12-25 11:06:07")
-        );
+        assert_eq!(pancake_date_received(&webhook).as_deref(), Some("2024-12-25"));
         let both = json!({
             "inserted_at": "2025-02-01T00:00:00",
             "message": {"inserted_at": "2024-12-25T11:06:07"}
         });
-        assert_eq!(
-            pancake_date_received(&both).as_deref(),
-            Some("2025-02-01 00:00:00")
-        );
+        assert_eq!(pancake_date_received(&both).as_deref(), Some("2025-02-01"));
         assert_eq!(pancake_date_received(&json!({"id": "conversation-1"})), None);
     }
 
