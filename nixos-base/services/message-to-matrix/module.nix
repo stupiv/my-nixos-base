@@ -265,7 +265,10 @@ in {
     myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.netns-id} = {
           enable = true;
-          ipv4.disable = false;
+          public-egress = {
+            ipv4.enable = false;
+            ipv6.enable = false;
+          };
           set-network-namespace = {
             systemd-services = [cfg.serviceName];
             systemd-sockets = [];

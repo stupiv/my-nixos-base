@@ -31,6 +31,10 @@ in {
         ${cfg.netns-id} = {
           enable = true;
           ipv4.disable = false; # Can cfg.pancake-url be reached via IPv6 yet?
+          public-egress = {
+            ipv4.enable = false;
+            ipv6.enable = false;
+          };
           set-network-namespace = {
             systemd-services =
               (optional cfg.webhook.enable cfg.serviceName)
