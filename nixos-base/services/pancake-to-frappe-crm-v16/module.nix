@@ -19,7 +19,7 @@ in {
           frappe-url = "https://crm.example.com";
           external-id-field = "custom_pancake_customer_id";
           date-received-field = "custom_pancake_date_received";
-          duplicate-older-than = "2025-06-01";
+          duplicate-older-than = "30d";
           repair = {
             OnBootSec = "60min";
             OnUnitActiveSec = "60min";
@@ -115,9 +115,9 @@ in {
           example = "custom_pancake_date_received";
         };
         duplicate-older-than = mkOption {
-          type = types.strMatching "[0-9]{4}-[0-9]{2}-[0-9]{2}";
-          description = "YYYY-MM-DD cutoff date for lead duplication. An existing lead whose date received is older than this date is left unchanged and synchronization creates a duplicate lead instead. Configure it explicitly; it has no default.";
-          example = "2025-06-01";
+          type = types.strMatching "[0-9]+(s|min|h|d|w)";
+          description = "Duration before the current time for lead duplication. The cutoff date is today in UTC+0 minus this duration, so it moves with every synchronization. An existing lead whose date received is older than the cutoff is left unchanged and synchronization creates a duplicate lead instead. Configure it explicitly; it has no default.";
+          example = "30d";
         };
         repair.enable = mkOption {
           type = types.bool;

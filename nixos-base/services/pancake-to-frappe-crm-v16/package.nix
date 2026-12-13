@@ -1,4 +1,4 @@
-{ fenix, makeRustPlatform, stdenv }:
+{ cacert, coreutils, fenix, makeRustPlatform, stdenv }:
 let
   toolchain = fenix.packages.${stdenv.hostPlatform.system}.complete.withComponents [
     "cargo"
@@ -18,4 +18,8 @@ rustPlatform.buildRustPackage {
   cargoLock.lockFile = ./Cargo.lock;
   doCheck = true;
   RUSTFLAGS = "-Zcodegen-backend=cranelift";
+  preCheck = ''
+    export SSL_CERT_FILE=${cacert}/etc/ssl/certs/ca-bundle.crt
+    export PATH=${coreutils}/bin:$PATH
+  '';
 }

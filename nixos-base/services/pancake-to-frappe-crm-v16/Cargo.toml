@@ -3,6 +3,18 @@ name = "pancake-to-frappe-crm-v16"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+name = "pancake_to_frappe_crm_v16"
+path = "src/lib.rs"
+
+[[bin]]
+name = "webhook"
+path = "src/bin/webhook.rs"
+
+[[bin]]
+name = "repair"
+path = "src/bin/repair.rs"
+
 [dependencies]
 axum = "0.8.9"
 data-encoding = "2.11.1"

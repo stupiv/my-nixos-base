@@ -41,11 +41,12 @@ in {
         ];
         StateDirectory = cfg.webhook.StateDirectory;
         StateDirectoryMode = "0700";
+        Path = ["${pkgs.coreutils}/bin"];
         WorkingDirectory = "%S/${cfg.webhook.StateDirectory}";
         RuntimeDirectory = removePrefix "/run/" (dirOf cfg.socketPath);
         RuntimeDirectoryMode = "0710";
         ExecStart = replaceStrings ["%%d"] ["%d"] (utils.escapeSystemdExecArgs (
-          ["${package}/bin/pancake-to-frappe-crm-v16" "serve"] ++ args
+          ["${package}/bin/webhook"] ++ args
         ));
         Restart = "on-failure";
         RestartSec = "5s";

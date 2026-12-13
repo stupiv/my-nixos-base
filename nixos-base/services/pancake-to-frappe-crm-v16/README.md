@@ -20,7 +20,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
   date-received-field = "custom_pancake_date_received";
-  duplicate-older-than = "2025-06-01";
+  duplicate-older-than = "30d";
   repair = {
     enable = true;
     StateDirectory = "pancake-to-frappe-crm-v16/crm/repair";
@@ -96,7 +96,12 @@ with an earlier date, so the scheduled repair can backfill and correct the
 field without later messages drifting it forward.
 
 The `duplicate-older-than` option is explicitly configured with no default
-and takes the `YYYY-MM-DD` cutoff date. Every Frappe lookup discards Lead
+and takes a duration: one number followed by `s`, `min`, `h`, `d`, or `w`.
+Each lookup computes the cutoff as the current UTC+0 time minus that
+duration, so the window moves with the clock instead of needing a manual
+date bump. Coreutils `date` performs the calendar arithmetic, and both units
+add `${pkgs.coreutils}/bin` to their `Path` because `ProtectSystem = "strict"`
+hides the standard tool directories. Every Frappe lookup discards Lead
 matches whose date received is older than the cutoff: when only discarded
 matches remain, synchronization creates a duplicate Lead instead of
 updating one, and a match dated on or after the cutoff (or without a date
@@ -119,13 +124,14 @@ The Rust service and repair unit run in a network namespace without direct publi
 
 ## Units and tests
 
-- `webhook.nix` runs the Axum Unix-socket service and queues accepted events for synchronization.
-- `repair.nix` runs cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
+- `src/lib.rs` holds the shared Axum Unix-socket webhook, durable queue, retrying HTTP client, lead synchronization, cutoff logic, and cursor repair; `src/bin/webhook.rs` and `src/bin/repair.rs` are separate binaries, so a repair-only deployment never builds or tests the webhook entry point.
+- `webhook.nix` runs the `webhook` binary and queues accepted events for synchronization.
+- `repair.nix` runs the `repair` binary for cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
 - `egress.nix` assigns both units to the Squid-backed network namespace.
-- `package.nix` builds with Fenix nightly's Cranelift codegen backend and enables Cargo tests.
-- `tests/mock_backends.rs` exercises allowlisting from `CF-Connecting-IP`, rejection of a forged `X-Forwarded-For`, mock Frappe/Pancake requests, cutoff-gated duplicate creation, repair cursor persistence, and Matrix error alerts.
+- `package.nix` builds with Fenix nightly's Cranelift codegen backend, exports `SSL_CERT_FILE` from `cacert` and `${coreutils}/bin` on `PATH` for the tests, and enables Cargo tests.
+- `tests/webhook.rs` exercises allowlisting from `CF-Connecting-IP`, rejection of a forged `X-Forwarded-For`, mock Frappe requests, duration-gated duplicate creation, duplicate external IDs, and Matrix error alerts; `tests/repair.rs` covers cursor persistence. Both use the helpers in `tests/common/mod.rs`.
 
-Axum 0.8.9 remains the latest stable Axum release. Reqwest 0.13.5, HMAC 0.13.0, SHA-1 0.11.0, and Tokio 1.54.1 require Rust 1.85 or newer, which the pinned Fenix nightly satisfies. RFC 4648 base32 decoding uses `data-encoding` 2.11.1. Reqwest uses Rustls' platform verifier and system-proxy support, relying on the host's system CA trust store. Run the mock tests with `cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml`.
+Axum 0.8.9 remains the latest stable Axum release. Reqwest 0.13.5, HMAC 0.13.0, SHA-1 0.11.0, and Tokio 1.54.1 require Rust 1.85 or newer, which the pinned Fenix nightly satisfies. RFC 4648 base32 decoding uses `data-encoding` 2.11.1. Reqwest uses Rustls' platform verifier and system-proxy support, relying on the host's system CA trust store; the build sandbox has none, so `package.nix` points `SSL_CERT_FILE` at `cacert`. Run the mock tests with `cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml`.
 
 Webhook events are persisted as JSON files under the service state directory before the endpoint returns HTTP 200. The queue is limited to 1,024 events and 64 MiB; a full or unavailable queue returns HTTP 503 so Pancake can retry delivery. Transient synchronization failures remain queued and are retried with capped exponential backoff and jitter for up to 12 queue attempts. Permanent failures and exhausted retries are moved to `.failed` files for manual inspection; these files count toward the queue limits. Events are processed in arrival order per Pancake customer so a delayed older event cannot overwrite a newer contact update. Successful events are removed only after the Frappe operation succeeds. The queue survives service restarts, while the periodic conversation-list repair remains the reconciliation path for webhook events without a customer ID.
 
