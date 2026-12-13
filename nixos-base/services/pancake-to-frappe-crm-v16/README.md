@@ -20,6 +20,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
   date-received-field = "custom_pancake_date_received";
+  duplicate-older-than = "2025-06-01";
   repair = {
     enable = true;
     StateDirectory = "pancake-to-frappe-crm-v16/crm/repair";
@@ -71,14 +72,18 @@ Configure the named `myOpt.message-to-matrix` instance separately. Each `sops.<c
 The webhook and repair units load the four API files using systemd `LoadCredential`; credentials are not passed through environment variables. The Rust service reads and validates each credential independently. The `systemd-credential-names` options configure the names visible below `%d`; their defaults are `pancake-page-id`, `pancake-page-access-token`, `frappe-api-key`, `frappe-api-secret`, and `matrix-totp-secret`. Override an individual name with an assignment such as `systemd-credential-names.pancake-page-id = "page-id"`. Reqwest URL path segments encode the Pancake page ID, Frappe doctype, and record name separately. The webhook allowlist uses the read-only default described above. Register `https://pancake-sync.example.com/webhook` with Pancake. The configured external-ID field stores Pancake's `customer_id`, not a
 conversation ID or a phone number. Conversations from the same customer
 therefore update the same Frappe Lead, including changes to the customer's
-name, email, and phone number. Create the field on the Frappe doctype and enable
-its **Unique** property. The service requests up to two matches and stops with
-an error if existing duplicate customer IDs are found. If webhook and repair
-requests race to create the same record, a uniqueness conflict triggers a
-second lookup and updates the record that won the insert. Create the
-`Pancake` CRM Lead Source before syncing. The mapping writes `first_name`,
-`email`, `mobile_no`, `source`, the customer ID, and the date received;
-customize it if your site requires other fields.
+name, email, and phone number, unless `duplicate-older-than` applies as
+described below. Create the field on the Frappe doctype and enable its
+**Unique** property; a deployment that enables `duplicate-older-than` must
+drop that property again, because a duplicate writes the same customer ID
+onto a second Lead and a uniqueness conflict otherwise moves the event to a
+`.failed` file with a Matrix alert. The service requests up to two matches
+and stops with an error if multiple matches survive the cutoff filter. If
+webhook and repair requests race to create the same record, a uniqueness
+conflict triggers a second lookup and updates the record that won the
+insert. Create the `Pancake` CRM Lead Source before syncing. The mapping
+writes `first_name`, `email`, `mobile_no`, `source`, the customer ID, and
+the date received; customize it if your site requires other fields.
 
 The `date-received-field` option is explicitly configured with no default and
 names a Date field on the Frappe doctype that stores when the lead was
@@ -89,6 +94,17 @@ when present and otherwise the triggering webhook message's `inserted_at`. The
 value is written when the Lead is created, and later updates replace it only
 with an earlier date, so the scheduled repair can backfill and correct the
 field without later messages drifting it forward.
+
+The `duplicate-older-than` option is explicitly configured with no default
+and takes the `YYYY-MM-DD` cutoff date. Every Frappe lookup discards Lead
+matches whose date received is older than the cutoff: when only discarded
+matches remain, synchronization creates a duplicate Lead instead of
+updating one, and a match dated on or after the cutoff (or without a date
+received) receives the update as before. The create-race fallback resolves
+matches with the same rule, so an older winning record is never updated in
+place. Because a duplicate carries the earlier received date of its
+conversation, a conversation that started before the cutoff creates one
+duplicate per synchronization event.
 
 Webhook payloads without a customer ID are not used to create a Lead; the
 periodic conversation repair obtains the full conversation record, including
@@ -107,7 +123,7 @@ The Rust service and repair unit run in a network namespace without direct publi
 - `repair.nix` runs cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
 - `egress.nix` assigns both units to the Squid-backed network namespace.
 - `package.nix` builds with Fenix nightly's Cranelift codegen backend and enables Cargo tests.
-- `tests/mock_backends.rs` exercises allowlisting from `CF-Connecting-IP`, rejection of a forged `X-Forwarded-For`, mock Frappe/Pancake requests, repair cursor persistence, and Matrix error alerts.
+- `tests/mock_backends.rs` exercises allowlisting from `CF-Connecting-IP`, rejection of a forged `X-Forwarded-For`, mock Frappe/Pancake requests, cutoff-gated duplicate creation, repair cursor persistence, and Matrix error alerts.
 
 Axum 0.8.9 remains the latest stable Axum release. Reqwest 0.13.5, HMAC 0.13.0, SHA-1 0.11.0, and Tokio 1.54.1 require Rust 1.85 or newer, which the pinned Fenix nightly satisfies. RFC 4648 base32 decoding uses `data-encoding` 2.11.1. Reqwest uses Rustls' platform verifier and system-proxy support, relying on the host's system CA trust store. Run the mock tests with `cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml`.
 

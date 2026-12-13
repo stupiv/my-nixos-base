@@ -40,6 +40,7 @@ struct Settings {
     doctype: String,
     external_id_field: String,
     date_received_field: String,
+    duplicate_older_than: String,
     socket_path: PathBuf,
     state_dir: PathBuf,
     webhook_allowed_ips: Vec<String>,
@@ -342,6 +343,11 @@ fn frappe_date(value: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
+fn duplicate_cutoff(args: &[String]) -> Result<String, String> {
+    let value = setting(args, "--duplicate-older-than")?;
+    frappe_date(&value).ok_or_else(|| format!("invalid --duplicate-older-than date {value}"))
+}
+
 fn pancake_date_received(record: &Value) -> Option<String> {
     first_string(record, &[&["inserted_at"], &["message", "inserted_at"]])
         .and_then(|value| frappe_date(&value))
@@ -360,6 +366,12 @@ fn insert_date_received(
     if current.map_or(true, |current| received < current) {
         payload.insert(settings.date_received_field.clone(), Value::String(received));
     }
+}
+
+fn should_duplicate(cutoff: &str, received: Option<&str>) -> bool {
+    received
+        .and_then(frappe_date)
+        .is_some_and(|received| received.as_str() < cutoff)
 }
 
 fn pancake_url(
@@ -421,6 +433,18 @@ async fn find_frappe_record(
         .get("data")
         .and_then(Value::as_array)
         .ok_or_else(|| "Frappe CRM lookup response did not contain a data array".to_owned())?;
+    let records = records
+        .iter()
+        .filter(|record| {
+            !should_duplicate(
+                &settings.duplicate_older_than,
+                record
+                    .get(settings.date_received_field.as_str())
+                    .and_then(value_string)
+                    .as_deref(),
+            )
+        })
+        .collect::<Vec<_>>();
     if records.len() > 1 {
         return Err(format!(
             "multiple {} records use {} value {}",
@@ -1029,6 +1053,7 @@ fn load_settings(args: &[String]) -> Result<Settings, String> {
         doctype: setting(args, "--doctype")?,
         external_id_field: setting(args, "--external-id-field")?,
         date_received_field: setting(args, "--date-received-field")?,
+        duplicate_older_than: duplicate_cutoff(args)?,
         socket_path: PathBuf::from(setting(args, "--socket-path")?),
         state_dir: PathBuf::from(setting(args, "--state-dir")?),
         webhook_allowed_ips: setting(args, "--webhook-allowed-ips")?
@@ -1083,10 +1108,10 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        base32_decode, check_pancake_success, conversation_id, first_string, frappe_date, ip_allowed,
-        json_path, load_settings, normalize_webhook, pancake_customer_id, pancake_date_received,
-        request_retry_delay, retryable_method, retryable_queue_error, retryable_status, setting, totp,
-        url_with_path_segments,
+        base32_decode, check_pancake_success, conversation_id, duplicate_cutoff, first_string,
+        frappe_date, ip_allowed, json_path, load_settings, normalize_webhook, pancake_customer_id,
+        pancake_date_received, request_retry_delay, retryable_method, retryable_queue_error,
+        retryable_status, setting, should_duplicate, totp, url_with_path_segments,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1247,6 +1272,24 @@ mod tests {
         });
         assert_eq!(pancake_date_received(&both).as_deref(), Some("2025-02-01"));
         assert_eq!(pancake_date_received(&json!({"id": "conversation-1"})), None);
+    }
+
+    #[test]
+    fn duplicate_cutoff_is_required_and_must_be_a_date() {
+        assert!(duplicate_cutoff(&[]).is_err());
+        assert_eq!(
+            duplicate_cutoff(&["--duplicate-older-than".into(), "2025-06-01".into()]).unwrap(),
+            "2025-06-01"
+        );
+        assert!(duplicate_cutoff(&["--duplicate-older-than".into(), "06-01-2025".into()]).is_err());
+    }
+
+    #[test]
+    fn duplication_requires_a_received_date_older_than_the_cutoff() {
+        assert!(should_duplicate("2025-06-01", Some("2025-05-31")));
+        assert!(!should_duplicate("2025-06-01", Some("2025-06-01")));
+        assert!(!should_duplicate("2025-06-01", Some("2025-07-01")));
+        assert!(!should_duplicate("2025-06-01", None));
     }
 
     #[test]
