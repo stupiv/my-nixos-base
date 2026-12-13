@@ -15,6 +15,8 @@ cfg: name: matrixSocketPath: [
   cfg.doctype
   "--external-id-field"
   cfg.external-id-field
+  "--date-received-field"
+  cfg.date-received-field
   "--socket-path"
   cfg.socketPath
   "--state-dir"

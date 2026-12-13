@@ -19,6 +19,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   webhook.StateDirectory = "pancake-to-frappe-crm-v16/crm/webhook";
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
+  date-received-field = "custom_pancake_date_received";
   repair = {
     enable = true;
     StateDirectory = "pancake-to-frappe-crm-v16/crm/repair";
@@ -76,8 +77,18 @@ an error if existing duplicate customer IDs are found. If webhook and repair
 requests race to create the same record, a uniqueness conflict triggers a
 second lookup and updates the record that won the insert. Create the
 `Pancake` CRM Lead Source before syncing. The mapping writes `first_name`,
-`email`, `mobile_no`, `source`, and the customer ID; customize it if your
-site requires other fields.
+`email`, `mobile_no`, `source`, the customer ID, and the date received;
+customize it if your site requires other fields.
+
+The `date-received-field` option is explicitly configured with no default and
+names a Date field on the Frappe doctype that stores when the lead was
+received. The service writes the UTC+0 date as `YYYY-MM-DD`, the calendar
+date of the received timestamp in UTC+0 without timezone conversion. The
+synchronization takes the conversation's `inserted_at` (its creation time)
+when present and otherwise the triggering webhook message's `inserted_at`. The
+value is written when the Lead is created, and later updates replace it only
+with an earlier date, so the scheduled repair can backfill and correct the
+field without later messages drifting it forward.
 
 Webhook payloads without a customer ID are not used to create a Lead; the
 periodic conversation repair obtains the full conversation record, including

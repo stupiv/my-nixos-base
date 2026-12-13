@@ -39,6 +39,7 @@ struct Settings {
     frappe_url: String,
     doctype: String,
     external_id_field: String,
+    date_received_field: String,
     socket_path: PathBuf,
     state_dir: PathBuf,
     webhook_allowed_ips: Vec<String>,
@@ -324,6 +325,43 @@ fn pancake_customer_id(record: &Value) -> Option<String> {
     first_string(record, &[&["customer_id"]]).filter(|id| id != "null")
 }
 
+fn frappe_date(value: &str) -> Option<String> {
+    let value = value.trim().trim_end_matches('Z').trim();
+    let (date, _) = value.split_once(['T', ' ']).unwrap_or((value, ""));
+    let mut date_parts = date.trim().split('-');
+    let (year, month, day) = (date_parts.next()?, date_parts.next()?, date_parts.next()?);
+    if date_parts.next().is_some()
+        || !date.chars().filter(|character| *character != '-').all(|character| character.is_ascii_digit())
+    {
+        return None;
+    }
+    let (year, month, day): (u32, u32, u32) = (year.parse().ok()?, month.parse().ok()?, day.parse().ok()?);
+    if year > 9999 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(format!("{year:04}-{month:02}-{day:02}"))
+}
+
+fn pancake_date_received(record: &Value) -> Option<String> {
+    first_string(record, &[&["inserted_at"], &["message", "inserted_at"]])
+        .and_then(|value| frappe_date(&value))
+}
+
+fn insert_date_received(
+    settings: &Settings,
+    record: &Value,
+    current: Option<&str>,
+    payload: &mut Map<String, Value>,
+) {
+    let Some(received) = pancake_date_received(record) else {
+        return;
+    };
+    let current = current.and_then(frappe_date);
+    if current.map_or(true, |current| received < current) {
+        payload.insert(settings.date_received_field.clone(), Value::String(received));
+    }
+}
+
 fn pancake_url(
     settings: &Settings,
     credentials: &Credentials,
@@ -362,10 +400,12 @@ async fn find_frappe_record(
     client: &Client,
     frappe_auth: &str,
     id: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<(String, Option<String>)>, String> {
     let filters = json!([[settings.external_id_field, "=", id]]);
     let filters = serde_json::to_string(&filters)
         .map_err(|_| "could not encode the Frappe filter".to_owned())?;
+    let fields = serde_json::to_string(&json!(["name", settings.date_received_field]))
+        .map_err(|_| "could not encode the Frappe fields".to_owned())?;
     let mut url = url_with_path_segments(
         &settings.frappe_url,
         &["api", "resource", &settings.doctype],
@@ -373,7 +413,7 @@ async fn find_frappe_record(
     .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
     url.query_pairs_mut()
         .append_pair("filters", &filters)
-        .append_pair("fields", "[\"name\"]")
+        .append_pair("fields", &fields)
         .append_pair("limit_page_length", "2");
     let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None).await?;
     let response = parse_json_response(&response)?;
@@ -387,10 +427,19 @@ async fn find_frappe_record(
             settings.doctype, settings.external_id_field, id
         ));
     }
-    Ok(records
-        .first()
-        .and_then(|record| record.get("name"))
-        .and_then(value_string))
+    Ok(records.first().and_then(|record| {
+        record
+            .get("name")
+            .and_then(value_string)
+            .map(|name| {
+                (
+                    name,
+                    record
+                        .get(settings.date_received_field.as_str())
+                        .and_then(value_string),
+                )
+            })
+    }))
 }
 
 async fn sync_record(
@@ -405,7 +454,7 @@ async fn sync_record(
         "token {}:{}",
         credentials.frappe_api_key, credentials.frappe_api_secret
     );
-    let name = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
+    let existing = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
 
     let first_name = first_string(
         record,
@@ -449,8 +498,14 @@ async fn sync_record(
         payload.insert("mobile_no".to_owned(), Value::String(mobile));
     }
     payload.insert("source".to_owned(), Value::String("Pancake".to_owned()));
+    insert_date_received(
+        settings,
+        record,
+        existing.as_ref().and_then(|(_, received)| received.as_deref()),
+        &mut payload,
+    );
 
-    if let Some(name) = name {
+    if let Some((name, _)) = existing {
         let endpoint = url_with_path_segments(
             &settings.frappe_url,
             &["api", "resource", &settings.doctype, &name],
@@ -481,13 +536,15 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
-                let name = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
-                if let Some(name) = name {
+                let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
+                if let Some((name, received)) = winner {
                     let endpoint = url_with_path_segments(
                         &settings.frappe_url,
                         &["api", "resource", &settings.doctype, &name],
                     )
                     .map_err(|_| "invalid Frappe CRM URL".to_owned())?;
+                    payload.remove(&settings.date_received_field);
+                    insert_date_received(settings, record, received.as_deref(), &mut payload);
                     send_request(
                         client,
                         Method::PUT,
@@ -971,6 +1028,7 @@ fn load_settings(args: &[String]) -> Result<Settings, String> {
         frappe_url: setting(args, "--frappe-url")?,
         doctype: setting(args, "--doctype")?,
         external_id_field: setting(args, "--external-id-field")?,
+        date_received_field: setting(args, "--date-received-field")?,
         socket_path: PathBuf::from(setting(args, "--socket-path")?),
         state_dir: PathBuf::from(setting(args, "--state-dir")?),
         webhook_allowed_ips: setting(args, "--webhook-allowed-ips")?
@@ -1025,9 +1083,10 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        base32_decode, check_pancake_success, conversation_id, first_string, ip_allowed, json_path, load_settings,
-        normalize_webhook, pancake_customer_id, request_retry_delay, retryable_method,
-        retryable_queue_error, retryable_status, setting, totp, url_with_path_segments,
+        base32_decode, check_pancake_success, conversation_id, first_string, frappe_date, ip_allowed,
+        json_path, load_settings, normalize_webhook, pancake_customer_id, pancake_date_received,
+        request_retry_delay, retryable_method, retryable_queue_error, retryable_status, setting, totp,
+        url_with_path_segments,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1162,6 +1221,32 @@ mod tests {
             Some("Ada")
         );
         assert_eq!(first_string(&record, &[&["email"]]).as_deref(), Some("ada@example.com"));
+    }
+
+    #[test]
+    fn frappe_date_normalizes_pancake_timestamps() {
+        assert_eq!(
+            frappe_date("2024-12-25T11:06:07.000000").as_deref(),
+            Some("2024-12-25")
+        );
+        assert_eq!(frappe_date("2024-12-25 11:06:07").as_deref(), Some("2024-12-25"));
+        assert_eq!(frappe_date("2024-12-25").as_deref(), Some("2024-12-25"));
+        assert_eq!(frappe_date("not a date"), None);
+        assert_eq!(frappe_date("2024-13-25T11:06:07"), None);
+    }
+
+    #[test]
+    fn date_received_prefers_conversation_creation_time() {
+        let repair = json!({"inserted_at": "2025-02-01T00:00:00.000000"});
+        assert_eq!(pancake_date_received(&repair).as_deref(), Some("2025-02-01"));
+        let webhook = json!({"message": {"inserted_at": "2024-12-25T11:06:07.000000"}});
+        assert_eq!(pancake_date_received(&webhook).as_deref(), Some("2024-12-25"));
+        let both = json!({
+            "inserted_at": "2025-02-01T00:00:00",
+            "message": {"inserted_at": "2024-12-25T11:06:07"}
+        });
+        assert_eq!(pancake_date_received(&both).as_deref(), Some("2025-02-01"));
+        assert_eq!(pancake_date_received(&json!({"id": "conversation-1"})), None);
     }
 
     #[test]

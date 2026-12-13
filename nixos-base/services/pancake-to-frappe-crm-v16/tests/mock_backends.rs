@@ -112,7 +112,7 @@ fn mock_frappe_reuses_customer() -> (String, Receiver<String>, JoinHandle<()>) {
             let response = match index {
                 0 => r#"{"data":[]}"#,
                 1 => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
-                2 => r#"{"data":[{"name":"CRM-LEAD-1"}]}"#,
+                2 => r#"{"data":[{"name":"CRM-LEAD-1","custom_pancake_date_received":"2025-01-10"}]}"#,
                 _ => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
             };
             respond(&mut stream, response);
@@ -209,6 +209,8 @@ fn credentials_and_args(
         "CRM Lead".to_owned(),
         "--external-id-field".to_owned(),
         "custom_pancake_customer_id".to_owned(),
+        "--date-received-field".to_owned(),
+        "custom_pancake_date_received".to_owned(),
         "--socket-path".to_owned(),
         directory.join("webhook.sock").to_string_lossy().into_owned(),
         "--state-dir".to_owned(),
@@ -298,7 +300,7 @@ fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
         "event_type":"messaging",
         "data":{
             "conversation":{"id":"conversation-1","customer_id":"customer-1","from":{"name":"Ada Lovelace"}},
-            "message":{"from":{"name":"Ada Lovelace"}}
+            "message":{"from":{"name":"Ada Lovelace"},"inserted_at":"2024-12-25T11:06:07.000000"}
         }
     }"#;
     assert!(webhook_request_with_ips(&socket_path, "203.171.22.6", "203.171.22.6", body)
@@ -316,6 +318,7 @@ fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
         .contains("authorization: token frappe-key:frappe-secret"));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2024-12-25\""));
     assert!(create.contains("Ada Lovelace"));
 
     child.kill().unwrap();
@@ -366,8 +369,8 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     let mut child = start_service(&args);
     wait_for_socket(&socket_path, &mut child);
 
-    let first = r#"{"data":{"conversation":{"id":"conversation-1","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0100"}}}}"#;
-    let second = r#"{"data":{"conversation":{"id":"conversation-2","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0200"}}}}"#;
+    let first = r#"{"data":{"conversation":{"id":"conversation-1","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0100"}},"message":{"inserted_at":"2025-01-10T09:00:00"}}}"#;
+    let second = r#"{"data":{"conversation":{"id":"conversation-2","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0200"}},"message":{"inserted_at":"2025-01-11T09:00:00"}}}"#;
     assert!(webhook_request(&socket_path, "203.171.22.6", first).starts_with("HTTP/1.1 200 OK"));
     assert!(webhook_request(&socket_path, "203.171.22.6", second).starts_with("HTTP/1.1 200 OK"));
 
@@ -379,6 +382,7 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-01-10\""));
     assert!(create.contains("\"mobile_no\":\"555-0100\""));
     assert!(second_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(second_lookup.contains("custom_pancake_customer_id"));
@@ -386,6 +390,7 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
     assert!(update.contains("\"custom_pancake_customer_id\":\"customer-1\""));
     assert!(update.contains("\"mobile_no\":\"555-0200\""));
+    assert!(!update.contains("custom_pancake_date_received"));
 
     child.kill().unwrap();
     child.wait().unwrap();
@@ -480,11 +485,13 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
                 "conversations":[{
                     "id":"conversation-2",
                     "customer_id":"customer-2",
+                    "inserted_at":"2025-02-01T00:00:00.000000",
                     "page_customer":{"name":"Grace Hopper"},
                     "recent_phone_numbers":[{"phone_number":"555-0100"}]
                 },{
                     "id":"conversation-3",
                     "customer_id":"customer-2",
+                    "inserted_at":"2025-01-05T08:00:00",
                     "page_customer":{"name":"Grace Hopper"},
                     "recent_phone_numbers":[{"phone_number":"555-0200"}]
                 }]
@@ -518,12 +525,14 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
     let _ = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-2\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-02-01\""));
     assert!(create.contains("Grace Hopper"));
     assert!(create.contains("555-0100"));
     let update_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let update = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(update_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
+    assert!(update.contains("\"custom_pancake_date_received\":\"2025-01-05\""));
     assert!(update.contains("\"mobile_no\":\"555-0200\""));
 
     pancake_worker.join().unwrap();
