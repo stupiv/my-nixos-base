@@ -1,7 +1,10 @@
 { config, lib, pkgs, inputs, utils, ... }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable && cfg.webhook.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  package = pkgs.callPackage ./package.nix { inherit (inputs) fenix; };
+  package = pkgs.callPackage ./package.nix {
+    bin = "webhook";
+    inherit (inputs) fenix;
+  };
 in {
   systemd.services = mkMerge (mapAttrsToList (name: cfg: let
     credentialPaths = {

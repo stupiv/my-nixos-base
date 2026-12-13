@@ -1,4 +1,11 @@
-{ cacert, coreutils, fenix, makeRustPlatform, stdenv }:
+{
+  bin,
+  cacert,
+  coreutils,
+  fenix,
+  makeRustPlatform,
+  stdenv,
+}:
 let
   toolchain = fenix.packages.${stdenv.hostPlatform.system}.complete.withComponents [
     "cargo"
@@ -12,10 +19,14 @@ let
   };
 in
 rustPlatform.buildRustPackage {
-  pname = "pancake-to-frappe-crm-v16";
+  pname = "pancake-to-frappe-crm-v16-${bin}";
   version = "0.1.0";
   src = ./.;
   cargoLock.lockFile = ./Cargo.lock;
+  cargoBuildFeatures = [ bin ];
+  cargoBuildFlags = [ "--bin" bin ];
+  cargoCheckFeatures = [ bin ];
+  cargoTestFlags = [ "--lib" "--test" bin ];
   doCheck = true;
   RUSTFLAGS = "-Zcodegen-backend=cranelift";
   preCheck = ''

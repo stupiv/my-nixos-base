@@ -8,7 +8,10 @@
 }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable && cfg.repair.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  package = pkgs.callPackage ./package.nix {inherit (inputs) fenix;};
+  package = pkgs.callPackage ./package.nix {
+    bin = "repair";
+    inherit (inputs) fenix;
+  };
 in {
   systemd.services = mkMerge (mapAttrsToList (name: cfg: let
       credentialPaths = {
