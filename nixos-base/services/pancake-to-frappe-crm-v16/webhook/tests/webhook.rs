@@ -3,6 +3,7 @@ use std::time::Duration;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_webhook");
 
+#[path = "../../tests/common/mod.rs"]
 mod common;
 
 use common::{

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_repair");
 
+#[path = "../../tests/common/mod.rs"]
 mod common;
 
 use common::{credentials_and_args, mock_frappe_reuses_customer, read_request, respond, temp_dir};
