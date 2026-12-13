@@ -161,7 +161,7 @@ in {
                 };
                 systemd-socket-proxyd-id = mkOption {
                   type = types.singleLineStr;
-                  default = "${squidName}-${clientName}";
+                  default = "squid-client-${clientName}";
                 };
                 systemd-socket-proxyd-cfg = mkOption {
                   type = types.anything;
