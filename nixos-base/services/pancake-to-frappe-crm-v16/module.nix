@@ -240,7 +240,7 @@ in {
         };
         serviceName = mkOption {
           type = types.singleLineStr;
-          default = "pancake-to-frappe-crm-v16-${name}";
+          default = name;
           description = "Generated systemd service prefix for this instance.";
           example = "pancake-to-frappe-crm-v16-crm";
         };
