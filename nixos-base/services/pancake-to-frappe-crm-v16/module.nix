@@ -5,6 +5,7 @@
 }:
 with lib; let
   outerCfg = config;
+  stateDirectoryType = types.addCheck (types.strMatching "^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$") (s: s != "private" && !(hasPrefix "private/" s));
   instances = filterAttrs (_: cfg: cfg.enable) (outerCfg.myOpt.pancake-to-frappe-crm-v16 or {});
   matrixInstance = cfg:
     outerCfg.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
@@ -86,10 +87,15 @@ in {
             description = "Option set merged into the Squid instance that provides egress for this service.";
           };
         };
-        stateDir = mkOption {
-          type = types.strMatching "^/var/lib/.+[^/]$";
-          description = "Generated persistent directory for the synchronization cursor and state.";
-          example = "/var/lib/pancake-to-frappe-crm-v16/crm";
+        webhook.StateDirectory = mkOption {
+          type = stateDirectoryType;
+          description = "The webhook stores queued events in this directory relative to /var/lib.";
+          example = "pancake-to-frappe-crm-v16/crm/webhook";
+        };
+        repair.StateDirectory = mkOption {
+          type = stateDirectoryType;
+          description = "The repair service stores its synchronization cursor in this directory relative to /var/lib.";
+          example = "pancake-to-frappe-crm-v16/crm/repair";
         };
         frappe-url = mkOption {
           type = types.singleLineStr;

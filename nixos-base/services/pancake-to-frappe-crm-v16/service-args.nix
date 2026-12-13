@@ -18,7 +18,7 @@ cfg: name: matrixSocketPath: [
   "--socket-path"
   cfg.socketPath
   "--state-dir"
-  cfg.stateDir
+  "."
   "--webhook-allowed-ips"
   (builtins.concatStringsSep "," cfg.webhook-allowed-ips)
   "--matrix-socket"

@@ -39,9 +39,9 @@ in {
         ] ++ optionals matrixEnabled [
           "${cfg.systemd-credential-names.matrix-totp-secret}:${matrixTotpSecret}"
         ];
-        StateDirectory = "pancake-to-frappe-crm-v16/${name}";
+        StateDirectory = cfg.webhook.StateDirectory;
         StateDirectoryMode = "0700";
-        WorkingDirectory = cfg.stateDir;
+        WorkingDirectory = "%S/${cfg.webhook.StateDirectory}";
         RuntimeDirectory = cfg.serviceName;
         RuntimeDirectoryMode = "0710";
         ExecStart = replaceStrings ["%%d"] ["%d"] (utils.escapeSystemdExecArgs (

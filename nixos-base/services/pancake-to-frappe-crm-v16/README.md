@@ -4,20 +4,24 @@
 
 ## Configuration
 
-The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel ID and credentials are required. `webhook.enable` and `repair.enable` independently control the public webhook and scheduled repair; both default to `true`. Scheduled repairs require `repair.OnBootSec`, `repair.OnUnitActiveSec`, and `repair.RandomizedDelaySec`, with no defaults. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
+The Frappe URL, service settings, one shared SOPS credential file, and Cloudflare Tunnel ID and credentials are required. `webhook.enable` and `repair.enable` independently control the public webhook and scheduled repair; set both flags explicitly. Scheduled repairs require `repair.OnBootSec`, `repair.OnUnitActiveSec`, and `repair.RandomizedDelaySec`, with no defaults. `webhook-allowed-ips` is read-only and defaults to `203.171.22.6`, the fixed webhook source IP documented in Pancake's webhook API specification (`https://developer.pancake.biz/openapi/webhook.yaml`); the option description cites that URL. The Pancake API URL and Frappe CRM DocType are fixed read-only values (`https://pages.fm/api/public_api/v2` and `CRM Lead`). `CRM Lead` is the Frappe CRM app's DocType in the `FCRM` module, not ERPNext's `Lead` DocType. `netns-id`,
 `squid-id`, `sleep-on-idle-id`, and `proxy-compose-id` default to the
 instance name and can be overridden independently. `serviceUnit` and `repairServiceUnit` are generated unit names. The sleep-on-idle proxy checks Rust readiness at `/healthz/readiness`; no separate systemd readiness service is installed.
+
+Replace `stateDir` with `webhook.StateDirectory` and `repair.StateDirectory` for the enabled units. Each enabled unit requires a path relative to `/var/lib`. To preserve existing state without moving files, set both options to the old directory name without the `/var/lib/` prefix. If you split the directories, stop both units and move `queue/` to the webhook directory and `cursor` to the repair directory before restarting.
 
 Set the host listener with `modules.squid.port` and the namespace listener with `squid.proxy-port`. Supply the Squid package through `modules.squid.package` or directly on the host’s `myOpt.squid` instance. The client key is the service instance name, not `squid-id`. Use a distinct `squid-id` so Squid’s default sleep-on-idle endpoint does not overlap the service endpoint. For example:
 
 ```nix
 myOpt.pancake-to-frappe-crm-v16.crm = {
   enable = true;
-  repair.enable = true;
   webhook.enable = true;
+  webhook.StateDirectory = "pancake-to-frappe-crm-v16/crm/webhook";
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
   repair = {
+    enable = true;
+    StateDirectory = "pancake-to-frappe-crm-v16/crm/repair";
     OnBootSec = "60min";
     OnUnitActiveSec = "60min";
     RandomizedDelaySec = "59sec";
@@ -100,4 +104,4 @@ Webhook events are persisted as JSON files under the service state directory bef
 
 Pancake and Frappe GET/PUT requests retry transient transport errors, HTTP 408, HTTP 429, and HTTP 5xx responses up to four attempts. Numeric Retry-After values are honored up to five minutes. POST requests are not automatically retried because a timeout can occur after a record was created; the integration instead looks up the unique Pancake customer ID before deciding whether to update or return the creation error. Review the field mapping and Pancake pagination against your live accounts before deployment.
 
-The webhook and repair units share the named systemd DynamicUser identity and persistent state directory. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Cloudflare Tunnel connects to the root-only sleep-on-idle proxy socket; there is no Caddy socket for this route.
+The webhook and repair units share the named systemd DynamicUser identity but configure their persistent state directories independently. The Message-to-Matrix sleep-on-idle proxy socket is mode `0666`; every local user can connect, while the application requires a valid TOTP code for each message request. Its origin socket remains private inside the service runtime directory. The Cloudflare Tunnel connects to the root-only sleep-on-idle proxy socket; there is no Caddy socket for this route.
