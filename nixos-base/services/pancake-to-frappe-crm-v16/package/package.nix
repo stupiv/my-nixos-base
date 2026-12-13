@@ -37,7 +37,6 @@ rustPlatform.buildRustPackage {
   version = "0.1.0";
   inherit src;
   cargoRoot = bin;
-  buildAndTestSubdir = bin;
   cargoLock.lockFile = src + "/package/Cargo.lock";
   postPatch = ''
     ln -s ${src}/package/Cargo.lock ${bin}/Cargo.lock
