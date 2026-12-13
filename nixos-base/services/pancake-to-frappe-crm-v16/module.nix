@@ -19,6 +19,7 @@ in {
           frappe-url = "https://crm.example.com";
           external-id-field = "custom_pancake_customer_id";
           date-received-field = "custom_pancake_date_received";
+          duplicate-older-than = "2025-06-01";
           repair = {
             OnBootSec = "60min";
             OnUnitActiveSec = "60min";
@@ -112,6 +113,11 @@ in {
           type = types.singleLineStr;
           description = "Field on the Frappe doctype storing when the Pancake lead was received. Field name of the CRM Lead DocType, not the field label. Must be a Date field; the service writes the UTC+0 date as YYYY-MM-DD. Configure it explicitly; it has no default.";
           example = "custom_pancake_date_received";
+        };
+        duplicate-older-than = mkOption {
+          type = types.strMatching "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+          description = "YYYY-MM-DD cutoff date for lead duplication. An existing lead whose date received is older than this date is left unchanged and synchronization creates a duplicate lead instead. Configure it explicitly; it has no default.";
+          example = "2025-06-01";
         };
         repair.enable = mkOption {
           type = types.bool;

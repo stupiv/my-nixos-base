@@ -29,4 +29,6 @@ cfg: name: matrixSocketPath: [
   "%d/${cfg.systemd-credential-names.matrix-totp-secret}"
   "--instance"
   name
+  "--duplicate-older-than"
+  cfg.duplicate-older-than
 ]

@@ -121,6 +121,27 @@ fn mock_frappe_reuses_customer() -> (String, Receiver<String>, JoinHandle<()>) {
     (format!("http://{address}"), receiver, worker)
 }
 
+fn mock_frappe_duplicate_cutoff() -> (String, Receiver<String>, JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        for index in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            sender.send(request).unwrap();
+            let response = match index {
+                0 => r#"{"data":[{"name":"CRM-LEAD-OLD","custom_pancake_date_received":"2025-01-10"}]}"#,
+                1 => r#"{"data":{"name":"CRM-LEAD-NEW"}}"#,
+                2 => r#"{"data":[{"name":"CRM-LEAD-RECENT","custom_pancake_date_received":"2025-06-01"}]}"#,
+                _ => r#"{"data":{"name":"CRM-LEAD-RECENT"}}"#,
+            };
+            respond(&mut stream, response);
+        }
+    });
+    (format!("http://{address}"), receiver, worker)
+}
+
 fn mock_frappe_retrying_lookup() -> (String, Receiver<String>, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -211,6 +232,8 @@ fn credentials_and_args(
         "custom_pancake_customer_id".to_owned(),
         "--date-received-field".to_owned(),
         "custom_pancake_date_received".to_owned(),
+        "--duplicate-older-than".to_owned(),
+        "0000-01-01".to_owned(),
         "--socket-path".to_owned(),
         directory.join("webhook.sock").to_string_lossy().into_owned(),
         "--state-dir".to_owned(),
@@ -390,6 +413,46 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
     assert!(update.contains("\"custom_pancake_customer_id\":\"customer-1\""));
     assert!(update.contains("\"mobile_no\":\"555-0200\""));
+    assert!(!update.contains("custom_pancake_date_received"));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn webhook_duplicates_leads_received_before_the_configured_cutoff() {
+    let directory = temp_dir("pancake-duplicate-cutoff-test");
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe_duplicate_cutoff();
+    let mut args = credentials_and_args(
+        &directory,
+        &frappe_url,
+        "https://pancake.invalid/api/public_api/v2",
+    );
+    let cutoff = args.iter().position(|arg| arg == "--duplicate-older-than").unwrap() + 1;
+    args[cutoff] = "2025-06-01".to_owned();
+    let socket_path = directory.join("webhook.sock");
+    let mut child = start_service(&args);
+    wait_for_socket(&socket_path, &mut child);
+
+    let older = r#"{"data":{"conversation":{"id":"conversation-old","customer_id":"customer-old","page_customer":{"name":"Ada Lovelace"}},"message":{"inserted_at":"2025-01-10T09:00:00"}}}"#;
+    let recent = r#"{"data":{"conversation":{"id":"conversation-recent","customer_id":"customer-recent","page_customer":{"name":"Grace Hopper"}},"message":{"inserted_at":"2025-06-01T09:00:00"}}}"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", older).starts_with("HTTP/1.1 200 OK"));
+    assert!(webhook_request(&socket_path, "203.171.22.6", recent).starts_with("HTTP/1.1 200 OK"));
+
+    let older_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let recent_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let update = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    assert!(older_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
+    assert!(create.contains("\"custom_pancake_customer_id\":\"customer-old\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-01-10\""));
+    assert!(recent_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-RECENT "));
+    assert!(update.contains("\"custom_pancake_customer_id\":\"customer-recent\""));
     assert!(!update.contains("custom_pancake_date_received"));
 
     child.kill().unwrap();
