@@ -111,7 +111,7 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
-    assert!(create.contains(&format!("\"custom_pancake_date_received\":\"{old_date}\"")));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-01-10\""));
     assert!(create.contains("\"mobile_no\":\"555-0100\""));
     assert!(second_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(second_lookup.contains("custom_pancake_customer_id"));
@@ -163,7 +163,7 @@ fn webhook_duplicates_leads_received_before_the_configured_cutoff() {
     assert!(older_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-old\""));
-    assert!(create.contains("\"custom_pancake_date_received\":\"2025-01-10\""));
+    assert!(create.contains(&format!("\"custom_pancake_date_received\":\"{old_date}\"")));
     assert!(recent_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-RECENT "));
     assert!(update.contains("\"custom_pancake_customer_id\":\"customer-recent\""));

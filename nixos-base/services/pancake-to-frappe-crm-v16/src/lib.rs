@@ -1311,6 +1311,7 @@ mod tests {
         assert!(duplicate_cutoff(Duration::from_secs(u64::MAX)).is_err());
     }
 
+    #[test]
     fn duplication_requires_a_received_date_older_than_the_cutoff() {
         assert!(should_duplicate("2025-06-01", Some("2025-05-31")));
         assert!(!should_duplicate("2025-06-01", Some("2025-06-01")));
