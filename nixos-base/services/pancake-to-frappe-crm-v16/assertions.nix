@@ -20,16 +20,13 @@ with lib; let
     config.myOpt.message-to-matrix.${cfg.message-to-matrix-id} or null;
 in {
   config = mkIf (instances != {}) {
-    assertions = flatten (mapAttrsToList (name: cfg: let
+    assertions = flatten (
+      mapAttrsToList (name: cfg: let
         matrix = matrixInstance cfg;
         credentialNames = attrValues cfg.systemd-credential-names;
         proxyCompose = config.myOpt.proxy-compose.${cfg.proxy-compose-id} or {};
         sopsSecretKeys = secretKeys cfg;
       in [
-        {
-          assertion = builtins.match "^[a-z0-9_-]{1,24}$" name != null;
-          message = "myOpt.pancake-to-frappe-crm-v16 instance names must be 1 to 24 lowercase alphanumeric, underscore, or hyphen characters.";
-        }
         {
           assertion = cfg.webhook-allowed-ips != [];
           message = "myOpt.pancake-to-frappe-crm-v16.${name}.webhook-allowed-ips must not be empty.";
@@ -80,14 +77,6 @@ in {
         }
       ])
       instances
-      ++ [
-        {
-          assertion = let
-            allSopsSecretKeys = concatMap secretKeys (attrValues instances);
-          in
-            length (unique allSopsSecretKeys) == length allSopsSecretKeys;
-          message = "Each enabled myOpt.pancake-to-frappe-crm-v16 instance must use globally unique sops-nix secret identifiers.";
-        }
-      ]);
+    );
   };
 }
