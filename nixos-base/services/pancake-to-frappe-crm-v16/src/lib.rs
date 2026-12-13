@@ -9,12 +9,12 @@ use reqwest::{Client, Url};
 use serde_json::{json, Map, Value};
 use sha1::Sha1;
 use std::collections::HashSet;
-use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::net::IpAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -30,7 +30,7 @@ const MAX_QUEUE_ATTEMPTS: u32 = 12;
 static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
-struct Settings {
+pub struct Settings {
     pancake_page_id: PathBuf,
     pancake_page_access_token: PathBuf,
     frappe_api_key: PathBuf,
@@ -40,7 +40,7 @@ struct Settings {
     doctype: String,
     external_id_field: String,
     date_received_field: String,
-    duplicate_older_than: String,
+    duplicate_older_than: Duration,
     socket_path: PathBuf,
     state_dir: PathBuf,
     webhook_allowed_ips: Vec<String>,
@@ -49,8 +49,22 @@ struct Settings {
     instance: String,
 }
 
+impl Settings {
+    pub fn instance(&self) -> &str {
+        &self.instance
+    }
+
+    pub fn matrix_socket_path(&self) -> &Path {
+        &self.matrix_socket_path
+    }
+
+    pub fn matrix_totp_secret(&self) -> &Path {
+        &self.matrix_totp_secret
+    }
+}
+
 #[derive(Clone)]
-struct Credentials {
+pub struct Credentials {
     pancake_page_id: String,
     pancake_page_access_token: String,
     frappe_api_key: String,
@@ -58,7 +72,7 @@ struct Credentials {
 }
 
 #[derive(Clone)]
-struct MatrixNotifier {
+pub struct MatrixNotifier {
     client: Client,
     totp_key: Vec<u8>,
     instance: String,
@@ -71,7 +85,7 @@ struct AppState {
     queue_notify: Arc<Notify>,
 }
 
-fn setting(args: &[String], key: &str) -> Result<String, String> {
+pub fn setting(args: &[String], key: &str) -> Result<String, String> {
     args.windows(2)
         .find(|pair| pair[0] == key)
         .filter(|pair| !pair[1].is_empty() && !pair[1].starts_with("--"))
@@ -89,7 +103,7 @@ fn read_credential(path: &Path, name: &str) -> Result<String, String> {
     Ok(value)
 }
 
-fn read_credentials(settings: &Settings) -> Result<Credentials, String> {
+pub fn read_credentials(settings: &Settings) -> Result<Credentials, String> {
     Ok(Credentials {
         pancake_page_id: read_credential(&settings.pancake_page_id, "pancake_page_id")?,
         pancake_page_access_token: read_credential(
@@ -129,7 +143,7 @@ fn totp(key: &[u8], time: u64, step: u64, digits: u32) -> String {
     hotp(key, time / step, digits)
 }
 
-fn now_seconds() -> u64 {
+pub fn now_seconds() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -137,7 +151,7 @@ fn now_seconds() -> u64 {
 }
 
 impl MatrixNotifier {
-    fn new(socket_path: &Path, secret_path: &Path, instance: String) -> Result<Self, String> {
+    pub fn new(socket_path: &Path, secret_path: &Path, instance: String) -> Result<Self, String> {
         let secret = fs::read_to_string(secret_path)
             .map_err(|_| "could not read the Matrix TOTP credential".to_owned())?;
         let totp_key = base32_decode(secret.trim())
@@ -174,7 +188,7 @@ impl MatrixNotifier {
         Ok(())
     }
 
-    async fn report(&self, operation: &str, error: &str) {
+    pub async fn report(&self, operation: &str, error: &str) {
         let message = format!(
             "Pancake to Frappe CRM v16 synchronization failed for {} during {operation}: {error}",
             self.instance
@@ -343,9 +357,43 @@ fn frappe_date(value: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-fn duplicate_cutoff(args: &[String]) -> Result<String, String> {
+fn duplicate_duration(args: &[String]) -> Result<Duration, String> {
     let value = setting(args, "--duplicate-older-than")?;
-    frappe_date(&value).ok_or_else(|| format!("invalid --duplicate-older-than date {value}"))
+    parse_duration(&value)
+        .map(Duration::from_secs)
+        .ok_or_else(|| format!("invalid --duplicate-older-than duration {value}"))
+}
+
+fn parse_duration(value: &str) -> Option<u64> {
+    let value = value.trim();
+    let split = value.find(|character: char| !character.is_ascii_digit())?;
+    let (amount, unit) = value.split_at(split);
+    let amount: u64 = amount.parse().ok()?;
+    let seconds = match unit {
+        "s" => 1,
+        "min" => 60,
+        "h" => 3_600,
+        "d" => 86_400,
+        "w" => 604_800,
+        _ => return None,
+    };
+    amount.checked_mul(seconds)
+}
+
+fn system_date(expression: &str) -> Result<String, String> {
+    let output = Command::new("date")
+        .args(["-u", "-d", expression, "+%Y-%m-%d"])
+        .output()
+        .map_err(|_| "could not run date".to_owned())?;
+    if !output.status.success() {
+        return Err(format!("date rejected the duplicate cutoff expression {expression}"));
+    }
+    let date = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    frappe_date(&date).ok_or_else(|| format!("date returned an invalid duplicate cutoff {date}"))
+}
+
+fn duplicate_cutoff(older_than: Duration) -> Result<String, String> {
+    system_date(&format!("-{} seconds", older_than.as_secs()))
 }
 
 fn pancake_date_received(record: &Value) -> Option<String> {
@@ -433,11 +481,12 @@ async fn find_frappe_record(
         .get("data")
         .and_then(Value::as_array)
         .ok_or_else(|| "Frappe CRM lookup response did not contain a data array".to_owned())?;
+    let cutoff = duplicate_cutoff(settings.duplicate_older_than)?;
     let records = records
         .iter()
         .filter(|record| {
             !should_duplicate(
-                &settings.duplicate_older_than,
+                &cutoff,
                 record
                     .get(settings.date_received_field.as_str())
                     .and_then(value_string)
@@ -852,7 +901,7 @@ fn save_cursor(state: &Path, timestamp: u64) -> Result<(), String> {
     fs::rename(temp, state.join("cursor")).map_err(|error| error.to_string())
 }
 
-async fn repair(
+pub async fn repair(
     settings: &Settings,
     credentials: &Credentials,
     client: &Client,
@@ -994,7 +1043,7 @@ async fn webhook(
     }
 }
 
-async fn serve(
+pub async fn serve(
     settings: &Settings,
     credentials: &Credentials,
     http_client: &Client,
@@ -1042,7 +1091,7 @@ async fn serve(
         .map_err(|_| "Pancake webhook server stopped unexpectedly".to_owned())
 }
 
-fn load_settings(args: &[String]) -> Result<Settings, String> {
+pub fn load_settings(args: &[String]) -> Result<Settings, String> {
     Ok(Settings {
         pancake_page_id: PathBuf::from(setting(args, "--pancake-page-id")?),
         pancake_page_access_token: PathBuf::from(setting(args, "--pancake-page-access-token")?),
@@ -1053,7 +1102,7 @@ fn load_settings(args: &[String]) -> Result<Settings, String> {
         doctype: setting(args, "--doctype")?,
         external_id_field: setting(args, "--external-id-field")?,
         date_received_field: setting(args, "--date-received-field")?,
-        duplicate_older_than: duplicate_cutoff(args)?,
+        duplicate_older_than: duplicate_duration(args)?,
         socket_path: PathBuf::from(setting(args, "--socket-path")?),
         state_dir: PathBuf::from(setting(args, "--state-dir")?),
         webhook_allowed_ips: setting(args, "--webhook-allowed-ips")?
@@ -1066,52 +1115,14 @@ fn load_settings(args: &[String]) -> Result<Settings, String> {
     })
 }
 
-async fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1);
-    let mode = args
-        .next()
-        .ok_or_else(|| "missing mode: serve or repair".to_owned())?;
-    let args: Vec<String> = args.collect();
-    let settings = load_settings(&args)?;
-    let credentials = read_credentials(&settings)?;
-    let http_client = Client::builder()
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|_| "could not initialize the HTTP client".to_owned())?;
-    let notifier = MatrixNotifier::new(
-        &settings.matrix_socket_path,
-        &settings.matrix_totp_secret,
-        settings.instance.clone(),
-    )?;
-
-    match mode.as_str() {
-        "serve" => serve(&settings, &credentials, &http_client, &notifier).await,
-        "repair" => match repair(&settings, &credentials, &http_client).await {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                notifier.report("scheduled repair", &error).await;
-                Err(error)
-            }
-        },
-        _ => Err("expected mode: serve or repair".to_owned()),
-    }
-}
-
-#[tokio::main]
-async fn main() {
-    if let Err(error) = run().await {
-        eprintln!("{error}");
-        std::process::exit(1);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        base32_decode, check_pancake_success, conversation_id, duplicate_cutoff, first_string,
-        frappe_date, ip_allowed, json_path, load_settings, normalize_webhook, pancake_customer_id,
-        pancake_date_received, request_retry_delay, retryable_method, retryable_queue_error,
-        retryable_status, setting, should_duplicate, totp, url_with_path_segments,
+        base32_decode, check_pancake_success, conversation_id, duplicate_cutoff,
+        duplicate_duration, first_string, frappe_date, ip_allowed, json_path, load_settings,
+        normalize_webhook, pancake_customer_id, pancake_date_received, parse_duration,
+        request_retry_delay, retryable_method, retryable_queue_error, retryable_status, setting,
+        should_duplicate, system_date, totp, url_with_path_segments,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1275,16 +1286,31 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_cutoff_is_required_and_must_be_a_date() {
-        assert!(duplicate_cutoff(&[]).is_err());
+    fn duplicate_duration_is_required_and_must_be_a_systemd_style_duration() {
+        assert!(duplicate_duration(&[]).is_err());
         assert_eq!(
-            duplicate_cutoff(&["--duplicate-older-than".into(), "2025-06-01".into()]).unwrap(),
-            "2025-06-01"
+            duplicate_duration(&["--duplicate-older-than".into(), "30d".into()]).unwrap(),
+            Duration::from_secs(2_592_000)
         );
-        assert!(duplicate_cutoff(&["--duplicate-older-than".into(), "06-01-2025".into()]).is_err());
+        assert_eq!(
+            duplicate_duration(&["--duplicate-older-than".into(), "90min".into()]).unwrap(),
+            Duration::from_secs(5_400)
+        );
+        assert_eq!(parse_duration("1w"), Some(604_800));
+        assert!(
+            duplicate_duration(&["--duplicate-older-than".into(), "2025-06-01".into()]).is_err()
+        );
+        assert!(duplicate_duration(&["--duplicate-older-than".into(), "30".into()]).is_err());
     }
 
     #[test]
+    fn duration_cutoff_is_computed_by_coreutils_date() {
+        assert_eq!(system_date("@0").unwrap(), "1970-01-01");
+        assert_eq!(system_date("2025-06-01").unwrap(), "2025-06-01");
+        assert!(duplicate_cutoff(Duration::from_secs(2_592_000)).is_ok());
+        assert!(duplicate_cutoff(Duration::from_secs(u64::MAX)).is_err());
+    }
+
     fn duplication_requires_a_received_date_older_than_the_cutoff() {
         assert!(should_duplicate("2025-06-01", Some("2025-05-31")));
         assert!(!should_duplicate("2025-06-01", Some("2025-06-01")));

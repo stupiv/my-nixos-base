@@ -1,0 +1,85 @@
+use std::fs;
+use std::net::TcpListener;
+use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+const BINARY: &str = env!("CARGO_BIN_EXE_repair");
+
+mod common;
+
+use common::{credentials_and_args, mock_frappe_reuses_customer, read_request, respond, temp_dir};
+
+#[test]
+fn repair_uses_mock_backends_and_persists_incremental_cursor() {
+    let directory = temp_dir("pancake-repair-test");
+    fs::create_dir_all(directory.join("state")).unwrap();
+    fs::write(directory.join("state/cursor"), "12345").unwrap();
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let (pancake_sender, pancake_receiver) = mpsc::channel();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        pancake_sender.send(read_request(&mut stream)).unwrap();
+        respond(
+            &mut stream,
+            r#"{
+                "success":true,
+                "conversations":[{
+                    "id":"conversation-2",
+                    "customer_id":"customer-2",
+                    "inserted_at":"2025-02-01T00:00:00.000000",
+                    "page_customer":{"name":"Grace Hopper"},
+                    "recent_phone_numbers":[{"phone_number":"555-0100"}]
+                },{
+                    "id":"conversation-3",
+                    "customer_id":"customer-2",
+                    "inserted_at":"2025-01-05T08:00:00",
+                    "page_customer":{"name":"Grace Hopper"},
+                    "recent_phone_numbers":[{"phone_number":"555-0200"}]
+                }]
+            }"#,
+        );
+    });
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe_reuses_customer();
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    let output = Command::new(BINARY)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cursor = fs::read_to_string(directory.join("state/cursor"))
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    assert!(cursor > 12345);
+
+    let pancake_request = pancake_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(pancake_request.contains(concat!(
+        "GET /api/public_api/v2/pages/page-1/conversations?since=12285&",
+        "order_by=updated_at&page_access_token=page-token"
+    )));
+    let _ = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(create.contains("\"custom_pancake_customer_id\":\"customer-2\""));
+    assert!(create.contains("\"custom_pancake_date_received\":\"2025-02-01\""));
+    assert!(create.contains("Grace Hopper"));
+    assert!(create.contains("555-0100"));
+    let update_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let update = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(update_lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
+    assert!(update.contains("\"custom_pancake_date_received\":\"2025-01-05\""));
+    assert!(update.contains("\"mobile_no\":\"555-0200\""));
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
