@@ -61,10 +61,17 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
     assert!(cursor > 12345);
 
     let pancake_request = pancake_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(pancake_request.contains(concat!(
-        "GET /api/public_api/v2/pages/page-1/conversations?since=12285&",
-        "order_by=updated_at&page_access_token=page-token"
-    )));
+    let request_line = pancake_request.lines().next().unwrap();
+    assert!(request_line.contains(
+        "GET /api/public_api/v2/pages/page-1/conversations?since=12285&until="
+    ));
+    assert!(request_line.contains("&order_by=updated_at&page_access_token=page-token "));
+    let until = request_line
+        .split_once("until=")
+        .and_then(|(_, query)| query.split('&').next())
+        .and_then(|value| value.parse::<u64>().ok())
+        .expect("Pancake repair request must include a numeric until timestamp");
+    assert!(until >= 12345);
     let _ = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-2\""));

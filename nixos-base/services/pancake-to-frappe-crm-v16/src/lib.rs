@@ -426,6 +426,7 @@ fn pancake_url(
     settings: &Settings,
     credentials: &Credentials,
     since: u64,
+    until: u64,
     last_conversation_id: &str,
 ) -> Result<Url, String> {
     let mut url = url_with_path_segments(
@@ -436,6 +437,7 @@ fn pancake_url(
     {
         let mut query = url.query_pairs_mut();
         query.append_pair("since", &since.to_string());
+        query.append_pair("until", &until.to_string());
         query.append_pair("order_by", "updated_at");
         if !last_conversation_id.is_empty() {
             query.append_pair("last_conversation_id", last_conversation_id);
@@ -943,7 +945,7 @@ pub async fn repair(
     let mut last_conversation_id = String::new();
 
     loop {
-        let url = pancake_url(settings, credentials, since, &last_conversation_id)?;
+        let url = pancake_url(settings, credentials, since, started_at, &last_conversation_id)?;
         let response = send_request(client, Method::GET, url.as_str(), None, None).await?;
         let response = parse_json_response(&response)?;
         check_pancake_success(&response)?;
