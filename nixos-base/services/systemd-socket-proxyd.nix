@@ -11,6 +11,7 @@ with lib; let
 in {
   imports = [
     ../common/myLib/mkEndpointOpt.nix
+    ./sleep-on-idle
     ./netns.nix
   ];
   options.myOpt.systemd-socket-proxyd = mkOption {
