@@ -23,9 +23,9 @@ rustPlatform.buildRustPackage {
   version = "0.1.0";
   src = ./.;
   cargoLock.lockFile = ./Cargo.lock;
-  cargoBuildFeatures = [ bin ];
+  buildFeatures = [ bin ];
   cargoBuildFlags = [ "--bin" bin ];
-  cargoCheckFeatures = [ bin ];
+  checkFeatures = [ bin ];
   cargoTestFlags = [ "--lib" "--test" bin ];
   doCheck = true;
   RUSTFLAGS = "-Zcodegen-backend=cranelift";
