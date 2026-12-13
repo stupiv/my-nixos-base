@@ -351,7 +351,7 @@ in {
             modules = {
               caddy = mkForce {};
               sleep-on-idle = {
-                enable = mkIf (!cfg.repair.enable) (mkForce false);
+                enable = mkIf (!cfg.webhook.enable) (mkForce false);
                 health-check.path = "/healthz/readiness";
                 endpoints.default.origin.ip-socket = cfg.socketPath;
                 set-cgroup-parent.systemd-services = [cfg.serviceName];
