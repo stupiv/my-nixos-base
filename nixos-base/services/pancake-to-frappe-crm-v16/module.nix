@@ -346,12 +346,15 @@ in {
         ${cfg.proxy-compose-id} = mkMerge [
           cfg.modules.proxy-compose
           {
-            enable = true;
+            enable = cfg.webhook.enable;
             sleep-on-idle-id = cfg.sleep-on-idle-id;
             modules = {
               caddy = mkForce {};
               sleep-on-idle = {
-                enable = mkIf (!cfg.webhook.enable) (mkForce false);
+                enable =
+                  if (cfg.webhook.enable)
+                  then true
+                  else (mkForce false);
                 health-check.path = "/healthz/readiness";
                 endpoints.default.origin.ip-socket = cfg.socketPath;
                 set-cgroup-parent.systemd-services = [cfg.serviceName];
