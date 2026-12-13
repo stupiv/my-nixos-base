@@ -52,7 +52,6 @@ in {
             ];
             StateDirectory = cfg.repair.StateDirectory;
             StateDirectoryMode = "0700";
-            Path = ["${pkgs.coreutils}/bin"];
             WorkingDirectory = "%S/${cfg.repair.StateDirectory}";
             ExecStart = replaceStrings ["%%d"] ["%d"] (utils.escapeSystemdExecArgs (
               ["${package}/bin/repair"] ++ args

@@ -44,7 +44,6 @@ in {
         ];
         StateDirectory = cfg.webhook.StateDirectory;
         StateDirectoryMode = "0700";
-        Path = ["${pkgs.coreutils}/bin"];
         WorkingDirectory = "%S/${cfg.webhook.StateDirectory}";
         RuntimeDirectory = removePrefix "/run/" (dirOf cfg.socketPath);
         RuntimeDirectoryMode = "0710";
