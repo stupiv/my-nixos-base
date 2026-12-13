@@ -1,9 +1,8 @@
 { config, lib, pkgs, inputs, utils, ... }:
 with lib; let
   instances = filterAttrs (_: cfg: cfg.enable && cfg.webhook.enable) (config.myOpt.pancake-to-frappe-crm-v16 or {});
-  package = pkgs.callPackage ../package/package.nix {
+  package = pkgs.callPackage ./package.nix {
     bin = "webhook";
-    app = ./.;
     inherit (inputs) fenix;
   };
 in {
@@ -24,14 +23,14 @@ in {
       if matrixEnabled
       then config.sops.secrets.${matrix.sops.totp-secret-key}.path
       else "/dev/null";
-    args = import ../service-args.nix cfg name matrixSocketPath;
+    args = import ./service-args.nix cfg name matrixSocketPath;
   in {
     ${cfg.serviceName} = {
       description = "Pancake to Frappe CRM v16 webhook sync (${cfg.serviceName})";
       wantedBy = ["multi-user.target"];
       after = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
       wants = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
-      serviceConfig = (import ../service-hardening.nix) // {
+      serviceConfig = (import ./service-hardening.nix) // {
         Type = "simple";
         User = cfg.userName;
         DynamicUser = true;
