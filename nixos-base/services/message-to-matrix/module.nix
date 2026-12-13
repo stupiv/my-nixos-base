@@ -182,7 +182,7 @@ in {
               "--homeserver-url"
               cfg.homeserver-url
             ];
-            RuntimeDirectory = cfg.serviceName;
+            RuntimeDirectory = removePrefix "/run/" (dirOf cfg.socket-path);
             RuntimeDirectoryMode = "0750";
             DynamicUser = true;
             Restart = "on-failure";
