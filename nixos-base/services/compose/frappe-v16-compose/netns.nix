@@ -13,6 +13,10 @@ in {
           cfg.modules.netns
           {
             enable = true;
+            public-egress = {
+              ipv4.enable = false;
+              ipv6.enable = false;
+            };
             set-network-namespace = {
               oci-containers = cfg.oci-containers;
               systemd-services = [];

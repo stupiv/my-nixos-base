@@ -52,9 +52,7 @@ in {
                 options = {
                   enable = mkOption {
                     type = types.bool;
-                    default = options.address.isDefined || options.gateway.isDefined;
-                    defaultText = literalExpression "options.address.isDefined || options.gateway.isDefined";
-                    description = "Setting either endpoint enables this family by default; both endpoints are required while it is enabled.";
+                    default = false;
                   };
                   address = mkOption {
                     type = types.nullOr ipv4Type;
@@ -80,9 +78,7 @@ in {
                 options = {
                   enable = mkOption {
                     type = types.bool;
-                    default = options.address.isDefined || options.gateway.isDefined;
-                    defaultText = literalExpression "options.address.isDefined || options.gateway.isDefined";
-                    description = "Setting either endpoint enables this family by default; both endpoints are required while it is enabled.";
+                    default = false;
                   };
                   address = mkOption {
                     type = types.nullOr ipv6Type;
