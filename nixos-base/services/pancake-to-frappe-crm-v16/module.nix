@@ -342,25 +342,29 @@ in {
       })
     instances);
 
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.sleep-on-idle-id} = {
+          enable =
+            if (cfg.webhook.enable)
+            then true
+            else (mkForce false);
+          health-check.path = "/healthz/readiness";
+          endpoints.default.origin.ip-socket = cfg.socketPath;
+          set-cgroup-parent.systemd-services = [cfg.serviceName];
+          set-cgroup-parent.oci-containers = [];
+          set-cgroup-parent.nixos-containers = [];
+        };
+      })
+      (filterAttrs (_: cfg: cfg.webhook.enable) instances));
+
     myOpt.proxy-compose = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.proxy-compose-id} = mkMerge [
           cfg.modules.proxy-compose
           {
             enable = cfg.webhook.enable;
-            sleep-on-idle-id = cfg.sleep-on-idle-id;
+            inherit (cfg) sleep-on-idle-id;
             modules = {
               caddy = mkForce {};
-              sleep-on-idle = {
-                enable =
-                  if (cfg.webhook.enable)
-                  then true
-                  else (mkForce false);
-                health-check.path = "/healthz/readiness";
-                endpoints.default.origin.ip-socket = cfg.socketPath;
-                set-cgroup-parent.systemd-services = [cfg.serviceName];
-                set-cgroup-parent.oci-containers = [];
-                set-cgroup-parent.nixos-containers = [];
-              };
             };
           }
         ];
