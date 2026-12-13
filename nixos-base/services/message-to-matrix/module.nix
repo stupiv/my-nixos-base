@@ -104,7 +104,7 @@ in {
         };
         serviceName = mkOption {
           type = types.singleLineStr;
-          default = "message-to-matrix-${name}";
+          default = name;
           description = "Generated systemd service name for this message-to-matrix instance.";
           example = "message-to-matrix-alerts";
         };
