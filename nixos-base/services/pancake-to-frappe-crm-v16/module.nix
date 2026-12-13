@@ -17,6 +17,7 @@ in {
           enable = true;
           frappe-url = "https://crm.example.com";
           external-id-field = "custom_pancake_customer_id";
+          date-received-field = "custom_pancake_date_received";
           repair = {
             OnBootSec = "60min";
             OnUnitActiveSec = "60min";
@@ -100,6 +101,11 @@ in {
           type = types.singleLineStr;
           description = "Unique field on the Frappe doctype containing the Pancake customer ID. Field name of the CRM Lead DocType, not the field label.";
           example = "custom_pancake_customer_id";
+        };
+        date-received-field = mkOption {
+          type = types.singleLineStr;
+          description = "Field on the Frappe doctype storing when the Pancake lead was received. Field name of the CRM Lead DocType, not the field label. Must be a Datetime field; the service writes the UTC+0 value as YYYY-MM-DD HH:MM:SS. Configure it explicitly; it has no default.";
+          example = "custom_pancake_date_received";
         };
         repair.enable = mkOption {
           type = types.bool;
