@@ -91,6 +91,67 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
 }
 
 #[test]
+fn repair_updates_phone_number_on_a_lead_that_already_exists() {
+    let directory = temp_dir("pancake-repair-existing-lead-phone-test");
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        respond(
+            &mut stream,
+            r#"{
+                "success":true,
+                "conversations":[{
+                    "id":"conversation-phone-updated",
+                    "customer_id":"customer-existing",
+                    "inserted_at":"2025-02-01T00:00:00",
+                    "page_customer":{"name":"Grace Hopper"},
+                    "recent_phone_numbers":[{"phone_number":"555-0200"}]
+                }]
+            }"#,
+        );
+    });
+
+    let frappe_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let frappe_address = frappe_listener.local_addr().unwrap();
+    let (frappe_sender, frappe_receiver) = mpsc::channel();
+    let frappe_worker = thread::spawn(move || {
+        for response in [
+            r#"{"data":[{"name":"CRM-LEAD-EXISTING","custom_pancake_date_received":"2025-02-01"}]}"#,
+            r#"{"data":{"name":"CRM-LEAD-EXISTING"}}"#,
+        ] {
+            let (mut stream, _) = frappe_listener.accept().unwrap();
+            frappe_sender.send(read_request(&mut stream)).unwrap();
+            respond(&mut stream, response);
+        }
+    });
+
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let frappe_url = format!("http://{frappe_address}");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    let output = Command::new(BINARY).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let lookup = frappe_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    let update = frappe_receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(lookup.starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(lookup.contains("customer-existing"));
+    assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-EXISTING "));
+    assert!(update.contains("\"custom_pancake_customer_id\":\"customer-existing\""));
+    assert!(update.contains("\"mobile_no\":\"555-0200\""));
+    assert!(!update.starts_with("POST /api/resource/CRM%20Lead "));
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn repair_reports_pancake_api_error_details() {
     let directory = temp_dir("pancake-repair-error-test");
     fs::create_dir_all(directory.join("state")).unwrap();
