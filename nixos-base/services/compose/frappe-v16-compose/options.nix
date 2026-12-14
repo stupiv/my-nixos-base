@@ -363,7 +363,8 @@ in {
                 helpdesk = cfg.frappe.apps.helpdesk or null;
                 redisPackage = cfg.modules.valkey.modules.services.redis.package;
                 redisPackageName = redisPackage.pname or (getName redisPackage);
-              in helpdesk != null && helpdesk.enable && redisPackageName == "valkey";
+              in
+                helpdesk != null && helpdesk.enable && redisPackageName == "valkey";
               readOnly = true;
               description = "Whether Valkey Search is needed by Helpdesk on the Valkey cache server.";
             };
@@ -398,7 +399,6 @@ in {
               readOnly = true;
               description = "In-container directory for the Valkey queue socket.";
             };
-
           };
         };
       };

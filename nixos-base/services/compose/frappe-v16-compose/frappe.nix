@@ -34,29 +34,32 @@ with lib; let
     then created-marker-path cfg
     else migrated-marker-path cfg;
 
-  wait-for-marker = id: marker-path: attempts: pkgs.writeShellScript "frappe-wait-${id}" ''
-    set -euo pipefail
-    marker=${escapeShellArg marker-path}
-    for ((attempt = 0; attempt < ${toString attempts}; attempt++)); do
-      if [ -f "$marker" ]; then
-        exit 0
-      fi
-      sleep 1
-    done
-    echo "Timed out waiting for $marker" >&2
-    exit 1
-  '';
+  wait-for-marker = id: marker-path: attempts:
+    pkgs.writeShellScript "frappe-wait-${id}" ''
+      set -euo pipefail
+      marker=${escapeShellArg marker-path}
+      for ((attempt = 0; attempt < ${toString attempts}; attempt++)); do
+        if [ -f "$marker" ]; then
+          exit 0
+        fi
+        sleep 1
+      done
+      echo "Timed out waiting for $marker" >&2
+      exit 1
+    '';
 
-  clear-marker = id: marker-path: pkgs.writeShellScript "frappe-clear-${id}" ''
-    ${pkgs.coreutils}/bin/rm -f -- ${escapeShellArg marker-path}
-  '';
+  clear-marker = id: marker-path:
+    pkgs.writeShellScript "frappe-clear-${id}" ''
+      ${pkgs.coreutils}/bin/rm -f -- ${escapeShellArg marker-path}
+    '';
 
-  prepare-debug-log-file = file: pkgs.writeShellScript "frappe-prepare-debug-log-file" ''
-    ${pkgs.coreutils}/bin/mkdir -p -m 0755 -- ${escapeShellArg (dirOf file)}
-    ${pkgs.coreutils}/bin/touch -- ${escapeShellArg file}
-    ${pkgs.coreutils}/bin/chmod 0640 -- ${escapeShellArg file}
-    ${pkgs.coreutils}/bin/chown 1000:0 -- ${escapeShellArg file}
-  '';
+  prepare-debug-log-file = file:
+    pkgs.writeShellScript "frappe-prepare-debug-log-file" ''
+      ${pkgs.coreutils}/bin/mkdir -p -m 0755 -- ${escapeShellArg (dirOf file)}
+      ${pkgs.coreutils}/bin/touch -- ${escapeShellArg file}
+      ${pkgs.coreutils}/bin/chmod 0640 -- ${escapeShellArg file}
+      ${pkgs.coreutils}/bin/chown 1000:0 -- ${escapeShellArg file}
+    '';
 
   frappe-bench-store = getExe (pkgs.writeShellApplication {
     name = "frappe-bench-store";
@@ -65,47 +68,52 @@ with lib; let
   });
 in {
   config = mkIf (instances != {}) {
-    assertions = concatLists (mapAttrsToList (name: cfg:
-      let
-        has-enabled-app = app:
-          builtins.hasAttr app cfg.frappe.apps && cfg.frappe.apps.${app}.enable;
-        is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
-      in [
-        {
-          assertion = cfg.frappe.bench-hash-path != cfg.frappe.benchDir
-            && !(hasPrefix "${cfg.frappe.benchDir}/" cfg.frappe.bench-hash-path);
-          message = "frappe.bench-hash-path must be outside the read-only frappe.benchDir store tree.";
-        }
-        {
-          assertion = cfg.frappe.base.tag == cfg.frappe.branch && cfg.frappe.branch == cfg.frappe.build.tag;
-          message = "Frappe base image tag, framework ref, and build image tag must match. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
-        }
-        {
-          assertion = !(builtins.hasAttr "frappe" cfg.frappe.apps);
-          message = "Do not include frappe in frappe.apps; the framework is installed separately.";
-        }
-        {
-          assertion = !(has-enabled-app "helpdesk") || has-enabled-app "telephony";
-          message = "Helpdesk requires the Telephony app to be instances. See https://github.com/frappe/helpdesk";
-        }
-        {
-          assertion = cfg.valkey.cache.serverName != cfg.valkey.queue.serverName;
-          message = "Valkey cache and queue server names must be different.";
-        }
-        {
-          assertion = outerCfg.myOpt.squid.${name}.egress-restriction.fqdns != [];
-          message = "myOpt.frappe-v16-compose.${name} requires at least one Squid egress FQDN before its Frappe tasks can run.";
-        }
-      ] ++ map (app: {
-        assertion = !has-enabled-app app || is-v16-tag cfg.frappe.apps.${app}.branch;
-        message = "${app} must use a v16.x.y version tag.";
-      }) [
-        "erpnext"
-        "hrms"
-        "crm"
-        "helpdesk"
-      ]
-    ) instances);
+    assertions = concatLists (mapAttrsToList (
+        name: cfg: let
+          has-enabled-app = app:
+            builtins.hasAttr app cfg.frappe.apps && cfg.frappe.apps.${app}.enable;
+          is-v16-tag = tag: builtins.match "^v16\\.[0-9]+\\.[0-9]+$" tag != null;
+        in
+          [
+            {
+              assertion =
+                cfg.frappe.bench-hash-path
+                != cfg.frappe.benchDir
+                && !(hasPrefix "${cfg.frappe.benchDir}/" cfg.frappe.bench-hash-path);
+              message = "frappe.bench-hash-path must be outside the read-only frappe.benchDir store tree.";
+            }
+            {
+              assertion = cfg.frappe.base.tag == cfg.frappe.branch && cfg.frappe.branch == cfg.frappe.build.tag;
+              message = "Frappe base image tag, framework ref, and build image tag must match. See https://raw.githubusercontent.com/frappe/frappe_docker/main/docker-bake.hcl";
+            }
+            {
+              assertion = !(builtins.hasAttr "frappe" cfg.frappe.apps);
+              message = "Do not include frappe in frappe.apps; the framework is installed separately.";
+            }
+            {
+              assertion = !(has-enabled-app "helpdesk") || has-enabled-app "telephony";
+              message = "Helpdesk requires the Telephony app to be instances. See https://github.com/frappe/helpdesk";
+            }
+            {
+              assertion = cfg.valkey.cache.serverName != cfg.valkey.queue.serverName;
+              message = "Valkey cache and queue server names must be different.";
+            }
+            {
+              assertion = outerCfg.myOpt.squid.${name}.egress-restriction.fqdns != [];
+              message = "myOpt.frappe-v16-compose.${name} requires at least one Squid egress FQDN before its Frappe tasks can run.";
+            }
+          ]
+          ++ map (app: {
+            assertion = !has-enabled-app app || is-v16-tag cfg.frappe.apps.${app}.branch;
+            message = "${app} must use a v16.x.y version tag.";
+          }) [
+            "erpnext"
+            "hrms"
+            "crm"
+            "helpdesk"
+          ]
+      )
+      instances);
 
     sops.secrets = mkMerge (mapAttrsToList (
         name: cfg: {
@@ -136,18 +144,20 @@ in {
           after = ["network-online.target"];
           requiredBy = [configuratorUnit];
           before = [configuratorUnit];
-          environment = {
-            GCROOT = cfg.frappe.benchDir;
-            HASH_FILE = cfg.frappe.bench-hash-path;
-            APPS_JSON = cfg.appsJson;
-            FRAPPE_BRANCH = cfg.frappe.branch;
-            BUILD_IMAGE_TAG = cfg.frappe.build.tag;
-            BENCH_INIT_SCRIPT = "${./bench-init.sh}";
-            BENCH_DIR = cfg.frappe.benchDir;
-          } // optionalAttrs (cfg.debug-log-file != null) {
-            DEBUG_LOG_FILE = cfg.debug-log-file;
-            BENCH_NETWORK_DIAGNOSTIC = "${./diagnose-bench-network.py}";
-          };
+          environment =
+            {
+              GCROOT = cfg.frappe.benchDir;
+              HASH_FILE = cfg.frappe.bench-hash-path;
+              APPS_JSON = cfg.appsJson;
+              FRAPPE_BRANCH = cfg.frappe.branch;
+              BUILD_IMAGE_TAG = cfg.frappe.build.tag;
+              BENCH_INIT_SCRIPT = "${./bench-init.sh}";
+              BENCH_DIR = cfg.frappe.benchDir;
+            }
+            // optionalAttrs (cfg.debug-log-file != null) {
+              DEBUG_LOG_FILE = cfg.debug-log-file;
+              BENCH_NETWORK_DIAGNOSTIC = "${./diagnose-bench-network.py}";
+            };
           serviceConfig = {
             ExecStartPre = optionals (cfg.debug-log-file != null && !cfg.frappe.readOnlyMode) [
               (toString (prepare-debug-log-file cfg.debug-log-file))
@@ -166,10 +176,9 @@ in {
         serviceName = containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName;
         waitForSite = toString (wait-for-marker "site-ready-${name}" (site-ready-marker-path cfg) 3600);
       in {
-        ${serviceName cfg.frappe.migrate.containerName}.serviceConfig.ExecStartPre =
-          optionals (!cfg.frappe.readOnlyMode) [
-            (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
-          ];
+        ${serviceName cfg.frappe.migrate.containerName}.serviceConfig.ExecStartPre = optionals (!cfg.frappe.readOnlyMode) [
+          (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
+        ];
 
         ${serviceName cfg.frappe.configurator.containerName}.serviceConfig.ExecStartPre = [
           (toString (clear-marker "configured-${name}" (configured-marker-path cfg)))
@@ -233,16 +242,18 @@ in {
         };
       })
       instances
-      ++ mapAttrsToList (name: cfg: let
-        squidReadyUnit = outerCfg.myOpt.squid.${name}.readyUnit;
-      in
-        genAttrs
+      ++ mapAttrsToList (
+        name: cfg: let
+          squidReadyUnit = outerCfg.myOpt.squid.${name}.readyUnit;
+        in
+          genAttrs
           (map (containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName) cfg.oci-containers)
           (_: {
             requires = [squidReadyUnit];
             after = [squidReadyUnit];
           })
-      ) instances
+      )
+      instances
     );
     virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (
         name: cfg: let
@@ -296,19 +307,20 @@ in {
                 environmentFiles = optionals (!cfg.frappe.readOnlyMode) [
                   config.sops.secrets.${cfg.frappe.envFile-key}.path
                 ];
-                environment = {
-                  SITE = cfg.frappe.siteName;
-                  MARIADB_SOCKET = mariadb-socket;
-                  VALKEY_CACHE_SOCKET = valkey-cache-socket;
-                  VALKEY_QUEUE_SOCKET = valkey-queue-socket;
-                  READONLY =
-                    if cfg.frappe.readOnlyMode
-                    then "1"
-                    else "0";
-                }
-                // optionalAttrs (cfg.debug-log-file != null) {
-                  DEBUG_LOG_FILE = cfg.debug-log-file;
-                };
+                environment =
+                  {
+                    SITE = cfg.frappe.siteName;
+                    MARIADB_SOCKET = mariadb-socket;
+                    VALKEY_CACHE_SOCKET = valkey-cache-socket;
+                    VALKEY_QUEUE_SOCKET = valkey-queue-socket;
+                    READONLY =
+                      if cfg.frappe.readOnlyMode
+                      then "1"
+                      else "0";
+                  }
+                  // optionalAttrs (cfg.debug-log-file != null) {
+                    DEBUG_LOG_FILE = cfg.debug-log-file;
+                  };
                 volumes =
                   (
                     if cfg.frappe.readOnlyMode
@@ -329,33 +341,33 @@ in {
             ]);
 
           ${cfg.frappe.migrate.containerName} = mkMerge (frappe-base
-              ++ [
-                {
-                  dependsOn = [cfg.frappe.create-site.containerName];
-                  entrypoint = "bash";
-                  environment = {
-                    SITE = cfg.frappe.siteName;
-                    APPS = concatStringsSep " " (attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps));
-                    MARIADB_SOCKET = mariadb-socket;
-                    VALKEY_CACHE_SOCKET = valkey-cache-socket;
-                    VALKEY_QUEUE_SOCKET = valkey-queue-socket;
-                    READONLY =
-                      if cfg.frappe.readOnlyMode
-                      then "1"
-                      else "0";
-                  };
-                  volumes =
-                    optionals (!cfg.frappe.readOnlyMode) (
-                      frappe-rw-state-volumes
-                      ++ frappe-db-and-valkey-socket-volumes
-                    )
-                    ++ [
-                      "${./migrate.sh}:/opt/migrate.sh:ro"
-                      "${./check-migrate-dependencies.py}:/opt/check-migrate-dependencies.py:ro"
-                    ];
-                  cmd = ["/opt/migrate.sh"];
-                }
-              ]);
+            ++ [
+              {
+                dependsOn = [cfg.frappe.create-site.containerName];
+                entrypoint = "bash";
+                environment = {
+                  SITE = cfg.frappe.siteName;
+                  APPS = concatStringsSep " " (attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps));
+                  MARIADB_SOCKET = mariadb-socket;
+                  VALKEY_CACHE_SOCKET = valkey-cache-socket;
+                  VALKEY_QUEUE_SOCKET = valkey-queue-socket;
+                  READONLY =
+                    if cfg.frappe.readOnlyMode
+                    then "1"
+                    else "0";
+                };
+                volumes =
+                  optionals (!cfg.frappe.readOnlyMode) (
+                    frappe-rw-state-volumes
+                    ++ frappe-db-and-valkey-socket-volumes
+                  )
+                  ++ [
+                    "${./migrate.sh}:/opt/migrate.sh:ro"
+                    "${./check-migrate-dependencies.py}:/opt/check-migrate-dependencies.py:ro"
+                  ];
+                cmd = ["/opt/migrate.sh"];
+              }
+            ]);
 
           ${cfg.frappe.configurator.containerName} = mkMerge (frappe-base
             ++ [
