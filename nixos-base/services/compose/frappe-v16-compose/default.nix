@@ -14,6 +14,7 @@
     ./options.nix
     ./proxy-compose.nix
     ./squid.nix
+    ./stack.nix
     ./valkey.nix
   ];
 }
