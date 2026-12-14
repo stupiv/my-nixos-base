@@ -84,9 +84,11 @@ webhook and repair requests race to create the same record, a uniqueness
 conflict triggers up to four follow-up lookups to find and update the record
 that won the insert, allowing briefly delayed visibility to settle. Configure `lead-source` with the exact CRM Lead Source record name
 that the service writes to the CRM Lead `source` Link field. A Frappe
-administrator must create that record in the CRM Lead Source DocType; the
-integration account only needs permissions on CRM Lead and does not create
-reference records. The `external-id-field`
+administrator must create that record in the CRM Lead Source DocType. Sales
+Hierarchy can restrict Lead visibility, so the integration account must be
+assigned the Sales Manager role and remain outside the Sales Hierarchy tree to
+access all Leads. The integration account does not create reference records.
+The `external-id-field`
 and `date-received-field` options must name existing fields on CRM Lead. The former stores Pancake's
 `customer_id`; the latter must be a Date field. The service does not perform
 a metadata or Lead Source preflight because its restricted API account cannot
