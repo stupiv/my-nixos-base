@@ -29,6 +29,7 @@ const MAX_QUEUED_BYTES: u64 = 64 * 1_024 * 1_024;
 const MAX_QUEUE_ATTEMPTS: u32 = 12;
 const MAX_ERROR_DETAIL_CHARS: usize = 1_200;
 const MAX_ERROR_BODY_BYTES: usize = 16 * 1_024;
+const MAX_FIRST_NAME_CHARS: usize = 140;
 static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
@@ -727,7 +728,10 @@ async fn sync_record(
             &["message", "from", "name"],
         ],
     )
-    .unwrap_or_else(|| "Pancake contact".to_owned());
+    .unwrap_or_else(|| "Pancake contact".to_owned())
+    .chars()
+    .take(MAX_FIRST_NAME_CHARS)
+    .collect::<String>();
     let email = first_string(
         record,
         &[

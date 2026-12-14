@@ -10,8 +10,8 @@ const BINARY: &str = env!("CARGO_BIN_EXE_repair");
 mod common;
 
 use common::{
-    credentials_and_args, mock_frappe_reuses_customer, mock_matrix, read_request, respond,
-    respond_status, temp_dir,
+    credentials_and_args, mock_frappe, mock_frappe_reuses_customer, mock_matrix, read_request,
+    respond, respond_status, temp_dir,
 };
 
 #[test]
@@ -87,6 +87,43 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
     assert!(update.contains("\"custom_pancake_date_received\":\"2025-01-05\""));
     assert!(update.contains("\"mobile_no\":\"555-0200\""));
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn repair_truncates_first_name_to_frappe_character_limit() {
+    let directory = temp_dir("pancake-repair-long-first-name-test");
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        let long_name = "🙂".repeat(141);
+        respond(
+            &mut stream,
+            &format!(
+                r#"{{"success":true,"conversations":[{{"id":"conversation-long-name","customer_id":"customer-long-name","page_customer":{{"name":"{long_name}"}}}}]}}"#
+            ),
+        );
+    });
+    let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    let output = Command::new(BINARY).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let _lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let create = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    let body = create.split_once("\r\n\r\n").unwrap().1;
+    let payload: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(payload["first_name"].as_str().unwrap(), "🙂".repeat(140));
 
     pancake_worker.join().unwrap();
     frappe_worker.join().unwrap();
