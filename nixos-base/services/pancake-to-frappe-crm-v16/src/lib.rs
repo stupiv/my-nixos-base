@@ -28,6 +28,7 @@ const MAX_QUEUED_EVENTS: usize = 1_024;
 const MAX_QUEUED_BYTES: u64 = 64 * 1_024 * 1_024;
 const MAX_QUEUE_ATTEMPTS: u32 = 12;
 const MAX_ERROR_DETAIL_CHARS: usize = 1_200;
+const MAX_ERROR_BODY_BYTES: usize = 16 * 1_024;
 static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
@@ -275,6 +276,24 @@ fn compact_response_error(
     Some(shortened)
 }
 
+async fn read_error_body(
+    response: &mut reqwest::Response,
+) -> Result<(Vec<u8>, bool), reqwest::Error> {
+    let mut body = Vec::with_capacity(MAX_ERROR_BODY_BYTES);
+    loop {
+        let Some(chunk) = response.chunk().await? else {
+            return Ok((body, false));
+        };
+        let remaining = MAX_ERROR_BODY_BYTES + 1 - body.len();
+        let length = chunk.len().min(remaining);
+        body.extend_from_slice(&chunk[..length]);
+        if body.len() > MAX_ERROR_BODY_BYTES {
+            body.truncate(MAX_ERROR_BODY_BYTES);
+            return Ok((body, true));
+        }
+    }
+}
+
 async fn send_request(
     client: &Client,
     method: Method,
@@ -330,15 +349,31 @@ async fn send_request(
                         .get(header::RETRY_AFTER)
                         .and_then(|value| value.to_str().ok())
                         .map(str::to_owned);
-                    let response_body = response.bytes().await.map_err(|error| {
-                        format!(
-                            "{context} returned HTTP {} but its error response body could not be read: {}",
-                            status.as_u16(),
-                            error.without_url()
-                        )
-                    })?;
+                    let (response_body, response_body_truncated) =
+                        match read_error_body(&mut response).await {
+                            Ok(body) => body,
+                            Err(_) if retryable_status(status) && attempt + 1 < attempts => {
+                                tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
+                                continue;
+                            }
+                            Err(error) => {
+                                return Err(format!(
+                                    "{context} returned HTTP {} but its error response body could not be read after {} attempt(s): {}",
+                                    status.as_u16(),
+                                    attempt + 1,
+                                    error.without_url()
+                                ));
+                            }
+                        };
                     let details = compact_response_error(&response_body, url, auth)
-                        .map(|details| format!("; response body: {details}"))
+                        .map(|details| {
+                            let capped = if response_body_truncated {
+                                " …[response body capped at 16384 bytes]"
+                            } else {
+                                ""
+                            };
+                            format!("; response body: {details}{capped}")
+                        })
                         .unwrap_or_default();
                     if retryable_status(status) && attempt + 1 < attempts {
                         tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
@@ -367,8 +402,17 @@ async fn send_request(
     Err(format!("{context} failed after retries"))
 }
 
-fn parse_json_response(body: &[u8]) -> Result<Value, String> {
-    serde_json::from_slice(body).map_err(|_| "remote response was invalid JSON".to_owned())
+fn parse_json_response(
+    body: &[u8],
+    request_url: &str,
+    auth: Option<&str>,
+) -> Result<Value, String> {
+    serde_json::from_slice(body).map_err(|_| {
+        let details = compact_response_error(body, request_url, auth)
+            .map(|details| format!("; response body: {details}"))
+            .unwrap_or_default();
+        format!("remote response was invalid JSON{details}")
+    })
 }
 
 fn json_path<'a>(mut value: &'a Value, path: &[&str]) -> Option<&'a Value> {
@@ -559,7 +603,7 @@ async fn find_frappe_record(
         .append_pair("fields", &fields)
         .append_pair("limit_page_length", "2");
     let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None).await?;
-    let response = parse_json_response(&response)
+    let response = parse_json_response(&response, url.as_str(), Some(frappe_auth))
         .map_err(|error| format!("Frappe CRM lookup for customer {id}: {error}"))?;
     let records = response
         .get("data")
@@ -695,7 +739,13 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
-                let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
+                let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id)
+                    .await
+                    .map_err(|lookup_error| {
+                        format!(
+                            "Frappe CRM create failed: {create_error}; follow-up lookup also failed: {lookup_error}"
+                        )
+                    })?;
                 if let Some((name, received)) = winner {
                     let endpoint = url_with_path_segments(
                         &settings.frappe_url,
@@ -1068,7 +1118,7 @@ pub async fn repair(
         let response = send_request(client, Method::GET, url.as_str(), None, None)
             .await
             .map_err(|error| format!("{context}: {error}"))?;
-        let response = parse_json_response(&response)
+        let response = parse_json_response(&response, url.as_str(), None)
             .map_err(|error| format!("{context}: {error}"))?;
         check_pancake_success(&response)
             .map_err(|error| format!("{context}: {error}"))?;
@@ -1289,7 +1339,7 @@ mod tests {
         load_settings, normalize_webhook, pancake_customer_id, pancake_date_received,
         parse_duration, request_context, request_retry_delay, retryable_method,
         retryable_queue_error, retryable_status, setting, should_duplicate, system_date,
-        totp, url_with_path_segments, MAX_ERROR_DETAIL_CHARS,
+        totp, url_with_path_segments, MAX_ERROR_BODY_BYTES, MAX_ERROR_DETAIL_CHARS,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1350,6 +1400,56 @@ mod tests {
         let detail = compact_response_error(&long_body, "https://example.org", None).unwrap();
         assert!(detail.ends_with("…[truncated]"));
         assert!(detail.chars().count() < MAX_ERROR_DETAIL_CHARS + 20);
+    }
+
+    #[test]
+    fn invalid_json_response_includes_a_redacted_body_excerpt() {
+        let error = super::parse_json_response(
+            br#"{"message":"upstream rejected the request","page_access_token":"page-token","authorization":"frappe-key:frappe-secret",invalid"#,
+            "https://pancake.example.org/conversations?page_access_token=page-token",
+            Some("token frappe-key:frappe-secret"),
+        )
+        .unwrap_err();
+        assert!(error.contains("remote response was invalid JSON"));
+        assert!(error.contains("upstream rejected the request"));
+        assert!(!error.contains("page-token"));
+        assert!(!error.contains("frappe-key"));
+        assert!(!error.contains("frappe-secret"));
+    }
+
+    #[tokio::test]
+    async fn error_response_body_is_bounded_before_compaction() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = vec![b'x'; MAX_ERROR_BODY_BYTES + 128];
+        let body_length = body.len();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 1_024];
+            let _ = stream.read(&mut request).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 500 Internal Server Error\\r\\nContent-Length: {body_length}\\r\\nConnection: close\\r\\n\\r\\n"
+            )
+            .unwrap();
+            let _ = stream.write_all(&body);
+        });
+
+        let client = reqwest::Client::new();
+        let mut response = client
+            .get(format!("http://{address}/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let (body, truncated) = super::read_error_body(&mut response).await.unwrap();
+        assert_eq!(body.len(), MAX_ERROR_BODY_BYTES);
+        assert!(truncated);
+        worker.join().unwrap();
     }
 
     #[test]
