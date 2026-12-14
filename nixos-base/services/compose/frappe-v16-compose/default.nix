@@ -15,5 +15,6 @@
     ./proxy-compose.nix
     ./squid.nix
     ./valkey.nix
+    ./workers.nix
   ];
 }
