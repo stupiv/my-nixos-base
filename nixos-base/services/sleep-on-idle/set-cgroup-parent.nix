@@ -16,11 +16,11 @@ in {
         wantedBy = mkForce ["${cfg.freezeUnit}"];
         after = ["${cfg.freezeUnit}"];
         unitConfig = {
-          StopWhenUnneeded = false;
+          # StopWhenUnneeded = false;
         };
         serviceConfig = {
           Slice = mkForce "${cfg.sliceUnit}";
-          RemainAfterExit = true;
+          # RemainAfterExit = true;
         };
       })))
     instances);
