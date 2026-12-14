@@ -44,7 +44,7 @@ pub struct Settings {
     external_id_field: String,
     date_received_field: String,
     lead_source: String,
-    duplicate_older_than: Duration,
+    duplicate_older_than: Option<Duration>,
     socket_path: PathBuf,
     state_dir: PathBuf,
     webhook_allowed_ips: Vec<String>,
@@ -463,6 +463,25 @@ fn pancake_customer_id(record: &Value) -> Option<String> {
     first_string(record, &[&["customer_id"]]).filter(|id| id != "null")
 }
 
+fn pancake_phone_number(record: &Value) -> Option<String> {
+    first_string(
+        record,
+        &[
+            &["page_customer", "phone_number"],
+            &["customer", "phone_number"],
+            &["customer", "phone"],
+            &["phone"],
+        ],
+    )
+    .or_else(|| {
+        record
+            .get("recent_phone_numbers")?
+            .as_array()?
+            .iter()
+            .find_map(|phone| phone.get("phone_number").and_then(value_string))
+    })
+}
+
 fn record_context(record: &Value) -> String {
     format!(
         "conversation_id={}, customer_id={}",
@@ -488,10 +507,14 @@ fn frappe_date(value: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-fn duplicate_duration(args: &[String]) -> Result<Duration, String> {
+fn duplicate_duration(args: &[String]) -> Result<Option<Duration>, String> {
+    if !args.iter().any(|arg| arg == "--duplicate-older-than") {
+        return Ok(None);
+    }
     let value = setting(args, "--duplicate-older-than")?;
     parse_duration(&value)
         .map(Duration::from_secs)
+        .map(Some)
         .ok_or_else(|| format!("invalid --duplicate-older-than duration {value}"))
 }
 
@@ -591,6 +614,16 @@ fn url_with_path_segments(base: &str, segments: &[&str]) -> Result<Url, String> 
 fn frappe_configuration_error(settings: &Settings, error: String) -> String {
     let details = error.to_ascii_lowercase();
     let lead_source = settings.lead_source.to_ascii_lowercase();
+    if settings.duplicate_older_than.is_some()
+        && details.contains("uniquevalidationerror")
+        && details.contains(settings.external_id_field.to_ascii_lowercase().as_str())
+    {
+        return format!(
+            "{error}\nFrappe setup required: configured CRM Lead field {:?} rejected a duplicate customer ID. Lookups exclude Leads older than duplicate-older-than; set duplicate-older-than to null to disable age filtering and update existing Leads. Creating another Lead with the same customer ID requires a non-unique external-ID field. Verify the existing Leads, their dates received, and the integration account's read permissions before changing uniqueness.",
+            settings.external_id_field
+        );
+    }
+
     if details.contains("linkvalidationerror")
         && details.contains("could not find source:")
         && details.contains(lead_source.as_str())
@@ -670,17 +703,19 @@ async fn find_frappe_record(
         .ok_or_else(|| {
             format!("Frappe CRM lookup for customer {id} did not contain a data array")
         })?;
-    let cutoff = duplicate_cutoff(settings.duplicate_older_than)?;
+    let cutoff = settings.duplicate_older_than.map(duplicate_cutoff).transpose()?;
     let records = records
         .iter()
         .filter(|record| {
-            !should_duplicate(
-                &cutoff,
-                record
-                    .get(settings.date_received_field.as_str())
-                    .and_then(value_string)
-                    .as_deref(),
-            )
+            cutoff.as_deref().map_or(true, |cutoff| {
+                !should_duplicate(
+                    cutoff,
+                    record
+                        .get(settings.date_received_field.as_str())
+                        .and_then(value_string)
+                        .as_deref(),
+                )
+            })
         })
         .collect::<Vec<_>>();
     if records.len() > 1 {
@@ -712,6 +747,9 @@ async fn sync_record(
 ) -> Result<String, String> {
     let customer_id = pancake_customer_id(record)
         .ok_or_else(|| "Pancake conversation has no customer ID".to_owned())?;
+    let Some(mobile) = pancake_phone_number(record) else {
+        return Ok(customer_id);
+    };
     let frappe_auth = format!(
         "token {}:{}",
         credentials.frappe_api_key, credentials.frappe_api_secret
@@ -740,16 +778,6 @@ async fn sync_record(
             &["email"],
         ],
     );
-    let mobile = first_string(
-        record,
-        &[
-            &["page_customer", "phone_number"],
-            &["customer", "phone_number"],
-            &["customer", "phone"],
-            &["phone"],
-            &["recent_phone_numbers", "0", "phone_number"],
-        ],
-    );
     let mut payload = Map::new();
     payload.insert(
         settings.external_id_field.clone(),
@@ -759,9 +787,7 @@ async fn sync_record(
     if let Some(email) = email {
         payload.insert("email".to_owned(), Value::String(email));
     }
-    if let Some(mobile) = mobile {
-        payload.insert("mobile_no".to_owned(), Value::String(mobile));
-    }
+    payload.insert("mobile_no".to_owned(), Value::String(mobile));
     payload.insert(
         "source".to_owned(),
         Value::String(settings.lead_source.clone()),
@@ -1485,6 +1511,65 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_customer_id_error_explains_cutoff_and_uniqueness_conflict() {
+        let settings = configuration_test_settings();
+        let original = r#"POST failed with HTTP 417; response body: {"exc_type":"UniqueValidationError","message":"custom_pancake_customer_id already exists"}"#;
+        let error = frappe_configuration_error(&settings, original.to_owned());
+        assert!(error.starts_with(original));
+        assert!(error.contains("duplicate-older-than"));
+        assert!(error.contains("non-unique external-ID field"));
+        assert!(error.contains("read permissions"));
+        let unrelated = original.replace("custom_pancake_customer_id", "email");
+        assert_eq!(frappe_configuration_error(&settings, unrelated.clone()), unrelated);
+        let mut settings = settings;
+        settings.duplicate_older_than = None;
+        assert_eq!(frappe_configuration_error(&settings, original.to_owned()), original);
+    }
+
+    #[test]
+    fn phone_number_uses_contact_fields_and_skips_empty_recent_numbers() {
+        for record in [
+            json!({"page_customer": {"phone_number": "555-0100"}}),
+            json!({"customer": {"phone_number": "555-0100"}}),
+            json!({"customer": {"phone": "555-0100"}}),
+            json!({"phone": "555-0100"}),
+            json!({"page_customer": {"phone_number": " "}, "recent_phone_numbers": [
+                {}, {"phone_number": null}, {"phone_number": " "}, {"phone_number": "555-0100"}
+            ]}),
+        ] {
+            assert_eq!(super::pancake_phone_number(&record).as_deref(), Some("555-0100"));
+        }
+    }
+
+    #[tokio::test]
+    async fn sync_skips_contacts_without_phone_numbers_before_frappe_lookup() {
+        let mut settings = configuration_test_settings();
+        settings.frappe_url = "http://127.0.0.1:1".to_owned();
+        let credentials = super::Credentials {
+            pancake_page_id: String::new(),
+            pancake_page_access_token: String::new(),
+            frappe_api_key: String::new(),
+            frappe_api_secret: String::new(),
+        };
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(100))
+            .build()
+            .unwrap();
+        for record in [
+            json!({"customer_id": "customer-1"}),
+            json!({"customer_id": "customer-1", "phone": null}),
+            json!({"customer_id": "customer-1", "page_customer": {"phone_number": " "}}),
+            json!({"customer_id": "customer-1", "recent_phone_numbers": [{"phone_number": ""}]}),
+        ] {
+            assert_eq!(
+                super::sync_record(&settings, &credentials, &client, &record).await.unwrap(),
+                "customer-1"
+            );
+        }
+    }
+
+    #[test]
     fn base32_decode_accepts_rfc4648_secret_with_padding_and_whitespace() {
         assert_eq!(
             base32_decode("jbsw y3dp ehpk3pxp==").as_deref(),
@@ -1736,15 +1821,19 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_duration_is_required_and_must_be_a_systemd_style_duration() {
-        assert!(duplicate_duration(&[]).is_err());
+    fn duplicate_duration_is_optional_and_must_be_a_systemd_style_duration() {
+        assert_eq!(duplicate_duration(&[]).unwrap(), None);
+        assert!(duplicate_duration(&["--duplicate-older-than".into()]).is_err());
+        assert!(duplicate_duration(&["--duplicate-older-than".into(), "--state-dir".into()]).is_err());
+        assert!(duplicate_duration(&["--duplicate-older-than".into(), "".into()]).is_err());
+        assert!(duplicate_duration(&["--duplicate-older-than".into(), "null".into()]).is_err());
         assert_eq!(
             duplicate_duration(&["--duplicate-older-than".into(), "30d".into()]).unwrap(),
-            Duration::from_secs(2_592_000)
+            Some(Duration::from_secs(2_592_000))
         );
         assert_eq!(
             duplicate_duration(&["--duplicate-older-than".into(), "90min".into()]).unwrap(),
-            Duration::from_secs(5_400)
+            Some(Duration::from_secs(5_400))
         );
         assert_eq!(parse_duration("1w"), Some(604_800));
         assert!(

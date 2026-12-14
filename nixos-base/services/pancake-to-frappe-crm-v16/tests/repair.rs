@@ -10,8 +10,8 @@ const BINARY: &str = env!("CARGO_BIN_EXE_repair");
 mod common;
 
 use common::{
-    credentials_and_args, mock_frappe, mock_frappe_reuses_customer, mock_matrix, read_request,
-    respond, respond_status, temp_dir,
+    credentials_and_args, date_days_ago, mock_frappe, mock_frappe_reuses_customer, mock_matrix,
+    read_request, respond, respond_status, temp_dir,
 };
 
 #[test]
@@ -30,6 +30,11 @@ fn repair_uses_mock_backends_and_persists_incremental_cursor() {
             r#"{
                 "success":true,
                 "conversations":[{
+                    "id":"conversation-no-phone",
+                    "customer_id":"customer-2",
+                    "page_customer":{"phone_number":" "},
+                    "recent_phone_numbers":[{"phone_number":null}]
+                },{
                     "id":"conversation-2",
                     "customer_id":"customer-2",
                     "inserted_at":"2025-02-01T00:00:00.000000",
@@ -105,7 +110,7 @@ fn repair_truncates_first_name_to_frappe_character_limit() {
         respond(
             &mut stream,
             &format!(
-                r#"{{"success":true,"conversations":[{{"id":"conversation-long-name","customer_id":"customer-long-name","page_customer":{{"name":"{long_name}"}}}}]}}"#
+                r#"{{"success":true,"conversations":[{{"id":"conversation-long-name","customer_id":"customer-long-name","phone":"555-0100","page_customer":{{"name":"{long_name}"}}}}]}}"#
             ),
         );
     });
@@ -252,7 +257,7 @@ fn repair_alert_preserves_create_and_follow_up_lookup_failures() {
         let _ = read_request(&mut stream);
         respond(
             &mut stream,
-            r#"{"success":true,"conversations":[{"id":"conversation-create-failed","customer_id":"customer-create-failed"}]}"#,
+            r#"{"success":true,"conversations":[{"id":"conversation-create-failed","customer_id":"customer-create-failed","phone":"555-0100"}]}"#,
         );
     });
 
@@ -345,3 +350,118 @@ fn repair_alerts_when_pancake_response_has_no_conversations_array() {
     fs::remove_dir_all(directory).unwrap();
 }
 
+
+#[test]
+fn repair_reports_unique_customer_id_conflict_after_discarding_an_old_lead() {
+    let directory = temp_dir("pancake-repair-old-unique-lead-test");
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        respond(
+            &mut stream,
+            r#"{"success":true,"conversations":[{"id":"conversation-old","customer_id":"customer-old","phone":"555-0100"}]}"#,
+        );
+    });
+    let frappe_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let frappe_address = frappe_listener.local_addr().unwrap();
+    let frappe_worker = thread::spawn(move || {
+        let old_date = date_days_ago(40);
+        for method in ["GET", "POST", "GET"] {
+            let (mut stream, _) = frappe_listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            assert!(request.starts_with(method));
+            if method == "POST" {
+                respond_status(
+                    &mut stream,
+                    417,
+                    "Expectation Failed",
+                    r#"{"exc_type":"UniqueValidationError","message":"custom_pancake_customer_id already exists"}"#,
+                );
+            } else {
+                assert!(request.contains("customer-old"));
+                respond(
+                    &mut stream,
+                    &format!(r#"{{"data":[{{"name":"CRM-LEAD-OLD","custom_pancake_date_received":"{old_date}"}}]}}"#),
+                );
+            }
+        }
+    });
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let frappe_url = format!("http://{frappe_address}");
+    let mut args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    args.extend(["--duplicate-older-than".to_owned(), "30d".to_owned()]);
+    let output = Command::new(BINARY).args(args).output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("UniqueValidationError"), "{stderr}");
+    assert!(stderr.contains("duplicate-older-than"), "{stderr}");
+    assert!(stderr.contains("non-unique external-ID field"), "{stderr}");
+    assert!(!directory.join("state/cursor").exists());
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn repair_reuses_historical_customer_leads_across_imports_without_an_age_filter() {
+    let directory = temp_dir("pancake-repair-no-age-filter-test");
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut stream, _) = pancake_listener.accept().unwrap();
+            let _ = read_request(&mut stream);
+            respond(
+                &mut stream,
+                r#"{"success":true,"conversations":[
+                    {"id":"conversation-1","customer_id":"customer-old","inserted_at":"2000-01-01T00:00:00","phone":"555-0100"},
+                    {"id":"conversation-2","customer_id":"customer-old","inserted_at":"2000-01-02T00:00:00","phone":"555-0200"}
+                ]}"#,
+            );
+        }
+    });
+    let frappe_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let frappe_address = frappe_listener.local_addr().unwrap();
+    let frappe_worker = thread::spawn(move || {
+        for (index, method) in ["GET", "POST", "GET", "PUT", "GET", "PUT", "GET", "PUT"]
+            .iter()
+            .enumerate()
+        {
+            let (mut stream, _) = frappe_listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            assert!(request.starts_with(&format!("{method} /api/resource/CRM%20Lead")));
+            let response = if index == 0 {
+                r#"{"data":[]}"#
+            } else if *method == "GET" {
+                assert!(request.contains("customer-old"));
+                r#"{"data":[{"name":"CRM-LEAD-OLD","custom_pancake_date_received":"2000-01-01"}]}"#
+            } else {
+                assert!(request.contains("\"custom_pancake_customer_id\":\"customer-old\""));
+                if *method == "PUT" {
+                    assert!(request.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-OLD "));
+                    assert!(!request.contains("\"custom_pancake_date_received\":"));
+                } else {
+                    assert!(request.contains("\"custom_pancake_date_received\":\"2000-01-01\""));
+                }
+                r#"{"data":{"name":"CRM-LEAD-OLD"}}"#
+            };
+            respond(&mut stream, response);
+        }
+    });
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let frappe_url = format!("http://{frappe_address}");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    assert!(!args.iter().any(|arg| arg == "--duplicate-older-than"));
+    for _ in 0..2 {
+        let output = Command::new(BINARY).args(&args).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(directory.join("state/cursor").exists());
+    }
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}

@@ -30,7 +30,7 @@ fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
     let body = r#"{
         "event_type":"messaging",
         "data":{
-            "conversation":{"id":"conversation-1","customer_id":"customer-1","from":{"name":"Ada Lovelace"}},
+            "conversation":{"id":"conversation-1","customer_id":"customer-1","phone":"555-0100","from":{"name":"Ada Lovelace"}},
             "message":{"from":{"name":"Ada Lovelace"},"inserted_at":"2024-12-25T11:06:07.000000"}
         }
     }"#;
@@ -72,7 +72,7 @@ fn webhook_retries_transient_frappe_lookup_failures() {
     let mut child = start_service(BINARY, &args);
     wait_for_socket(&socket_path, &mut child);
 
-    let body = r#"{"data":{"conversation":{"id":"conversation-retry","customer_id":"customer-retry"}}}"#;
+    let body = r#"{"data":{"conversation":{"id":"conversation-retry","customer_id":"customer-retry","phone":"555-0100"}}}"#;
     assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
 
     let first_lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -100,6 +100,9 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     let socket_path = directory.join("webhook.sock");
     let mut child = start_service(BINARY, &args);
     wait_for_socket(&socket_path, &mut child);
+
+    let no_phone = r#"{"data":{"conversation":{"id":"conversation-no-phone","customer_id":"customer-1"}}}"#;
+    assert!(webhook_request(&socket_path, "203.171.22.6", no_phone).starts_with("HTTP/1.1 200 OK"));
 
     let first = r#"{"data":{"conversation":{"id":"conversation-1","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0100"}},"message":{"inserted_at":"2025-01-10T09:00:00"}}}"#;
     let second = r#"{"data":{"conversation":{"id":"conversation-2","customer_id":"customer-1","page_customer":{"name":"Ada Lovelace","phone_number":"555-0200"}},"message":{"inserted_at":"2025-01-11T09:00:00"}}}"#;
@@ -139,8 +142,7 @@ fn webhook_duplicates_leads_received_before_the_configured_cutoff() {
         &frappe_url,
         "https://pancake.invalid/api/public_api/v2",
     );
-    let cutoff = args.iter().position(|arg| arg == "--duplicate-older-than").unwrap() + 1;
-    args[cutoff] = "30d".to_owned();
+    args.extend(["--duplicate-older-than".to_owned(), "30d".to_owned()]);
     let socket_path = directory.join("webhook.sock");
     let mut child = start_service(BINARY, &args);
     wait_for_socket(&socket_path, &mut child);
@@ -148,10 +150,10 @@ fn webhook_duplicates_leads_received_before_the_configured_cutoff() {
     let old_date = date_days_ago(40);
     let recent_date = date_days_ago(5);
     let older = format!(
-        r#"{{"data":{{"conversation":{{"id":"conversation-old","customer_id":"customer-old","page_customer":{{"name":"Ada Lovelace"}}}},"message":{{"inserted_at":"{old_date}T09:00:00"}}}}}}"#
+        r#"{{"data":{{"conversation":{{"id":"conversation-old","customer_id":"customer-old","phone":"555-0100","page_customer":{{"name":"Ada Lovelace"}}}},"message":{{"inserted_at":"{old_date}T09:00:00"}}}}}}"#
     );
     let recent = format!(
-        r#"{{"data":{{"conversation":{{"id":"conversation-recent","customer_id":"customer-recent","page_customer":{{"name":"Grace Hopper"}}}},"message":{{"inserted_at":"{recent_date}T09:00:00"}}}}}}"#
+        r#"{{"data":{{"conversation":{{"id":"conversation-recent","customer_id":"customer-recent","phone":"555-0100","page_customer":{{"name":"Grace Hopper"}}}},"message":{{"inserted_at":"{recent_date}T09:00:00"}}}}}}"#
     );
     assert!(webhook_request(&socket_path, "203.171.22.6", &older)
         .starts_with("HTTP/1.1 200 OK"));
@@ -193,7 +195,7 @@ fn webhook_rejects_duplicate_frappe_external_ids() {
     let mut child = start_service(BINARY, &args);
     wait_for_socket(&socket_path, &mut child);
 
-    let body = r#"{"data":{"conversation":{"id":"conversation-duplicate","customer_id":"customer-duplicate"}}}"#;
+    let body = r#"{"data":{"conversation":{"id":"conversation-duplicate","customer_id":"customer-duplicate","phone":"555-0100"}}}"#;
     assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
 
     let lookup = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -224,7 +226,7 @@ fn webhook_sync_failure_is_sent_to_message_to_matrix() {
     let mut child = start_service(BINARY, &args);
     wait_for_socket(&socket_path, &mut child);
 
-    let body = r#"{"data":{"conversation":{"id":"conversation-error","customer_id":"customer-error"}}}"#;
+    let body = r#"{"data":{"conversation":{"id":"conversation-error","customer_id":"customer-error","phone":"555-0100"}}}"#;
     assert!(webhook_request(&socket_path, "203.171.22.6", body).starts_with("HTTP/1.1 200 OK"));
     let frappe_request = frappe_requests.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(frappe_request.starts_with("GET /api/resource/CRM%20Lead?filters="));

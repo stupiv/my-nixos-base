@@ -265,8 +265,6 @@ pub fn credentials_and_args(
         "custom_pancake_date_received".to_owned(),
         "--lead-source".to_owned(),
         "Pancake".to_owned(),
-        "--duplicate-older-than".to_owned(),
-        "36500d".to_owned(),
         "--socket-path".to_owned(),
         directory.join("webhook.sock").to_string_lossy().into_owned(),
         "--state-dir".to_owned(),
