@@ -185,7 +185,7 @@ in {
             };
             key = mkOption {
               type = types.singleLineStr;
-              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key.";
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key. The associated account needs only Create, Read, and Write permissions on the configured DocType.";
               example = "frappe-api-key";
             };
           };
@@ -195,7 +195,7 @@ in {
             };
             key = mkOption {
               type = types.singleLineStr;
-              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret. The associated account needs only Create, Read, and Write permissions on the configured DocType.";
               example = "frappe-api-secret";
             };
           };
