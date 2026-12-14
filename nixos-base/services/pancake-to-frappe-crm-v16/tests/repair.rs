@@ -275,3 +275,36 @@ fn repair_alert_preserves_create_and_follow_up_lookup_failures() {
     fs::remove_dir_all(directory).unwrap();
 }
 
+#[test]
+fn repair_alerts_when_pancake_response_has_no_conversations_array() {
+    let directory = temp_dir("pancake-repair-invalid-shape-test");
+    let matrix_socket = directory.join("matrix.sock");
+    let (matrix_requests, matrix_worker) = mock_matrix(&matrix_socket);
+
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        respond(&mut stream, r#"{"success":true,"data":[]}"#);
+    });
+
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let args = credentials_and_args(&directory, "http://127.0.0.1:1", &pancake_url);
+    let output = Command::new(BINARY)
+        .args(args)
+        .env("NO_PROXY", "localhost,127.0.0.1,::1")
+        .env("no_proxy", "localhost,127.0.0.1,::1")
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let matrix_request = matrix_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matrix_request.contains("Pancake conversation-list page 1"));
+    assert!(matrix_request.contains("response did not contain a conversations array"));
+
+    pancake_worker.join().unwrap();
+    matrix_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
