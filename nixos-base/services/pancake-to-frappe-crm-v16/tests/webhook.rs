@@ -48,6 +48,7 @@ fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
     assert!(create.contains("\"custom_pancake_date_received\":\"2024-12-25\""));
+    assert!(create.contains("\"source\":\"Pancake\""));
     assert!(create.contains("Ada Lovelace"));
 
     child.kill().unwrap();
