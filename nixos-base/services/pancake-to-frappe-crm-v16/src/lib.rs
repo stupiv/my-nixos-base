@@ -610,7 +610,7 @@ fn frappe_configuration_error(settings: &Settings, error: String) -> String {
         "you do not have permission to access field",
     ]
     .iter()
-    .any(|marker| details.contains(marker));
+    .any(|marker| details.contains(*marker));
 
     if field_error {
         for (option, field, requirement) in [
