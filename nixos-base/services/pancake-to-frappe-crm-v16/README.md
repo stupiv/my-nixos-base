@@ -85,9 +85,8 @@ conflict triggers a second lookup and updates the record that won the
 insert. Configure `lead-source` with the exact CRM Lead Source record name
 that the service writes to the CRM Lead `source` Link field. A Frappe
 administrator must create that record in the CRM Lead Source DocType; the
-Frappe API account only needs Create, Read, and Write permissions on the
-configured CRM Lead DocType; it does not need Delete permission, DocType
-metadata access, or permissions on CRM Lead Source. The `external-id-field`
+integration account only needs permissions on CRM Lead and does not create
+reference records. The `external-id-field`
 and `date-received-field` options must name existing fields on CRM Lead. The former stores Pancake's
 `customer_id`; the latter must be a Date field. The service does not perform
 a metadata or Lead Source preflight because its restricted API account cannot
