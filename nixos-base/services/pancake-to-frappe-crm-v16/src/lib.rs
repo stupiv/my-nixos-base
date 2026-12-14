@@ -330,7 +330,7 @@ async fn send_request(
         }
 
         match request.send().await {
-            Ok(response) => {
+            Ok(mut response) => {
                 let status = response.status();
                 if status.is_success() {
                     match response.bytes().await {
