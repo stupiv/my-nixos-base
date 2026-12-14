@@ -196,20 +196,6 @@ in {
             TimeoutStartSec = mkForce "75min";
           };
         };
-        ${serviceName cfg.frappe.queue-long.containerName} = {
-          path = [pkgs.coreutils];
-          serviceConfig = {
-            ExecStartPre = [waitForSite];
-            TimeoutStartSec = mkForce "75min";
-          };
-        };
-        ${serviceName cfg.frappe.queue-short.containerName} = {
-          path = [pkgs.coreutils];
-          serviceConfig = {
-            ExecStartPre = [waitForSite];
-            TimeoutStartSec = mkForce "75min";
-          };
-        };
         ${serviceName cfg.frappe.scheduler.containerName} = {
           path = [pkgs.coreutils];
           serviceConfig = {
@@ -414,34 +400,6 @@ in {
                   "--preload"
                   "frappe.app:application"
                 ];
-              }
-            ]);
-
-          ${cfg.frappe.queue-long.containerName} = mkMerge (frappe-base
-            ++ [
-              {
-                dependsOn = [cfg.frappe.migrate.containerName];
-                podman.sdnotify = "healthy";
-                extraOptions = health-check-options (redis-health-check valkey-queue-socket);
-                volumes =
-                  frappe-rw-state-volumes
-                  ++ frappe-db-and-valkey-socket-volumes
-                  ++ [healthcheck-redis-volume];
-                cmd = ["bench" "worker" "--queue" "long,default,short"];
-              }
-            ]);
-
-          ${cfg.frappe.queue-short.containerName} = mkMerge (frappe-base
-            ++ [
-              {
-                dependsOn = [cfg.frappe.migrate.containerName];
-                podman.sdnotify = "healthy";
-                extraOptions = health-check-options (redis-health-check valkey-queue-socket);
-                volumes =
-                  frappe-rw-state-volumes
-                  ++ frappe-db-and-valkey-socket-volumes
-                  ++ [healthcheck-redis-volume];
-                cmd = ["bench" "worker" "--queue" "short,default"];
               }
             ]);
 
