@@ -30,6 +30,7 @@ const MAX_QUEUE_ATTEMPTS: u32 = 12;
 const MAX_ERROR_DETAIL_CHARS: usize = 1_200;
 const MAX_ERROR_BODY_BYTES: usize = 16 * 1_024;
 const MAX_FIRST_NAME_CHARS: usize = 140;
+const MAX_CREATE_CONFLICT_LOOKUPS: usize = 4;
 static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
@@ -831,14 +832,27 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
+                let unique_conflict = create_error.contains("UniqueValidationError");
                 let create_error = frappe_configuration_error(settings, create_error);
-                let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id)
-                    .await
-                    .map_err(|lookup_error| {
-                        format!(
-                            "Frappe CRM create failed: {create_error}; follow-up lookup also failed: {lookup_error}"
-                        )
-                    })?;
+                let lookup_attempts = if unique_conflict {
+                    MAX_CREATE_CONFLICT_LOOKUPS
+                } else {
+                    1
+                };
+                let mut winner = None;
+                for attempt in 0..lookup_attempts {
+                    winner = find_frappe_record(settings, client, &frappe_auth, &customer_id)
+                        .await
+                        .map_err(|lookup_error| {
+                            format!(
+                                "Frappe CRM create failed: {create_error}; follow-up lookup also failed: {lookup_error}"
+                            )
+                        })?;
+                    if winner.is_some() || attempt + 1 == lookup_attempts {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100 * (attempt as u64 + 1))).await;
+                }
                 if let Some((name, received)) = winner {
                     let endpoint = url_with_path_segments(
                         &settings.frappe_url,

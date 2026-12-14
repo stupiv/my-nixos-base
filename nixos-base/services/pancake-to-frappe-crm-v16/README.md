@@ -81,8 +81,8 @@ onto a second Lead and a uniqueness conflict otherwise moves the event to a
 `.failed` file with a Matrix alert. The service requests up to two matches
 and stops with an error if multiple matches survive the cutoff filter. If
 webhook and repair requests race to create the same record, a uniqueness
-conflict triggers a second lookup and updates the record that won the
-insert. Configure `lead-source` with the exact CRM Lead Source record name
+conflict triggers up to four follow-up lookups to find and update the record
+that won the insert, allowing briefly delayed visibility to settle. Configure `lead-source` with the exact CRM Lead Source record name
 that the service writes to the CRM Lead `source` Link field. A Frappe
 administrator must create that record in the CRM Lead Source DocType; the
 integration account only needs permissions on CRM Lead and does not create
