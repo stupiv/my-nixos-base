@@ -20,6 +20,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   frappe-url = "https://crm.example.com";
   external-id-field = "custom_pancake_customer_id";
   date-received-field = "custom_pancake_date_received";
+  lead-source = "Pancake";
   duplicate-older-than = "30d";
   repair = {
     enable = true;
@@ -81,9 +82,18 @@ onto a second Lead and a uniqueness conflict otherwise moves the event to a
 and stops with an error if multiple matches survive the cutoff filter. If
 webhook and repair requests race to create the same record, a uniqueness
 conflict triggers a second lookup and updates the record that won the
-insert. Create the `Pancake` CRM Lead Source before syncing. The mapping
-writes `first_name`, `email`, `mobile_no`, `source`, the customer ID, and
-the date received; customize it if your site requires other fields.
+insert. Configure `lead-source` with the exact CRM Lead Source record name
+that the service writes to the CRM Lead `source` Link field. A Frappe
+administrator must create that record in the CRM Lead Source DocType; the
+integration account only needs permissions on CRM Lead and does not create
+reference records. The `external-id-field` and `date-received-field` options
+must name existing fields on CRM Lead. The former stores Pancake's
+`customer_id`; the latter must be a Date field. The service does not perform
+a metadata or Lead Source preflight because its restricted API account cannot
+read DocType metadata or CRM Lead Source records. When Frappe rejects a
+configured source or field, the error identifies the configuration that
+needs administrator attention. The mapping writes `first_name`, `email`,
+`mobile_no`, `source`, the customer ID, and the date received.
 
 The `date-received-field` option is explicitly configured with no default and
 names a Date field on the Frappe doctype that stores when the lead was
