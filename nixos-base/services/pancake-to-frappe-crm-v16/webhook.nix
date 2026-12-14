@@ -32,7 +32,6 @@ in {
       wants = ["network-online.target"] ++ optionals matrixEnabled [matrix.serviceUnit];
       serviceConfig = (import ./service-hardening.nix) // {
         Type = "simple";
-        User = cfg.userName;
         DynamicUser = true;
         LoadCredential = [
           "${cfg.systemd-credential-names.pancake-page-id}:${credentialPaths.pancake-page-id}"

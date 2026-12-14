@@ -40,7 +40,6 @@ in {
           (import ./service-hardening.nix)
           // {
             Type = "oneshot";
-            User = cfg.userName;
             DynamicUser = true;
             LoadCredential = [
               "${cfg.systemd-credential-names.pancake-page-id}:${credentialPaths.pancake-page-id}"
