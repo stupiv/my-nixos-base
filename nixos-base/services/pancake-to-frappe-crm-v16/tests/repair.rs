@@ -106,10 +106,8 @@ fn repair_updates_phone_number_on_a_lead_that_already_exists() {
                     "id":"conversation-phone-updated",
                     "customer_id":"customer-existing",
                     "inserted_at":"2025-02-01T00:00:00",
-                    "page_customer":{
-                        "name":"Grace Hopper",
-                        "phone_number":"555-0200"
-                    }
+                    "page_customer":{"name":"Grace Hopper"},
+                    "recent_phone_numbers":[{"phone_number":"555-0200"}]
                 }]
             }"#,
         );
