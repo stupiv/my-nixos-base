@@ -1445,7 +1445,7 @@ mod tests {
             let _ = stream.write_all(&body);
         });
 
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let mut response = client
             .get(format!("http://{address}/"))
             .send()
