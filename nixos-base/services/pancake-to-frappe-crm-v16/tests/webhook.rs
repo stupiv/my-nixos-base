@@ -230,6 +230,20 @@ fn webhook_sync_failure_is_sent_to_message_to_matrix() {
     assert!(matrix_request.starts_with("POST /send HTTP/1.1"));
     assert!(matrix_request.to_ascii_lowercase().contains("x-totp-code:"));
     assert!(matrix_request.contains("Pancake to Frappe CRM v16 synchronization failed"));
+    assert!(matrix_request.contains("Instance: test"));
+    assert!(matrix_request.contains("Operation: webhook processing"));
+    assert!(matrix_request.contains("retry 1/12; another retry scheduled"));
+    assert!(matrix_request.contains("conversation_id=conversation-error"));
+    assert!(matrix_request.contains("customer_id=customer-error"));
+    assert!(matrix_request.contains("GET http://127.0.0.1:"));
+    assert!(matrix_request.contains("/api/resource/CRM%20Lead"));
+    assert!(matrix_request.contains("failed with HTTP 500"));
+    assert!(matrix_request.contains("frappe.exceptions.ValidationError"));
+    assert!(matrix_request.contains("Email address is already registered"));
+    assert!(!matrix_request.contains("frappe-key"));
+    assert!(!matrix_request.contains("frappe-secret"));
+    assert!(!matrix_request.contains("page-token"));
+    assert!(!matrix_request.contains("page_access_token"));
     let queued_events = fs::read_dir(directory.join("state/queue"))
         .unwrap()
         .filter_map(Result::ok)

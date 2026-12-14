@@ -1,6 +1,6 @@
 # Mock-backend tests
 
-`webhook.rs` launches the `webhook` binary against local mock Pancake and Frappe HTTP servers and a Unix-socket Matrix endpoint. It checks webhook source-IP enforcement, lead field mapping, date-received mapping with its earliest-date update guard, duplicate creation for leads received before the duration-based cutoff, transient Frappe request retries, duplicate external IDs, durable retention of failed webhook events, and delivery of a Matrix alert after a sync error.
+`webhook.rs` launches the `webhook` binary against local mock Pancake and Frappe HTTP servers and a Unix-socket Matrix endpoint. It checks webhook source-IP enforcement, lead field mapping, date-received mapping with its earliest-date update guard, duplicate creation for leads received before the duration-based cutoff, transient Frappe request retries, duplicate external IDs, durable retention of failed webhook events, and delivery of Matrix alerts with diagnostic context after synchronization errors.
 
 `repair.rs` launches the `repair` binary and checks cursor persistence, lead creation and updates across repaired conversations, phone-number reconciliation when a lead already exists before repair starts, and diagnostic details from Pancake API errors.
 

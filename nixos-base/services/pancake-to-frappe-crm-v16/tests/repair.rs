@@ -181,10 +181,19 @@ fn repair_reports_pancake_api_error_details() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains(
-            "during scheduled repair: Pancake API returned success=false (message: You have reached the limit of requests, error: rate_limit_exceeded, error_code: 106, message_code: 42, permission: pages:read)"
+            "Pancake to Frappe CRM v16 synchronization failed\nInstance: test\nOperation: scheduled repair"
         ),
         "{stderr}"
     );
+    assert!(stderr.contains("Pancake conversation-list page 1"));
+    assert!(stderr.contains("since=0"));
+    assert!(stderr.contains("after conversation=start"));
+    assert!(stderr.contains("message: You have reached the limit of requests"));
+    assert!(stderr.contains("error: rate_limit_exceeded"));
+    assert!(stderr.contains("error_code: 106"));
+    assert!(stderr.contains("message_code: 42"));
+    assert!(stderr.contains("permission: pages:read"));
+    assert!(!stderr.contains("page-token"));
 
     pancake_worker.join().unwrap();
     fs::remove_dir_all(directory).unwrap();
