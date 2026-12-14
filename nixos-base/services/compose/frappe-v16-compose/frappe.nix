@@ -176,14 +176,13 @@ in {
         serviceName = containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName;
         waitForSite = toString (wait-for-marker "site-ready-${name}" (site-ready-marker-path cfg) 3600);
       in {
-        ${serviceName cfg.frappe.migrate.containerName}.serviceConfig.ExecStartPre = optionals (!cfg.frappe.readOnlyMode) [
-          (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
-        ];
-
-        ${serviceName cfg.frappe.configurator.containerName}.serviceConfig.ExecStartPre = [
-          (toString (clear-marker "configured-${name}" (configured-marker-path cfg)))
-        ];
-
+        ${serviceName cfg.frappe.configurator.containerName} = {
+          serviceConfig = {
+            ExecStartPre = [
+              (toString (clear-marker "configured-${name}" (configured-marker-path cfg)))
+            ];
+          };
+        };
         ${serviceName cfg.frappe.create-site.containerName} = {
           path = [pkgs.coreutils];
           serviceConfig = {
@@ -195,6 +194,13 @@ in {
                 (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
               ];
             TimeoutStartSec = mkForce "30min";
+          };
+        };
+        ${serviceName cfg.frappe.migrate.containerName} = {
+          serviceConfig = {
+            ExecStartPre = optionals (!cfg.frappe.readOnlyMode) [
+              (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
+            ];
           };
         };
 
@@ -299,6 +305,36 @@ in {
             ]
             ++ frappe-valkey-socket-volumes;
         in {
+          ${cfg.frappe.configurator.containerName} = mkMerge (frappe-base
+            ++ [
+              {
+                entrypoint = "bash";
+                environment = {
+                  MARIADB_SERVICE = "localhost";
+                  MARIADB_SOCKET = mariadb-socket;
+                  VALKEY_CACHE_SOCKET = valkey-cache-socket;
+                  VALKEY_QUEUE_SOCKET = valkey-queue-socket;
+                  SOCKETIO_PORT = socketio_port;
+                  MAINTENANCE_MODE =
+                    if cfg.frappe.readOnlyMode
+                    then "1"
+                    else "0";
+                  ALLOW_READS_DURING_MAINTENANCE =
+                    if cfg.frappe.readOnlyMode
+                    then "1"
+                    else "0";
+                  HOST_NAME = "https://${cfg.modules.proxy-compose.hostname}";
+                };
+                volumes =
+                  frappe-rw-state-volumes
+                  ++ frappe-db-and-valkey-socket-volumes
+                  ++ [
+                    "${./configurator.sh}:/opt/configurator.sh:ro"
+                  ];
+                cmd = ["/opt/configurator.sh"];
+              }
+            ]);
+
           ${cfg.frappe.create-site.containerName} = mkMerge (frappe-base
             ++ [
               {
@@ -366,36 +402,6 @@ in {
                     "${./check-migrate-dependencies.py}:/opt/check-migrate-dependencies.py:ro"
                   ];
                 cmd = ["/opt/migrate.sh"];
-              }
-            ]);
-
-          ${cfg.frappe.configurator.containerName} = mkMerge (frappe-base
-            ++ [
-              {
-                entrypoint = "bash";
-                environment = {
-                  MARIADB_SERVICE = "localhost";
-                  MARIADB_SOCKET = mariadb-socket;
-                  VALKEY_CACHE_SOCKET = valkey-cache-socket;
-                  VALKEY_QUEUE_SOCKET = valkey-queue-socket;
-                  SOCKETIO_PORT = socketio_port;
-                  MAINTENANCE_MODE =
-                    if cfg.frappe.readOnlyMode
-                    then "1"
-                    else "0";
-                  ALLOW_READS_DURING_MAINTENANCE =
-                    if cfg.frappe.readOnlyMode
-                    then "1"
-                    else "0";
-                  HOST_NAME = "https://${cfg.modules.proxy-compose.hostname}";
-                };
-                volumes =
-                  frappe-rw-state-volumes
-                  ++ frappe-db-and-valkey-socket-volumes
-                  ++ [
-                    "${./configurator.sh}:/opt/configurator.sh:ro"
-                  ];
-                cmd = ["/opt/configurator.sh"];
               }
             ]);
 
