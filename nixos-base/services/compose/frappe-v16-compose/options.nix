@@ -130,7 +130,6 @@ in {
             frappe.create-site.containerName
             frappe.migrate.containerName
             frappe.queue-long.containerName
-            frappe.queue-short.containerName
             frappe.scheduler.containerName
             frappe.backend.containerName
             frappe.websocket.containerName
