@@ -31,6 +31,7 @@ cfg: name: matrixSocketPath: [
   "%d/${cfg.systemd-credential-names.matrix-totp-secret}"
   "--instance"
   name
+] ++ (if cfg.duplicate-older-than == null then [] else [
   "--duplicate-older-than"
   cfg.duplicate-older-than
-]
+])

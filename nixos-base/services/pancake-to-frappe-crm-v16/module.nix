@@ -20,7 +20,7 @@ in {
           external-id-field = "custom_pancake_customer_id";
           date-received-field = "custom_pancake_date_received";
           lead-source = "Pancake";
-          duplicate-older-than = "30d";
+          duplicate-older-than = null;
           repair = {
             OnBootSec = "60min";
             OnUnitActiveSec = "60min";
@@ -122,8 +122,9 @@ in {
           example = "Pancake";
         };
         duplicate-older-than = mkOption {
-          type = types.strMatching "[0-9]+(s|min|h|d|w)";
-          description = "Duration before the current time for lead duplication. The cutoff date is today in UTC+0 minus this duration, so it moves with every synchronization. An existing lead whose date received is older than the cutoff is left unchanged and synchronization creates a duplicate lead instead. Configure it explicitly; it has no default.";
+          type = types.nullOr (types.strMatching "[0-9]+(s|min|h|d|w)");
+          default = null;
+          description = "Duration before the current time for lead duplication, or null to disable age filtering and update existing leads regardless of their date received. When configured, the cutoff date is today in UTC+0 minus this duration, so it moves with every synchronization. An existing lead whose date received is older than the cutoff is left unchanged and synchronization creates a duplicate lead instead.";
           example = "30d";
         };
         repair.enable = mkOption {

@@ -21,7 +21,7 @@ myOpt.pancake-to-frappe-crm-v16.crm = {
   external-id-field = "custom_pancake_customer_id";
   date-received-field = "custom_pancake_date_received";
   lead-source = "Pancake";
-  duplicate-older-than = "30d";
+  duplicate-older-than = null;
   repair = {
     enable = true;
     StateDirectory = "pancake-to-frappe-crm-v16/crm/repair";
@@ -93,7 +93,11 @@ a metadata or Lead Source preflight because its restricted API account cannot
 read DocType metadata or CRM Lead Source records. When Frappe rejects a
 configured source or field, the error identifies the configuration that
 needs administrator attention. The mapping writes `first_name`, `email`,
-`mobile_no`, `source`, the customer ID, and the date received.
+`mobile_no`, `source`, the customer ID, and the date received. Both webhook
+and repair synchronization skip contacts without a nonblank phone number before
+querying or writing Frappe. Phone numbers are read from the supported contact
+fields or the first nonblank entry in `recent_phone_numbers`; skipped contacts
+can synchronize when a later webhook or repair response includes their number.
 
 The `date-received-field` option is explicitly configured with no default and
 names a Date field on the Frappe doctype that stores when the lead was
@@ -105,9 +109,19 @@ value is written when the Lead is created, and later updates replace it only
 with an earlier date, so the scheduled repair can backfill and correct the
 field without later messages drifting it forward.
 
-The `duplicate-older-than` option is explicitly configured with no default
-and takes a duration: one number followed by `s`, `min`, `h`, `d`, or `w`.
-Each lookup computes the cutoff as the current UTC+0 time minus that
+The `duplicate-older-than` option defaults to `null`, which disables age filtering.
+Omit the option or set `duplicate-older-than = null;` to update an existing
+customer's Lead regardless of its date received, including historical Leads
+created earlier in the same import or a previous repair run. Keep the external-ID
+field unique in this mode. Existing configurations that explicitly set a duration
+must remove that assignment or change it to `null` to disable the filter. The
+service omits `--duplicate-older-than` when the Nix option is `null`; direct CLI
+invocations also disable filtering by omitting the flag, not by passing the
+literal string `null`.
+
+To opt into age-based duplication, set a duration such as `"30d"`: one number
+followed by `s`, `min`, `h`, `d`, or `w`. With a duration configured,
+each lookup computes the cutoff as the current UTC+0 time minus that
 duration, so the window moves with the clock instead of needing a manual
 date bump. Coreutils `date` performs the calendar arithmetic, and both units
 add `${pkgs.coreutils}/bin` to their `Path` because `ProtectSystem = "strict"`
@@ -139,7 +153,7 @@ The Rust service and repair unit run in a network namespace without direct publi
 - `repair.nix` runs the `repair` binary for cursor-based Pancake conversation repair; `repair-timer.nix` schedules it.
 - `egress.nix` assigns both units to the Squid-backed network namespace.
 - `package.nix` uses a fileset containing `Cargo.toml`, `Cargo.lock`, and files under `src/` and `tests/` other than `README.md`; service Nix modules and documentation therefore do not affect the Rust source hash. It builds one binary per invocation through the `bin` argument, so each unit builds and tests only its own entry point and test target. Shared Rust code changes still affect both binaries. It builds with Fenix nightly's Cranelift codegen backend, exports `SSL_CERT_FILE` from `cacert` and `${coreutils}/bin` on `PATH` for the tests, and enables Cargo tests.
-- `tests/webhook.rs` exercises allowlisting from `CF-Connecting-IP`, rejection of a forged `X-Forwarded-For`, mock Frappe requests, duration-gated duplicate creation, duplicate external IDs, and Matrix error alerts; `tests/repair.rs` covers cursor persistence, lead creation and updates, and phone-number reconciliation when a lead already exists before repair. Both use the helpers in `tests/common/mod.rs`.
+- `tests/webhook.rs` exercises allowlisting from `CF-Connecting-IP`, rejection of a forged `X-Forwarded-For`, mock Frappe requests, phone-only synchronization, duration-gated duplicate creation, duplicate external IDs, and Matrix error alerts; `tests/repair.rs` covers cursor persistence, lead creation and updates, phone-number reconciliation, the explicit-duration uniqueness conflict, and reuse of historical customer Leads across conversations and repeated imports with age filtering disabled. Both use the helpers in `tests/common/mod.rs`.
 
 Axum 0.8.9 remains the latest stable Axum release. Reqwest 0.13.5, HMAC 0.13.0, SHA-1 0.11.0, and Tokio 1.54.1 require Rust 1.85 or newer, which the pinned Fenix nightly satisfies. RFC 4648 base32 decoding uses `data-encoding` 2.11.1. Reqwest uses Rustls' platform verifier and system-proxy support, relying on the host's system CA trust store; the build sandbox has none, so `package.nix` points `SSL_CERT_FILE` at `cacert`. Run the mock tests with `cargo test --features webhook,repair --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml`.
 
