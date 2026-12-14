@@ -181,6 +181,7 @@ in {
             ExecStartPre = [
               (toString (clear-marker "configured-${name}" (configured-marker-path cfg)))
             ];
+            RemainAfterExit = true;
           };
         };
         ${serviceName cfg.frappe.create-site.containerName} = {
@@ -194,6 +195,7 @@ in {
                 (toString (wait-for-marker "configured-${name}" (configured-marker-path cfg) 600))
               ];
             TimeoutStartSec = mkForce "30min";
+            RemainAfterExit = true;
           };
         };
         ${serviceName cfg.frappe.migrate.containerName} = {
@@ -201,6 +203,7 @@ in {
             ExecStartPre = optionals (!cfg.frappe.readOnlyMode) [
               (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
             ];
+            RemainAfterExit = true;
           };
         };
 
