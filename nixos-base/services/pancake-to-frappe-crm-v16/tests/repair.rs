@@ -9,7 +9,10 @@ const BINARY: &str = env!("CARGO_BIN_EXE_repair");
 
 mod common;
 
-use common::{credentials_and_args, mock_frappe_reuses_customer, read_request, respond, temp_dir};
+use common::{
+    credentials_and_args, mock_frappe_reuses_customer, mock_matrix, read_request, respond,
+    respond_status, temp_dir,
+};
 
 #[test]
 fn repair_uses_mock_backends_and_persists_incremental_cursor() {
@@ -198,3 +201,77 @@ fn repair_reports_pancake_api_error_details() {
     pancake_worker.join().unwrap();
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn repair_alert_preserves_create_and_follow_up_lookup_failures() {
+    let directory = temp_dir("pancake-repair-create-fallback-error-test");
+    let matrix_socket = directory.join("matrix.sock");
+    let (matrix_requests, matrix_worker) = mock_matrix(&matrix_socket);
+
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        respond(
+            &mut stream,
+            r#"{"success":true,"conversations":[{"id":"conversation-create-failed","customer_id":"customer-create-failed"}]}"#,
+        );
+    });
+
+    let frappe_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let frappe_address = frappe_listener.local_addr().unwrap();
+    let frappe_worker = thread::spawn(move || {
+        for index in 0..3 {
+            let (mut stream, _) = frappe_listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            match index {
+                0 => {
+                    assert!(request.starts_with("GET /api/resource/CRM%20Lead?filters="));
+                    respond(&mut stream, r#"{"data":[]}"#);
+                }
+                1 => {
+                    assert!(request.starts_with("POST /api/resource/CRM%20Lead "));
+                    respond_status(
+                        &mut stream,
+                        417,
+                        "Expectation Failed",
+                        r#"{"exception":"frappe.exceptions.ValidationError: create rejected"}"#,
+                    );
+                }
+                _ => {
+                    assert!(request.starts_with("GET /api/resource/CRM%20Lead?filters="));
+                    respond_status(
+                        &mut stream,
+                        417,
+                        "Expectation Failed",
+                        r#"{"exception":"frappe.exceptions.PermissionError: fallback lookup rejected"}"#,
+                    );
+                }
+            }
+        }
+    });
+
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let frappe_url = format!("http://{frappe_address}");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    let output = Command::new(BINARY)
+        .args(args)
+        .env("NO_PROXY", "localhost,127.0.0.1,::1")
+        .env("no_proxy", "localhost,127.0.0.1,::1")
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let matrix_request = matrix_requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matrix_request.contains("Frappe CRM create failed: POST"));
+    assert!(matrix_request.contains("create rejected"));
+    assert!(matrix_request.contains("follow-up lookup also failed: GET"));
+    assert!(matrix_request.contains("fallback lookup rejected"));
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    matrix_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
