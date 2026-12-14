@@ -18,6 +18,10 @@ in {
           type = types.bool;
           default = true;
         };
+        autoStart = mkOption {
+          type = types.bool;
+          default = true;
+        };
         tunnel-id = mkOption {
           type = types.singleLineStr;
         };
@@ -69,6 +73,7 @@ in {
 
     systemd.services =
       mapAttrs' (name: cfg: (nameValuePair "cloudflared-tunnel-${cfg.tunnel-id}" {
+        wantedBy = mkIf (!cfg.autoStart) (mkForce []);
         requires = [dnscrypt-cfg.readyUnit];
         after = [dnscrypt-cfg.readyUnit];
         unitConfig = {

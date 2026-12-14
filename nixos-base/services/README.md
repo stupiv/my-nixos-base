@@ -24,7 +24,7 @@ MariaDB's root-credential initialization waits for a successful `SELECT 1` over 
 
 Most modules expose instances under a `myOpt.*` attribute set. Configure the instance name and its required options in the consuming host; adding an instance can create units, sockets, secrets, state paths, or network namespaces using that name. Treat names as persistent identifiers when changing a deployed configuration.
 
-Secrets are integrated through `sops-nix`. Supply the secret files and values in the host configuration; do not commit decrypted credentials. Some modules also require package values such as `myPkgs.caddy` or `myPkgs.cloudflared`, which the host must provide.
+Secrets are integrated through `sops-nix`. Supply the secret files and values in the host configuration; do not commit decrypted credentials. Some modules also require package values such as `myPkgs.caddy` or `myPkgs.cloudflared`, which the host must provide. Cloudflared tunnel options are declared under `myOpt.cloudflared.<name>`; `autoStart` defaults to `true`. Set it to `false` to keep the tunnel unit available without starting it automatically.
 
 ## Adding a service
 
