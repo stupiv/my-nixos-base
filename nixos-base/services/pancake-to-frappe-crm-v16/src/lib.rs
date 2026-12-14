@@ -27,6 +27,8 @@ const MAX_BODY: usize = 1_048_576;
 const MAX_QUEUED_EVENTS: usize = 1_024;
 const MAX_QUEUED_BYTES: u64 = 64 * 1_024 * 1_024;
 const MAX_QUEUE_ATTEMPTS: u32 = 12;
+const MAX_ERROR_DETAIL_CHARS: usize = 1_200;
+const MAX_ERROR_BODY_BYTES: usize = 16 * 1_024;
 static QUEUE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
@@ -190,7 +192,7 @@ impl MatrixNotifier {
 
     pub async fn report(&self, operation: &str, error: &str) {
         let message = format!(
-            "Pancake to Frappe CRM v16 synchronization failed for {} during {operation}: {error}",
+            "Pancake to Frappe CRM v16 synchronization failed\nInstance: {}\nOperation: {operation}\nDetails: {error}",
             self.instance
         );
         eprintln!("{message}");
@@ -227,6 +229,75 @@ fn request_retry_delay(retry_after: Option<&str>, attempt: usize) -> Duration {
     Duration::from_millis(base_ms / 2 + jitter)
 }
 
+fn request_context(method: &Method, request_url: &str) -> String {
+    let Ok(mut url) = Url::parse(request_url) else {
+        return format!("{method} remote endpoint");
+    };
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+    format!("{method} {url}")
+}
+
+fn compact_response_error(
+    body: &[u8],
+    request_url: &str,
+    auth: Option<&str>,
+) -> Option<String> {
+    let body_truncated = body.len() > MAX_ERROR_BODY_BYTES;
+    let body = &body[..body.len().min(MAX_ERROR_BODY_BYTES)];
+    let mut detail = String::from_utf8_lossy(body).trim().to_owned();
+    if let Some(auth) = auth.filter(|auth| !auth.is_empty()) {
+        let credentials = auth.strip_prefix("token ").unwrap_or(auth);
+        for secret in credentials.split(':').filter(|secret| !secret.is_empty()) {
+            detail = detail.replace(secret, "[redacted]");
+        }
+    }
+    if let Ok(url) = Url::parse(request_url) {
+        for (name, value) in url.query_pairs() {
+            let name = name.to_ascii_lowercase();
+            if (name.contains("token")
+                || name.contains("secret")
+                || name == "password"
+                || name == "api_key")
+                && !value.is_empty()
+            {
+                detail = detail.replace(value.as_ref(), "[redacted]");
+            }
+        }
+    }
+    let detail = detail.split_whitespace().collect::<Vec<_>>().join(" ");
+    if detail.is_empty() {
+        return None;
+    }
+    let mut shortened = detail.chars().take(MAX_ERROR_DETAIL_CHARS).collect::<String>();
+    if detail.chars().count() > MAX_ERROR_DETAIL_CHARS {
+        shortened.push_str(" …[truncated]");
+    } else if body_truncated {
+        shortened.push_str(" …[response body capped at 16384 bytes]");
+    }
+    Some(shortened)
+}
+
+async fn read_error_body(
+    response: &mut reqwest::Response,
+) -> Result<(Vec<u8>, bool), reqwest::Error> {
+    let mut body = Vec::with_capacity(MAX_ERROR_BODY_BYTES);
+    loop {
+        let Some(chunk) = response.chunk().await? else {
+            return Ok((body, false));
+        };
+        let remaining = MAX_ERROR_BODY_BYTES + 1 - body.len();
+        let length = chunk.len().min(remaining);
+        body.extend_from_slice(&chunk[..length]);
+        if body.len() > MAX_ERROR_BODY_BYTES {
+            body.truncate(MAX_ERROR_BODY_BYTES);
+            return Ok((body, true));
+        }
+    }
+}
+
 async fn send_request(
     client: &Client,
     method: Method,
@@ -234,10 +305,11 @@ async fn send_request(
     auth: Option<&str>,
     body: Option<&Value>,
 ) -> Result<Vec<u8>, String> {
+    let context = request_context(&method, url);
     let encoded_body = body
         .map(serde_json::to_vec)
         .transpose()
-        .map_err(|_| "could not encode a JSON request body".to_owned())?;
+        .map_err(|error| format!("{context}: could not encode a JSON request body: {error}"))?;
     let attempts = if retryable_method(&method) {
         MAX_HTTP_ATTEMPTS
     } else {
@@ -266,36 +338,85 @@ async fn send_request(
                         Err(_) if attempt + 1 < attempts => {
                             tokio::time::sleep(request_retry_delay(None, attempt)).await;
                         }
-                        Err(_) => {
-                            return Err("could not read the remote HTTP response".to_owned());
+                        Err(error) => {
+                            return Err(format!(
+                                "{context} could not read the successful HTTP {} response after {} attempt(s): {}",
+                                status.as_u16(),
+                                attempt + 1,
+                                error.without_url()
+                            ));
                         }
                     }
-                } else if retryable_status(status) && attempt + 1 < attempts {
+                } else {
                     let retry_after = response
                         .headers()
                         .get(header::RETRY_AFTER)
                         .and_then(|value| value.to_str().ok())
                         .map(str::to_owned);
-                    tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
-                } else {
-                    return Err(format!(
-                        "remote HTTP request failed with HTTP {}",
-                        status.as_u16()
-                    ));
+                    let (response_body, response_body_truncated) =
+                        match read_error_body(&mut response).await {
+                            Ok(body) => body,
+                            Err(_) if retryable_status(status) && attempt + 1 < attempts => {
+                                tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
+                                continue;
+                            }
+                            Err(error) => {
+                                return Err(format!(
+                                    "{context} returned HTTP {} but its error response body could not be read after {} attempt(s): {}",
+                                    status.as_u16(),
+                                    attempt + 1,
+                                    error.without_url()
+                                ));
+                            }
+                        };
+                    let details = compact_response_error(&response_body, url, auth)
+                        .map(|details| {
+                            let capped = if response_body_truncated {
+                                " …[response body capped at 16384 bytes]"
+                            } else {
+                                ""
+                            };
+                            format!("; response body: {details}{capped}")
+                        })
+                        .unwrap_or_default();
+                    if retryable_status(status) && attempt + 1 < attempts {
+                        tokio::time::sleep(request_retry_delay(retry_after.as_deref(), attempt)).await;
+                    } else {
+                        return Err(format!(
+                            "{context} failed with HTTP {} after {} attempt(s){details}",
+                            status.as_u16(),
+                            attempt + 1
+                        ));
+                    }
                 }
             }
             Err(_) if attempt + 1 < attempts => {
                 tokio::time::sleep(request_retry_delay(None, attempt)).await;
             }
-            Err(_) => return Err("remote HTTP request failed".to_owned()),
+            Err(error) => {
+                return Err(format!(
+                    "{context} transport failed after {} attempt(s): {}",
+                    attempt + 1,
+                    error.without_url()
+                ));
+            }
         }
     }
 
-    Err("remote HTTP request failed after retries".to_owned())
+    Err(format!("{context} failed after retries"))
 }
 
-fn parse_json_response(body: &[u8]) -> Result<Value, String> {
-    serde_json::from_slice(body).map_err(|_| "remote response was invalid JSON".to_owned())
+fn parse_json_response(
+    body: &[u8],
+    request_url: &str,
+    auth: Option<&str>,
+) -> Result<Value, String> {
+    serde_json::from_slice(body).map_err(|_| {
+        let details = compact_response_error(body, request_url, auth)
+            .map(|details| format!("; response body: {details}"))
+            .unwrap_or_default();
+        format!("remote response was invalid JSON{details}")
+    })
 }
 
 fn json_path<'a>(mut value: &'a Value, path: &[&str]) -> Option<&'a Value> {
@@ -338,6 +459,14 @@ fn conversation_id(record: &Value) -> Option<String> {
 
 fn pancake_customer_id(record: &Value) -> Option<String> {
     first_string(record, &[&["customer_id"]]).filter(|id| id != "null")
+}
+
+fn record_context(record: &Value) -> String {
+    format!(
+        "conversation_id={}, customer_id={}",
+        conversation_id(record).as_deref().unwrap_or("unknown"),
+        pancake_customer_id(record).as_deref().unwrap_or("missing")
+    )
 }
 
 fn frappe_date(value: &str) -> Option<String> {
@@ -478,11 +607,14 @@ async fn find_frappe_record(
         .append_pair("fields", &fields)
         .append_pair("limit_page_length", "2");
     let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None).await?;
-    let response = parse_json_response(&response)?;
+    let response = parse_json_response(&response, url.as_str(), Some(frappe_auth))
+        .map_err(|error| format!("Frappe CRM lookup for customer {id}: {error}"))?;
     let records = response
         .get("data")
         .and_then(Value::as_array)
-        .ok_or_else(|| "Frappe CRM lookup response did not contain a data array".to_owned())?;
+        .ok_or_else(|| {
+            format!("Frappe CRM lookup for customer {id} did not contain a data array")
+        })?;
     let cutoff = duplicate_cutoff(settings.duplicate_older_than)?;
     let records = records
         .iter()
@@ -611,7 +743,13 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
-                let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id).await?;
+                let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id)
+                    .await
+                    .map_err(|lookup_error| {
+                        format!(
+                            "Frappe CRM create failed: {create_error}; follow-up lookup also failed: {lookup_error}"
+                        )
+                    })?;
                 if let Some((name, received)) = winner {
                     let endpoint = url_with_path_segments(
                         &settings.frappe_url,
@@ -749,19 +887,21 @@ fn retryable_queue_error(error: &str) -> bool {
     }
 
     let status = error
-        .rsplit_once("HTTP ")
+        .split_once(" failed with HTTP ")
         .and_then(|(_, value)| value.get(..3))
         .and_then(|value| value.parse::<u16>().ok());
     match status {
         Some(408 | 429) => true,
         Some(status) => status >= 500,
-        None => matches!(
-            error,
-            "remote HTTP request failed"
-                | "remote HTTP request failed after retries"
-                | "could not read the remote HTTP response"
-                | "remote response was invalid JSON"
-        ),
+        None => {
+            error.contains(" transport failed after ")
+                || error.contains(" could not read the successful HTTP ")
+                || error.contains("error response body could not be read")
+                || error.contains("remote response was invalid JSON")
+                || error == "remote HTTP request failed"
+                || error == "remote HTTP request failed after retries"
+                || error == "could not read the remote HTTP response"
+        }
     }
 }
 
@@ -828,7 +968,15 @@ async fn process_queue(
             continue;
         }
 
-        match sync_record(settings, credentials, client, &record).await {
+        let result = sync_record(settings, credentials, client, &record)
+            .await
+            .map_err(|error| {
+                format!(
+                    "Pancake record ({}) could not be synchronized: {error}",
+                    record_context(&record)
+                )
+            });
+        match result {
             Ok(_) => {
                 fs::remove_file(&event.path).map_err(|error| error.to_string())?;
                 fs::File::open(&directory)
@@ -836,9 +984,6 @@ async fn process_queue(
                     .map_err(|error| error.to_string())?;
             }
             Err(error) => {
-                let operation = conversation_id(&record)
-                    .map(|id| format!("webhook processing for conversation {id}"))
-                    .unwrap_or_else(|| "webhook processing".to_owned());
                 let next_attempt = event.attempt.saturating_add(1);
                 if !retryable_queue_error(&error) || next_attempt >= MAX_QUEUE_ATTEMPTS {
                     let failed = event.path.with_extension("failed");
@@ -846,18 +991,30 @@ async fn process_queue(
                     fs::File::open(&directory)
                         .and_then(|directory| directory.sync_all())
                         .map_err(|error| error.to_string())?;
-                    notifier.report(
-                        &operation,
-                        &format!("permanently failed after {next_attempt} attempt(s): {error}"),
-                    )
-                    .await;
+                    notifier
+                        .report(
+                            &format!(
+                                "webhook processing ({}, attempt {next_attempt}/{MAX_QUEUE_ATTEMPTS}; permanently failed and moved to .failed)",
+                                record_context(&record)
+                            ),
+                            &error,
+                        )
+                        .await;
                     continue;
                 }
 
                 reschedule_queued_event(&event, &directory)?;
                 blocked_customers.insert(customer_id);
                 if event.attempt == 0 || event.attempt % 6 == 5 {
-                    notifier.report(&operation, &error).await;
+                    notifier
+                        .report(
+                            &format!(
+                                "webhook processing ({}, retry {next_attempt}/{MAX_QUEUE_ATTEMPTS}; another retry scheduled)",
+                                record_context(&record)
+                            ),
+                            &error,
+                        )
+                        .await;
                 } else {
                     eprintln!("Queued Pancake webhook retry failed: {error}");
                 }
@@ -943,22 +1100,53 @@ pub async fn repair(
         .saturating_sub(60);
     let started_at = now_seconds();
     let mut last_conversation_id = String::new();
+    let mut page = 1usize;
 
     loop {
-        let url = pancake_url(settings, credentials, since, started_at, &last_conversation_id)?;
-        let response = send_request(client, Method::GET, url.as_str(), None, None).await?;
-        let response = parse_json_response(&response)?;
-        check_pancake_success(&response)?;
+        let after = if last_conversation_id.is_empty() {
+            "start"
+        } else {
+            last_conversation_id.as_str()
+        };
+        let context = format!(
+            "Pancake conversation-list page {page} (since={since}, until={started_at}, after conversation={after})"
+        );
+        let url = pancake_url(
+            settings,
+            credentials,
+            since,
+            started_at,
+            &last_conversation_id,
+        )
+        .map_err(|error| format!("{context}: {error}"))?;
+        let response = send_request(client, Method::GET, url.as_str(), None, None)
+            .await
+            .map_err(|error| format!("{context}: {error}"))?;
+        let response = parse_json_response(&response, url.as_str(), None)
+            .map_err(|error| format!("{context}: {error}"))?;
+        check_pancake_success(&response)
+            .map_err(|error| format!("{context}: {error}"))?;
         let records = response
             .get("conversations")
             .and_then(Value::as_array)
             .cloned()
-            .unwrap_or_default();
+            .ok_or_else(|| {
+                format!("{context}: response did not contain a conversations array")
+            })?;
         if records.is_empty() {
             break;
         }
-        for record in &records {
-            sync_record(settings, credentials, client, record).await?;
+        for (index, record) in records.iter().enumerate() {
+            sync_record(settings, credentials, client, record)
+                .await
+                .map_err(|error| {
+                    format!(
+                        "{context}, record {}/{} ({}): {error}",
+                        index + 1,
+                        records.len(),
+                        record_context(record)
+                    )
+                })?;
         }
         if records.len() < 60 {
             break;
@@ -968,15 +1156,21 @@ pub async fn repair(
             .last()
             .and_then(conversation_id)
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| "Pancake pagination record has no conversation id".to_owned())?;
+            .ok_or_else(|| {
+                format!("{context}: final conversation record has no conversation id")
+            })?;
         if next == last_conversation_id {
-            return Err("Pancake pagination did not advance".to_owned());
+            return Err(format!(
+                "{context}: pagination cursor did not advance beyond {next}"
+            ));
         }
         last_conversation_id = next;
+        page = page.saturating_add(1);
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 
     save_cursor(&settings.state_dir, started_at)
+        .map_err(|error| format!("saving scheduled repair cursor {started_at}: {error}"))
 }
 
 fn ip_allowed(ip: IpAddr, configured: &str) -> bool {
@@ -1146,11 +1340,12 @@ pub fn load_settings(args: &[String]) -> Result<Settings, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        base32_decode, check_pancake_success, conversation_id, duplicate_cutoff,
-        duplicate_duration, first_string, frappe_date, ip_allowed, json_path, load_settings,
-        normalize_webhook, pancake_customer_id, pancake_date_received, parse_duration,
-        request_retry_delay, retryable_method, retryable_queue_error, retryable_status, setting,
-        should_duplicate, system_date, totp, url_with_path_segments,
+        base32_decode, check_pancake_success, compact_response_error, conversation_id,
+        duplicate_cutoff, duplicate_duration, first_string, frappe_date, ip_allowed, json_path,
+        load_settings, normalize_webhook, pancake_customer_id, pancake_date_received,
+        parse_duration, request_context, request_retry_delay, retryable_method,
+        retryable_queue_error, retryable_status, setting, should_duplicate, system_date,
+        totp, url_with_path_segments, MAX_ERROR_BODY_BYTES, MAX_ERROR_DETAIL_CHARS,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
@@ -1184,6 +1379,86 @@ mod tests {
     }
 
     #[test]
+    fn request_context_excludes_query_parameters_and_url_credentials() {
+        assert_eq!(
+            request_context(
+                &Method::GET,
+                "https://user:password@frappe.example.org/api/resource/CRM%20Lead?filters=private&page_access_token=secret"
+            ),
+            "GET https://frappe.example.org/api/resource/CRM%20Lead"
+        );
+    }
+
+    #[test]
+    fn response_error_details_redact_credentials_and_truncate_long_bodies() {
+        let detail = compact_response_error(
+            br#"{"exception":"invalid request page-token frappe-key:frappe-secret"}"#,
+            "https://pancake.example.org/conversations?page_access_token=page-token",
+            Some("token frappe-key:frappe-secret"),
+        )
+        .unwrap();
+        assert!(!detail.contains("page-token"));
+        assert!(!detail.contains("frappe-key"));
+        assert!(!detail.contains("frappe-secret"));
+        assert!(detail.contains("[redacted]"));
+
+        let long_body = vec![b'x'; MAX_ERROR_DETAIL_CHARS + 100];
+        let detail = compact_response_error(&long_body, "https://example.org", None).unwrap();
+        assert!(detail.ends_with("…[truncated]"));
+        assert!(detail.chars().count() < MAX_ERROR_DETAIL_CHARS + 20);
+    }
+
+    #[test]
+    fn invalid_json_response_includes_a_redacted_body_excerpt() {
+        let error = super::parse_json_response(
+            br#"{"message":"upstream rejected the request","page_access_token":"page-token","authorization":"frappe-key:frappe-secret",invalid"#,
+            "https://pancake.example.org/conversations?page_access_token=page-token",
+            Some("token frappe-key:frappe-secret"),
+        )
+        .unwrap_err();
+        assert!(error.contains("remote response was invalid JSON"));
+        assert!(error.contains("upstream rejected the request"));
+        assert!(!error.contains("page-token"));
+        assert!(!error.contains("frappe-key"));
+        assert!(!error.contains("frappe-secret"));
+    }
+
+    #[tokio::test]
+    async fn error_response_body_is_bounded_before_compaction() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let body = vec![b'x'; MAX_ERROR_BODY_BYTES + 128];
+        let body_length = body.len();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 1_024];
+            let _ = stream.read(&mut request).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: {body_length}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            let _ = stream.write_all(&body);
+        });
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut response = client
+            .get(format!("http://{address}/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let (body, truncated) = super::read_error_body(&mut response).await.unwrap();
+        assert_eq!(body.len(), MAX_ERROR_BODY_BYTES);
+        assert!(truncated);
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn request_retries_only_idempotent_methods() {
         assert!(retryable_method(&Method::GET));
         assert!(retryable_method(&Method::PUT));
@@ -1211,6 +1486,12 @@ mod tests {
         assert!(retryable_queue_error("remote HTTP request failed"));
         assert!(retryable_queue_error("remote HTTP request failed with HTTP 429"));
         assert!(retryable_queue_error("remote HTTP request failed with HTTP 503"));
+        assert!(retryable_queue_error(
+            "GET https://frappe.example.org/api/resource/CRM%20Lead transport failed after 4 attempt(s): connection refused"
+        ));
+        assert!(retryable_queue_error(
+            "GET https://frappe.example.org/api/resource/CRM%20Lead failed with HTTP 503 after 4 attempt(s); response body: unavailable"
+        ));
         assert!(retryable_queue_error("Pancake API returned success=false"));
         assert!(retryable_queue_error(
             "Pancake API returned success=false (message: rate limited, error_code: 106)"
@@ -1220,6 +1501,9 @@ mod tests {
         ));
         assert!(!retryable_queue_error("remote HTTP request failed with HTTP 400"));
         assert!(!retryable_queue_error("remote HTTP request failed with HTTP 401"));
+        assert!(!retryable_queue_error(
+            "Pancake record (conversation_id=conversation-1): GET https://frappe.example.org/api/resource/CRM%20Lead failed with HTTP 417 after 1 attempt(s); response body: expectation failed"
+        ));
     }
 
     #[test]

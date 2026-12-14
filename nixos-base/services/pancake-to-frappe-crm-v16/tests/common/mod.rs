@@ -190,9 +190,16 @@ pub fn mock_failing_frappe() -> (String, Receiver<String>, JoinHandle<()>) {
     let address = listener.local_addr().unwrap();
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        sender.send(read_request(&mut stream)).unwrap();
-        respond_status(&mut stream, 500, "Internal Server Error", "{}");
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            sender.send(read_request(&mut stream)).unwrap();
+            respond_status(
+                &mut stream,
+                500,
+                "Internal Server Error",
+                r#"{"exception":"frappe.exceptions.ValidationError: CRM Lead validation failed","exc_type":"ValidationError","message":"Email address is already registered"}"#,
+            );
+        }
     });
     (format!("http://{address}"), receiver, worker)
 }
