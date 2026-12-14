@@ -245,6 +245,8 @@ fn compact_response_error(
     request_url: &str,
     auth: Option<&str>,
 ) -> Option<String> {
+    let body_truncated = body.len() > MAX_ERROR_BODY_BYTES;
+    let body = &body[..body.len().min(MAX_ERROR_BODY_BYTES)];
     let mut detail = String::from_utf8_lossy(body).trim().to_owned();
     if let Some(auth) = auth.filter(|auth| !auth.is_empty()) {
         let credentials = auth.strip_prefix("token ").unwrap_or(auth);
@@ -272,6 +274,8 @@ fn compact_response_error(
     let mut shortened = detail.chars().take(MAX_ERROR_DETAIL_CHARS).collect::<String>();
     if detail.chars().count() > MAX_ERROR_DETAIL_CHARS {
         shortened.push_str(" …[truncated]");
+    } else if body_truncated {
+        shortened.push_str(" …[response body capped at 16384 bytes]");
     }
     Some(shortened)
 }
