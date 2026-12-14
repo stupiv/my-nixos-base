@@ -219,6 +219,7 @@ in {
           serviceConfig = {
             ExecStartPre = [waitForSite];
             TimeoutStartSec = mkForce "75min";
+            Restart = mkForce "always";
           };
         };
         ${serviceName cfg.frappe.queue-short.containerName} = {
@@ -226,6 +227,7 @@ in {
           serviceConfig = {
             ExecStartPre = [waitForSite];
             TimeoutStartSec = mkForce "75min";
+            Restart = mkForce "always";
           };
         };
         ${serviceName cfg.frappe.scheduler.containerName} = {
