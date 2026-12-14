@@ -20,14 +20,15 @@ in {
         };
         modules = {
           cloudflared = mkOption {
-            type = types.anything;
             default = {};
+            type = types.anything;
           };
           caddy = mkOption {
-            type = types.anything;
             default = {};
+            type = types.anything;
           };
           sleep-on-idle = mkOption {
+            default = {};
             type = types.anything;
           };
         };

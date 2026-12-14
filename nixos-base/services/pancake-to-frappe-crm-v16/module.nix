@@ -72,6 +72,7 @@ in {
         };
         modules = {
           proxy-compose = mkOption {
+            default = {};
             type = types.anything;
             description = "Proxy-compose host configuration with a Cloudflare Tunnel publishing the webhook directly.";
             example = literalExpression ''
