@@ -1130,7 +1130,9 @@ pub async fn repair(
             .get("conversations")
             .and_then(Value::as_array)
             .cloned()
-            .unwrap_or_default();
+            .ok_or_else(|| {
+                format!("{context}: response did not contain a conversations array")
+            })?;
         if records.is_empty() {
             break;
         }
