@@ -187,7 +187,7 @@ in {
             };
             key = mkOption {
               type = types.singleLineStr;
-              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key. The Frappe API account needs only Create, Read, and Write permissions on the configured DocType.";
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key. The API account must be assigned the Sales Manager role and remain outside the Sales Hierarchy tree for unrestricted Lead visibility; it needs only Create, Read, and Write permissions on the configured DocType.";
               example = "frappe-api-key";
             };
           };
@@ -197,7 +197,7 @@ in {
             };
             key = mkOption {
               type = types.singleLineStr;
-              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret. The Frappe API account needs only Create, Read, and Write permissions on the configured DocType.";
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret. The API account must be assigned the Sales Manager role and remain outside the Sales Hierarchy tree for unrestricted Lead visibility; it needs only Create, Read, and Write permissions on the configured DocType.";
               example = "frappe-api-secret";
             };
           };
