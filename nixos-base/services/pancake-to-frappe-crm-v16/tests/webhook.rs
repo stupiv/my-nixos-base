@@ -16,11 +16,13 @@ use common::{
 fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
     let directory = temp_dir("pancake-webhook-test");
     let (frappe_url, frappe_requests, frappe_worker) = mock_frappe();
-    let args = credentials_and_args(
+    let mut args = credentials_and_args(
         &directory,
         &frappe_url,
         "https://pancake.invalid/api/public_api/v2",
     );
+    let lead_source = args.iter().position(|arg| arg == "--lead-source").unwrap() + 1;
+    args[lead_source] = "Pancake Custom".to_owned();
     let socket_path = directory.join("webhook.sock");
     let mut child = start_service(BINARY, &args);
     wait_for_socket(&socket_path, &mut child);
@@ -48,6 +50,7 @@ fn webhook_uses_cloudflare_ip_header_and_rejects_spoofed_forwarded_for() {
     assert!(create.starts_with("POST /api/resource/CRM%20Lead "));
     assert!(create.contains("\"custom_pancake_customer_id\":\"customer-1\""));
     assert!(create.contains("\"custom_pancake_date_received\":\"2024-12-25\""));
+    assert!(create.contains("\"source\":\"Pancake Custom\""));
     assert!(create.contains("Ada Lovelace"));
 
     child.kill().unwrap();

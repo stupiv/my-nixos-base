@@ -42,6 +42,7 @@ pub struct Settings {
     doctype: String,
     external_id_field: String,
     date_received_field: String,
+    lead_source: String,
     duplicate_older_than: Duration,
     socket_path: PathBuf,
     state_dir: PathBuf,
@@ -586,6 +587,57 @@ fn url_with_path_segments(base: &str, segments: &[&str]) -> Result<Url, String> 
     Ok(url)
 }
 
+fn frappe_configuration_error(settings: &Settings, error: String) -> String {
+    let details = error.to_ascii_lowercase();
+    let lead_source = settings.lead_source.to_ascii_lowercase();
+    if details.contains("linkvalidationerror")
+        && details.contains("could not find source:")
+        && details.contains(lead_source.as_str())
+    {
+        return format!(
+            "{error}\nFrappe setup required: CRM Lead Source {:?} does not exist. Ask a Frappe administrator to create that record in the CRM Lead Source DocType. Set myOpt.pancake-to-frappe-crm-v16.<instance>.lead-source to its exact record name.",
+            settings.lead_source
+        );
+    }
+
+    let field_error = [
+        "unknown column",
+        "unknown field",
+        "invalid fieldname",
+        "field not permitted in query",
+        "field not found",
+        "no such column",
+        "you do not have permission to access field",
+    ]
+    .iter()
+    .any(|marker| details.contains(*marker));
+
+    if field_error {
+        for (option, field, requirement) in [
+            (
+                "external-id-field",
+                settings.external_id_field.as_str(),
+                "It must exist on CRM Lead and be readable and writable by the integration account.",
+            ),
+            (
+                "date-received-field",
+                settings.date_received_field.as_str(),
+                "It must exist on CRM Lead, be a Date field, and be readable and writable by the integration account.",
+            ),
+        ] {
+            let field_name = field.to_ascii_lowercase();
+            if details.contains(field_name.as_str()) {
+                return format!(
+                    "{error}\nFrappe setup required: configured CRM Lead field {:?} ({option}) was rejected. Ask a Frappe administrator to verify the field and its permissions. {requirement}",
+                    field
+                );
+            }
+        }
+    }
+
+    error
+}
+
 async fn find_frappe_record(
     settings: &Settings,
     client: &Client,
@@ -606,7 +658,9 @@ async fn find_frappe_record(
         .append_pair("filters", &filters)
         .append_pair("fields", &fields)
         .append_pair("limit_page_length", "2");
-    let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None).await?;
+    let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None)
+        .await
+        .map_err(|error| frappe_configuration_error(settings, error))?;
     let response = parse_json_response(&response, url.as_str(), Some(frappe_auth))
         .map_err(|error| format!("Frappe CRM lookup for customer {id}: {error}"))?;
     let records = response
@@ -704,7 +758,10 @@ async fn sync_record(
     if let Some(mobile) = mobile {
         payload.insert("mobile_no".to_owned(), Value::String(mobile));
     }
-    payload.insert("source".to_owned(), Value::String("Pancake".to_owned()));
+    payload.insert(
+        "source".to_owned(),
+        Value::String(settings.lead_source.clone()),
+    );
     insert_date_received(
         settings,
         record,
@@ -725,7 +782,8 @@ async fn sync_record(
             Some(&frappe_auth),
             Some(&Value::Object(payload)),
         )
-        .await?;
+        .await
+        .map_err(|error| frappe_configuration_error(settings, error))?;
     } else {
         let endpoint = url_with_path_segments(
             &settings.frappe_url,
@@ -743,6 +801,7 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
+                let create_error = frappe_configuration_error(settings, create_error);
                 let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id)
                     .await
                     .map_err(|lookup_error| {
@@ -1324,6 +1383,7 @@ pub fn load_settings(args: &[String]) -> Result<Settings, String> {
         doctype: setting(args, "--doctype")?,
         external_id_field: setting(args, "--external-id-field")?,
         date_received_field: setting(args, "--date-received-field")?,
+        lead_source: setting(args, "--lead-source")?,
         duplicate_older_than: duplicate_duration(args)?,
         socket_path: PathBuf::from(setting(args, "--socket-path")?),
         state_dir: PathBuf::from(setting(args, "--state-dir")?),
@@ -1341,16 +1401,84 @@ pub fn load_settings(args: &[String]) -> Result<Settings, String> {
 mod tests {
     use super::{
         base32_decode, check_pancake_success, compact_response_error, conversation_id,
-        duplicate_cutoff, duplicate_duration, first_string, frappe_date, ip_allowed, json_path,
-        load_settings, normalize_webhook, pancake_customer_id, pancake_date_received,
-        parse_duration, request_context, request_retry_delay, retryable_method,
-        retryable_queue_error, retryable_status, setting, should_duplicate, system_date,
-        totp, url_with_path_segments, MAX_ERROR_BODY_BYTES, MAX_ERROR_DETAIL_CHARS,
+        duplicate_cutoff, duplicate_duration, first_string, frappe_configuration_error,
+        frappe_date, ip_allowed, json_path, load_settings, normalize_webhook,
+        pancake_customer_id, pancake_date_received, parse_duration, request_context,
+        request_retry_delay, retryable_method, retryable_queue_error, retryable_status,
+        setting, should_duplicate, system_date, totp, url_with_path_segments,
+        MAX_ERROR_BODY_BYTES, MAX_ERROR_DETAIL_CHARS,
     };
     use axum::http::{Method, StatusCode};
     use serde_json::json;
     use std::net::IpAddr;
     use std::time::Duration;
+
+    fn configuration_test_settings() -> super::Settings {
+        let args = [
+            "--pancake-page-id",
+            "/dev/null",
+            "--pancake-page-access-token",
+            "/dev/null",
+            "--frappe-api-key",
+            "/dev/null",
+            "--frappe-api-secret",
+            "/dev/null",
+            "--pancake-url",
+            "https://pancake.example.org/api/public_api/v2",
+            "--frappe-url",
+            "https://frappe.example.org",
+            "--doctype",
+            "CRM Lead",
+            "--external-id-field",
+            "custom_pancake_customer_id",
+            "--date-received-field",
+            "custom_pancake_date_received",
+            "--lead-source",
+            "Pancake",
+            "--duplicate-older-than",
+            "30d",
+            "--socket-path",
+            "/run/pancake/webhook.sock",
+            "--state-dir",
+            "/var/lib/pancake",
+            "--webhook-allowed-ips",
+            "203.171.22.6",
+            "--matrix-socket",
+            "/run/matrix.sock",
+            "--matrix-totp-secret",
+            "/dev/null",
+            "--instance",
+            "test",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+        load_settings(&args).unwrap()
+    }
+
+    #[test]
+    fn missing_lead_source_error_explains_required_frappe_setup() {
+        let settings = configuration_test_settings();
+        let error = frappe_configuration_error(
+            &settings,
+            r#"POST https://frappe.example.org/api/resource/CRM%20Lead failed with HTTP 417; response body: {"exc_type":"LinkValidationError","_server_messages":"Could not find Source: Pancake"}"#.to_owned(),
+        );
+        assert!(error.contains("CRM Lead Source \"Pancake\" does not exist"));
+        assert!(error.contains("create that record in the CRM Lead Source DocType"));
+        assert!(error.contains("lead-source"));
+    }
+
+    #[test]
+    fn rejected_custom_field_error_identifies_the_option_to_check() {
+        let settings = configuration_test_settings();
+        let error = frappe_configuration_error(
+            &settings,
+            "GET https://frappe.example.org/api/resource/CRM%20Lead failed with HTTP 417; response body: Field not permitted in query: custom_pancake_customer_id".to_owned(),
+        );
+        assert!(error.contains("configured CRM Lead field \"custom_pancake_customer_id\""));
+        assert!(error.contains("external-id-field"));
+        assert!(error.contains("verify the field and its permissions"));
+    }
 
     #[test]
     fn base32_decode_accepts_rfc4648_secret_with_padding_and_whitespace() {

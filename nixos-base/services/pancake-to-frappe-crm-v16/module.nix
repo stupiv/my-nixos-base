@@ -19,6 +19,7 @@ in {
           frappe-url = "https://crm.example.com";
           external-id-field = "custom_pancake_customer_id";
           date-received-field = "custom_pancake_date_received";
+          lead-source = "Pancake";
           duplicate-older-than = "30d";
           repair = {
             OnBootSec = "60min";
@@ -114,6 +115,11 @@ in {
           description = "Field on the Frappe doctype storing when the Pancake lead was received. Field name of the CRM Lead DocType, not the field label. Must be a Date field; the service writes the UTC+0 date as YYYY-MM-DD. Configure it explicitly; it has no default.";
           example = "custom_pancake_date_received";
         };
+        lead-source = mkOption {
+          type = types.singleLineStr;
+          description = "Exact CRM Lead Source record name written to the CRM Lead source Link field. A Frappe administrator must create this record; the integration account does not need permission to manage CRM Lead Source records. Configure it explicitly; it has no default.";
+          example = "Pancake";
+        };
         duplicate-older-than = mkOption {
           type = types.strMatching "[0-9]+(s|min|h|d|w)";
           description = "Duration before the current time for lead duplication. The cutoff date is today in UTC+0 minus this duration, so it moves with every synchronization. An existing lead whose date received is older than the cutoff is left unchanged and synchronization creates a duplicate lead instead. Configure it explicitly; it has no default.";
@@ -179,7 +185,7 @@ in {
             };
             key = mkOption {
               type = types.singleLineStr;
-              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key.";
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API key. The Frappe API account needs only Create, Read, and Write permissions on the configured DocType.";
               example = "frappe-api-key";
             };
           };
@@ -189,7 +195,7 @@ in {
             };
             key = mkOption {
               type = types.singleLineStr;
-              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret.";
+              description = "Required sops-nix secret identifier and YAML key path for the Frappe API secret. The Frappe API account needs only Create, Read, and Write permissions on the configured DocType.";
               example = "frappe-api-secret";
             };
           };
