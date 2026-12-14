@@ -197,6 +197,73 @@ fn repair_updates_phone_number_on_a_lead_that_already_exists() {
 }
 
 #[test]
+fn repair_retries_lookup_after_unique_customer_id_conflict_and_updates_lead() {
+    let directory = temp_dir("pancake-repair-delayed-unique-lead-test");
+    let pancake_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let pancake_address = pancake_listener.local_addr().unwrap();
+    let pancake_worker = thread::spawn(move || {
+        let (mut stream, _) = pancake_listener.accept().unwrap();
+        let _ = read_request(&mut stream);
+        respond(
+            &mut stream,
+            r#"{"success":true,"conversations":[{"id":"conversation-raced","customer_id":"customer-raced","inserted_at":"2025-02-01T00:00:00","phone":"555-0100"}]}"#,
+        );
+    });
+
+    let frappe_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let frappe_address = frappe_listener.local_addr().unwrap();
+    let (frappe_sender, frappe_receiver) = mpsc::channel();
+    let frappe_worker = thread::spawn(move || {
+        for (index, method) in ["GET", "POST", "GET", "GET", "PUT"]
+            .iter()
+            .enumerate()
+        {
+            let (mut stream, _) = frappe_listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            assert!(request.starts_with(method));
+            frappe_sender.send(request).unwrap();
+            match index {
+                0 | 2 => respond(&mut stream, r#"{"data":[]}"#),
+                1 => respond_status(
+                    &mut stream,
+                    417,
+                    "Expectation Failed",
+                    r#"{"exc_type":"UniqueValidationError","message":"custom_pancake_customer_id already exists"}"#,
+                ),
+                3 => respond(
+                    &mut stream,
+                    r#"{"data":[{"name":"CRM-LEAD-RACED","custom_pancake_date_received":"2025-02-01"}]}"#,
+                ),
+                _ => respond(&mut stream, r#"{"data":{"name":"CRM-LEAD-RACED"}}"#),
+            }
+        }
+    });
+
+    let pancake_url = format!("http://{pancake_address}/api/public_api/v2");
+    let frappe_url = format!("http://{frappe_address}");
+    let args = credentials_and_args(&directory, &frappe_url, &pancake_url);
+    let output = Command::new(BINARY).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = (0..5)
+        .map(|_| frappe_receiver.recv_timeout(Duration::from_secs(5)).unwrap())
+        .collect::<Vec<_>>();
+    assert!(requests[0].starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(requests[1].starts_with("POST /api/resource/CRM%20Lead "));
+    assert!(requests[2].starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(requests[3].starts_with("GET /api/resource/CRM%20Lead?filters="));
+    assert!(requests[4].starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-RACED "));
+    assert!(requests[4].contains("customer-raced"));
+
+    pancake_worker.join().unwrap();
+    frappe_worker.join().unwrap();
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn repair_reports_pancake_api_error_details() {
     let directory = temp_dir("pancake-repair-error-test");
     fs::create_dir_all(directory.join("state")).unwrap();
