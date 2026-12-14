@@ -1433,7 +1433,7 @@ mod tests {
             let _ = stream.read(&mut request).unwrap();
             write!(
                 stream,
-                "HTTP/1.1 500 Internal Server Error\\r\\nContent-Length: {body_length}\\r\\nConnection: close\\r\\n\\r\\n"
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: {body_length}\r\nConnection: close\r\n\r\n"
             )
             .unwrap();
             let _ = stream.write_all(&body);
