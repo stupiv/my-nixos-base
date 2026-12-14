@@ -42,6 +42,7 @@ pub struct Settings {
     doctype: String,
     external_id_field: String,
     date_received_field: String,
+    lead_source: String,
     duplicate_older_than: Duration,
     socket_path: PathBuf,
     state_dir: PathBuf,
@@ -586,6 +587,55 @@ fn url_with_path_segments(base: &str, segments: &[&str]) -> Result<Url, String> 
     Ok(url)
 }
 
+fn frappe_configuration_error(settings: &Settings, error: String) -> String {
+    let details = error.to_ascii_lowercase();
+    if details.contains("linkvalidationerror")
+        && details.contains("could not find source:")
+        && details.contains(&settings.lead_source.to_ascii_lowercase())
+    {
+        return format!(
+            "{error}\nFrappe setup required: CRM Lead Source {:?} does not exist. Ask a Frappe administrator to create that record in the CRM Lead Source DocType. Set myOpt.pancake-to-frappe-crm-v16.<instance>.lead-source to its exact record name.",
+            settings.lead_source
+        );
+    }
+
+    let field_error = [
+        "unknown column",
+        "unknown field",
+        "invalid fieldname",
+        "field not permitted in query",
+        "field not found",
+        "no such column",
+        "you do not have permission to access field",
+    ]
+    .iter()
+    .any(|marker| details.contains(marker));
+
+    if field_error {
+        for (option, field, requirement) in [
+            (
+                "external-id-field",
+                settings.external_id_field.as_str(),
+                "It must exist on CRM Lead and be readable and writable by the integration account.",
+            ),
+            (
+                "date-received-field",
+                settings.date_received_field.as_str(),
+                "It must exist on CRM Lead, be a Date field, and be readable and writable by the integration account.",
+            ),
+        ] {
+            if details.contains(&field.to_ascii_lowercase()) {
+                return format!(
+                    "{error}\nFrappe setup required: configured CRM Lead field {:?} ({option}) was rejected. Ask a Frappe administrator to verify the field and its permissions. {requirement}",
+                    field
+                );
+            }
+        }
+    }
+
+    error
+}
+
 async fn find_frappe_record(
     settings: &Settings,
     client: &Client,
@@ -606,7 +656,9 @@ async fn find_frappe_record(
         .append_pair("filters", &filters)
         .append_pair("fields", &fields)
         .append_pair("limit_page_length", "2");
-    let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None).await?;
+    let response = send_request(client, Method::GET, url.as_str(), Some(frappe_auth), None)
+        .await
+        .map_err(|error| frappe_configuration_error(settings, error))?;
     let response = parse_json_response(&response, url.as_str(), Some(frappe_auth))
         .map_err(|error| format!("Frappe CRM lookup for customer {id}: {error}"))?;
     let records = response
@@ -704,7 +756,10 @@ async fn sync_record(
     if let Some(mobile) = mobile {
         payload.insert("mobile_no".to_owned(), Value::String(mobile));
     }
-    payload.insert("source".to_owned(), Value::String("Pancake".to_owned()));
+    payload.insert(
+        "source".to_owned(),
+        Value::String(settings.lead_source.clone()),
+    );
     insert_date_received(
         settings,
         record,
@@ -725,7 +780,8 @@ async fn sync_record(
             Some(&frappe_auth),
             Some(&Value::Object(payload)),
         )
-        .await?;
+        .await
+        .map_err(|error| frappe_configuration_error(settings, error))?;
     } else {
         let endpoint = url_with_path_segments(
             &settings.frappe_url,
@@ -743,6 +799,7 @@ async fn sync_record(
         {
             Ok(_) => {}
             Err(create_error) => {
+                let create_error = frappe_configuration_error(settings, create_error);
                 let winner = find_frappe_record(settings, client, &frappe_auth, &customer_id)
                     .await
                     .map_err(|lookup_error| {
@@ -1324,6 +1381,7 @@ pub fn load_settings(args: &[String]) -> Result<Settings, String> {
         doctype: setting(args, "--doctype")?,
         external_id_field: setting(args, "--external-id-field")?,
         date_received_field: setting(args, "--date-received-field")?,
+        lead_source: setting(args, "--lead-source")?,
         duplicate_older_than: duplicate_duration(args)?,
         socket_path: PathBuf::from(setting(args, "--socket-path")?),
         state_dir: PathBuf::from(setting(args, "--state-dir")?),
