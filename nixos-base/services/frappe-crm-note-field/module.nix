@@ -113,6 +113,7 @@ in {
                 else cfg.field-label;
             };
           };
-        }) instances);
+        })
+      instances);
   };
 }
