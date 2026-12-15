@@ -11,6 +11,7 @@ in {
     systemd.services."sleep-on-idle-freeze@" = {
       unitConfig.StopWhenUnneeded = true;
       serviceConfig = {
+        Type = "oneshot";
         RemainAfterExit = true;
         ExecStart = "-${systemctl} thaw %i.slice";
         ExecStop = "-${systemctl} freeze %i.slice";
