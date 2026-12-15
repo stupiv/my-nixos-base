@@ -1,6 +1,7 @@
 {
   imports = [
     ./compose
+    ./frappe-crm-note-field
     ./sleep-on-idle
     ./caddy.nix
     ./camofox-browser-oci.nix
