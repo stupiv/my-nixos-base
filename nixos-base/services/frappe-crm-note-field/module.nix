@@ -22,6 +22,7 @@ in {
       {
         production = {
           frappe-v16-compose-id = "production";
+          field-name = "custom_latest_notes";
           field-label = "Latest Notes";
         };
         staging = {
