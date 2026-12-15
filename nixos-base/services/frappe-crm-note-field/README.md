@@ -29,21 +29,36 @@ must target a distinct Frappe migration container.
 Set `frappe-v16-compose-id`, `field-name`, and `field-label` explicitly.
 `field-name` must be a valid custom fieldname beginning with `custom_`.
 
-The module extends the selected composition's migration container. Before
-`bench migrate`, its pre-migration hook uninstalls the legacy
-`frappe_compose_crm_note_column` app when present. The app source remains
-mounted for that uninstall hook. After migration, the post-migration hook
-enables bench-wide Frappe Server Scripts and runs the field manager. It creates
-or updates the system-generated Long Text fields, backfills existing records,
-and manages two FCRM Note DocType Event Server Scripts. Those scripts
-synchronize the complete plain-text content of the newest note after a note is
-saved or deleted, including when a note is moved between CRM records.
+The module does not add mounts or environment variables to the migration
+container. It defines dedicated systemd one-shot services that each launch a
+short-lived Podman container with the Frappe base image and the bench, site,
+log, MariaDB, and Valkey mounts they need.
 
-Writable mode is required to run these hooks. In read-only mode, Frappe skips
-the migration container's writable tasks, so enabling the module does not
-install or update the fields until a writable deployment runs.
+The pre-migration service waits for `<site>/.site-created`, then uninstalls
+the legacy `frappe_compose_crm_note_column` app when present. The migration
+container has a `Requires=`/`After=` dependency on that service. After the
+migration container writes `<site>/.site-migrated`, the post-migration service
+runs the field manager. All runtime containers (backend, frontend, websocket, scheduler, and queue
+workers) have a `Requires=`/`After=` dependency on the post-migration
+service, so a failure blocks application startup. The field manager creates or updates the system-generated
+Long Text fields, backfills existing records, and manages two FCRM Note DocType
+Event Server Scripts. Those scripts synchronize the complete plain-text
+content of the newest note after a note is saved or deleted, including when a
+note is moved between CRM records.
 
-Server Scripts are disabled by default. The migration hook enables
+Writable mode is required to run these services. In read-only mode, they are
+not started, so enabling the module does not install or update the fields
+until a writable deployment runs.
+
+The post-migration service uses `<site>/.crm-note-column-hash` to avoid
+repeated backfills. Its fingerprint includes the current bench hash, the
+configured field name and label, and the field-manager and post-migration
+script hashes. Changing any of these inputs reruns reconciliation. Delete
+this marker and restart
+`frappe-crm-note-field-<name>-post-migrate.service` to force reconciliation
+manually.
+
+Server Scripts are disabled by default. The post-migration service enables
 `server_script_enabled` in the bench-wide `common_site_config.json`. This
 setting remains enabled after this module is disabled because other Server
 Scripts on the bench may depend on it. Enabling Server Scripts permits users
