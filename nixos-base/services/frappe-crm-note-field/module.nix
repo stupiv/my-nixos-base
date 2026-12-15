@@ -202,6 +202,7 @@ in {
             pre-container = run-script-container name compose "pre-migrate" "/opt/pre-migrate.sh" [
               "${./app}:/opt/frappe_compose_crm_note_column:ro"
               "${./pre-migrate.sh}:/opt/pre-migrate.sh:ro"
+              "${../compose/frappe-v16-compose/check-migrate-dependencies.py}:/opt/check-migrate-dependencies.py:ro"
             ] {
               PYTHONPATH = "/opt:/opt/frappe_compose_crm_note_column";
             };
