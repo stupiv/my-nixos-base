@@ -14,16 +14,6 @@ in {
       cfg = innerArgs.config;
     in {
       options = {
-        workaround = {
-          no-proxy-ready-units = mkOption {
-            type = types.bool;
-            default = true;
-          };
-          no-proxy-exec-start-pre = mkOption {
-            type = types.bool;
-            default = false;
-          };
-        };
         enable = mkOption {
           type = types.bool;
           default = true;
@@ -58,7 +48,33 @@ in {
               };
               readyUnits = mkOption {
                 type = types.listOf types.singleLineStr;
+                default = [];
               };
+              readiness-check =
+                (mkEndpointOpt {
+                  cfg = endPointArgs.config.readiness-check;
+                  default-ip-socket = endPointArgs.config.origin.ip-socket or "";
+                  ipv6-brackets = true;
+                })
+                // {
+                  path = mkOption {
+                    type = types.nullOr types.singleLineStr;
+                    default = null;
+                  };
+                  sleep = mkOption {
+                    type = types.singleLineStr;
+                    default = "1";
+                  };
+                  ExecStart = mkOption {
+                    type = types.listOf types.singleLineStr;
+                    default = [];
+                  };
+                  name = mkOption {
+                    type = types.singleLineStr;
+                    default = "sleep-on-idle-readiness-${cfg.sliceName}-${endPointArgs.name}";
+                    readOnly = true;
+                  };
+                };
               origin = mkEndpointOpt {
                 cfg = endPointArgs.config.origin;
                 ipv6-brackets = false; # proxyd dial target: no brackets
@@ -86,21 +102,6 @@ in {
           type = types.int;
           default = 30;
         };
-        health-check =
-          (mkEndpointOpt {
-            cfg = cfg.health-check;
-            default-ip-socket = cfg.endpoints.default.origin.ip-socket or "";
-            ipv6-brackets = true; # curl URL: brackets required
-          })
-          // {
-            sleep = mkOption {
-              type = types.singleLineStr;
-              default = "1";
-            };
-            path = mkOption {
-              type = types.singleLineStr;
-            };
-          };
         freezeName = mkOption {
           type = types.singleLineStr;
           default = "sleep-on-idle-freeze-${cfg.sliceName}";

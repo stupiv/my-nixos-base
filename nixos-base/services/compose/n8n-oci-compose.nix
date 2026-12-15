@@ -94,7 +94,7 @@ in {
             enable = true;
             inherit (cfg) sleep-on-idle-id;
             modules.sleep-on-idle = {
-              health-check.path = "/healthz/readiness";
+              endpoints.default.readiness-check.path = "/healthz/readiness";
               endpoints.default.origin = {inherit (cfg) host port;};
               set-cgroup-parent.systemd-services = [];
               # set-cgroup-parent.oci-containers = [cfg.oci-container.name];

@@ -380,10 +380,6 @@ in {
 
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.sleep-on-idle-id} = {
-          workaround = {
-            no-proxy-exec-start-pre = true;
-            no-proxy-ready-units = false;
-          };
           endpoints.default = {
             readyUnits = [cfg.readyUnit];
             origin = {inherit (cfg) host port;};

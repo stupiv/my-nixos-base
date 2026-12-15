@@ -132,8 +132,8 @@ in {
             enable = true;
             inherit (cfg) sleep-on-idle-id;
             modules.sleep-on-idle = {
-              health-check.path = "/";
               endpoints.default = {
+                readiness-check.path = "/";
                 inherit (cfg) netns-id;
                 origin = {
                   inherit (outerCfg.myOpt.keycloak.${cfg.keycloak-id}) host port;

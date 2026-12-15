@@ -18,7 +18,13 @@ with lib; let
     else "${unit}.service";
   member-units = cfg: map service-unit (member-services cfg);
   ready-units = cfg: concatLists (mapAttrsToList
-    (_: endpointCfg: map service-unit endpointCfg.readyUnits)
+    (_: endpointCfg:
+      map service-unit endpointCfg.readyUnits
+      ++ (optional (
+        endpointCfg.readiness-check.path != null
+        || endpointCfg.readiness-check.ExecStart != []
+      ) "${endpointCfg.readiness-check.name}.service")
+    )
     cfg.endpoints
   );
   all-ready-units = unique (concatLists (mapAttrsToList

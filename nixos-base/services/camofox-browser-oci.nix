@@ -82,8 +82,8 @@ in {
           cfg.modules.sleep-on-idle
           {
             enable = true;
-            health-check.path = "/";
             endpoints.default = {
+              readiness-check.path = "/";
               netns-id = cfg.netns-id;
               origin = {
                 host = cfg.oci-container-cfg.environment.CAMOFOX_BIND_HOST;

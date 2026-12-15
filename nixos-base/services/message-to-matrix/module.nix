@@ -282,7 +282,7 @@ in {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.sleep-on-idle-id} = {
           endpoints.default.origin.ip-socket = cfg.socket-path;
-          health-check.path = "/healthz";
+          endpoints.default.readiness-check.path = "/healthz";
           set-cgroup-parent.systemd-services = [cfg.serviceName];
         };
       })

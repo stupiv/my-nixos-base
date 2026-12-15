@@ -368,7 +368,7 @@ in {
             if (cfg.webhook.enable)
             then true
             else (mkForce false);
-          health-check.path = "/healthz/readiness";
+          endpoints.default.readiness-check.path = "/healthz/readiness";
           endpoints.default.origin.ip-socket = cfg.socketPath;
           set-cgroup-parent.systemd-services = [cfg.serviceName];
           set-cgroup-parent.oci-containers = [];
