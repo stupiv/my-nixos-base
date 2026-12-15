@@ -54,8 +54,8 @@ in {
           cfg.modules.sleep-on-idle
           {
             enable = true;
-            health-check.path = "/";
             endpoints.default = {
+              readiness-check.path = "/";
               netns-id = cfg.netns-id;
               origin = {
                 inherit (outerCfg.myOpt.hermes-agent.${cfg.hermes-agent-id}) host port;
