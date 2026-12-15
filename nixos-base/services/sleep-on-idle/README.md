@@ -27,14 +27,14 @@ Units listed in `endpoints.<name>.readyUnits` are readiness dependencies only: t
 
 For OCI containers and NixOS containers, list the container names in the corresponding `set-cgroup-parent` field. OCI containers also receive a `--cgroup-parent` option. Set `endpoints.<name>.netns-id` to place that endpoint's activation socket and proxy service in a network namespace. Endpoints sharing a namespace contribute their sockets and proxy services to the same namespace configuration.
 
-Each instance also exposes a `<sliceName>.target`, with `sliceName` defaulting to the instance name. The target starts the units listed in `set-cgroup-parent` and the freeze/thaw unit. Those same member units have `PartOf=<sliceName>.target`, so restarting the target restarts the whole group. The target is not enabled at boot. The freeze/thaw unit uses `Type=oneshot` with `RemainAfterExit=true`, so systemd waits for the thaw command to finish before starting its ordered member units; its stop command freezes the slice after those units stop.
+Each instance also exposes a `<sliceName>.target`, with `sliceName` defaulting to the instance name. The target starts the units listed in `set-cgroup-parent` and the instance-specific freeze/thaw service. Those same member units have `PartOf=<sliceName>.target`, so restarting the target restarts the whole group. The target is not enabled at boot. The freeze/thaw service is a non-template `Type=oneshot` unit with `RemainAfterExit=true`; it is ordered before the workload members and configured readiness units, so thaw completes before either can start. Its stop command freezes the slice when the helper is no longer needed.
 
 ## Lifecycle
 
 1. A client connects to the generated socket, causing systemd to start the proxy service.
-2. The service starts the freeze/thaw unit and waits until the configured health check succeeds.
-3. `systemd-socket-proxyd` forwards traffic to the origin endpoint.
-4. When the proxy exits after the idle timeout, systemd stops the now-unneeded freeze/thaw unit and freezes the workload slice.
+2. The proxy requires the instance's freeze/thaw service and, unless `workaround.no-proxy-ready-units` is enabled, the endpoint's configured `readyUnits`. The thaw operation completes before readiness units run; each readiness unit retains its own dependencies on the workload services.
+3. The proxy waits until the configured health check succeeds, then `systemd-socket-proxyd` forwards traffic to the origin endpoint.
+4. When the proxy exits after the idle timeout, systemd stops the now-unneeded freeze/thaw service and freezes the workload slice.
 
 Unix-socket readiness checks use `curl --unix-socket`, except paths containing `phpfpm`, which use `cgi-fcgi`. TCP checks use curl. Set a health-check endpoint the proxy can reach from its own network namespace.
 

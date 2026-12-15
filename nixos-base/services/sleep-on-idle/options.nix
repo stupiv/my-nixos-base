@@ -103,7 +103,7 @@ in {
           };
         freezeName = mkOption {
           type = types.singleLineStr;
-          default = "sleep-on-idle-freeze@${cfg.sliceName}";
+          default = "sleep-on-idle-freeze-${cfg.sliceName}";
           readOnly = true;
         };
         freezeUnit = mkOption {
