@@ -22,6 +22,7 @@ in {
       {
         production = {
           frappe-v16-compose-id = "production";
+          field-name = "custom_latest_notes";
           field-label = "Latest Notes";
         };
         staging = {
@@ -41,19 +42,16 @@ in {
         };
         frappe-v16-compose-id = mkOption {
           type = types.nullOr types.singleLineStr;
-          default = null;
           example = "production";
           description = "Name of the myOpt.frappe-v16-compose instance whose migration container manages this note field.";
         };
         field-name = mkOption {
           type = types.strMatching "^custom_[a-z0-9_]+$";
-          default = "custom_latest_notes";
           example = "custom_pancake_notes";
           description = "Database fieldname used for the latest-note column on CRM Lead and CRM Deal.";
         };
         field-label = mkOption {
           type = types.nullOr types.singleLineStr;
-          default = null;
           example = "Latest Notes";
           description = "Required GUI label for the CRM note column on CRM Lead and CRM Deal.";
         };
