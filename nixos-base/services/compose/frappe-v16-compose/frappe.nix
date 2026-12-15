@@ -27,12 +27,6 @@ with lib; let
   ];
 
   configured-marker-path = cfg: "${cfg.frappe.sitesDir}/.configured";
-  created-marker-path = cfg: "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-created";
-  migrated-marker-path = cfg: "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-migrated";
-  site-ready-marker-path = cfg:
-    if cfg.frappe.readOnlyMode
-    then created-marker-path cfg
-    else migrated-marker-path cfg;
 
   wait-for-marker = id: marker-path: attempts:
     pkgs.writeShellScript "frappe-wait-${id}" ''
@@ -174,7 +168,7 @@ in {
       instances
       ++ mapAttrsToList (name: cfg: let
         serviceName = containerName: outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName;
-        waitForSite = toString (wait-for-marker "site-ready-${name}" (site-ready-marker-path cfg) 3600);
+        waitForSite = toString (wait-for-marker "site-ready-${name}" cfg.frappe.site-ready-marker 3600);
       in {
         ${serviceName cfg.frappe.configurator.containerName} = {
           serviceConfig = {
@@ -201,7 +195,7 @@ in {
         ${serviceName cfg.frappe.migrate.containerName} = {
           serviceConfig = {
             ExecStartPre = optionals (!cfg.frappe.readOnlyMode) [
-              (toString (clear-marker "site-migration-${name}" (migrated-marker-path cfg)))
+              (toString (clear-marker "site-migration-${name}" cfg.frappe.site-migrated-marker))
             ];
             RemainAfterExit = true;
           };
