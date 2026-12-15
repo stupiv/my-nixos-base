@@ -160,6 +160,27 @@ in {
             readOnly = true;
             description = "Resolved host path of the logs directory.";
           };
+          site-created-marker = mkOption {
+            type = types.singleLineStr;
+            default = "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-created";
+            readOnly = true;
+            description = "Host path of the marker written after site creation.";
+          };
+          site-migrated-marker = mkOption {
+            type = types.singleLineStr;
+            default = "${cfg.frappe.sitesDir}/${cfg.frappe.siteName}/.site-migrated";
+            readOnly = true;
+            description = "Host path of the marker written after site migration.";
+          };
+          site-ready-marker = mkOption {
+            type = types.singleLineStr;
+            default =
+              if cfg.frappe.readOnlyMode
+              then cfg.frappe.site-created-marker
+              else cfg.frappe.site-migrated-marker;
+            readOnly = true;
+            description = "Host path of the marker runtime containers wait for.";
+          };
           benchDir = mkOption {
             type = types.singleLineStr;
             description = "Host path of the gcroot symlink that the bench builder publishes and the containers mount as the bench.";
