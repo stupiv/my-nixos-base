@@ -1,22 +1,33 @@
 # Frappe CRM note field
 
 This standalone service module manages a latest-note field on CRM Lead and
-CRM Deal for one Frappe v16 Compose instance. Configure it independently from
-the composition:
+CRM Deal for each selected Frappe v16 Compose instance. Configure each note
+field as a named entry under `myOpt.frappe-crm-note-field`:
 
 ```nix
 myOpt.frappe-crm-note-field = {
-  enable = true;
-  frappe-v16-compose-id = "crm";
-  crm-note-column-label = "Latest Notes";
+  production = {
+    frappe-v16-compose-id = "production";
+    field-label = "Latest Notes";
+  };
+  staging = {
+    frappe-v16-compose-id = "staging";
+    field-name = "custom_pancake_notes";
+    field-label = "Latest Pancake Notes";
+  };
 };
 ```
 
-The selected `myOpt.frappe-v16-compose.crm` instance must be enabled and its
-`frappe.apps.crm` app must be enabled. Set
-`crm-note-column-label` explicitly. The database fieldname is configurable
-through `crm-note-column-fieldname`, which defaults to
-`custom_latest_notes`.
+Each entry is enabled by default and can be disabled independently with
+`enable = false;`. Disabling an entry stops managing its field but does not
+remove custom fields or Server Scripts already created on the site. Its
+`frappe-v16-compose-id` must name an enabled `myOpt.frappe-v16-compose`
+instance whose `frappe.apps.crm` app is enabled. Each enabled note-field entry
+must target a distinct Frappe migration container.
+
+Set `field-label` explicitly. `field-name` defaults to
+`custom_latest_notes` and must be a valid custom fieldname beginning with
+`custom_`.
 
 The module extends the selected composition's migration container. Before
 `bench migrate`, its pre-migration hook uninstalls the legacy
