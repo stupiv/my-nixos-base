@@ -6,7 +6,6 @@
     # ./check-create-site-dependencies.py
     # ./check-migrate-dependencies.py
     # ./configurator.sh
-    ./features
     ./frappe.nix
     ./mariadb.nix
     ./netns.nix
