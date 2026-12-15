@@ -23,6 +23,8 @@ myOpt.sleep-on-idle.demo = {
 
 The endpoint's proxy socket is generated automatically under `/run/sleep-on-idle/` unless overridden. `health-check.path` and the three cgroup-membership lists must be configured. The idle timeout defaults to 300 seconds and the proxy startup timeout defaults to 30 seconds.
 
+Units listed in `endpoints.<name>.readyUnits` are readiness dependencies only: they must not also be included in any enabled instance's `set-cgroup-parent` membership lists. NixOS evaluation checks this globally, after expanding OCI and NixOS container names to their generated systemd service units.
+
 For OCI containers and NixOS containers, list the container names in the corresponding `set-cgroup-parent` field. OCI containers also receive a `--cgroup-parent` option. Set `endpoints.<name>.netns-id` to place that endpoint's activation socket and proxy service in a network namespace. Endpoints sharing a namespace contribute their sockets and proxy services to the same namespace configuration.
 
 Each instance also exposes a `<sliceName>.target`, with `sliceName` defaulting to the instance name. The target starts the units listed in `set-cgroup-parent` and the freeze/thaw unit. Those same member units have `PartOf=<sliceName>.target`, so restarting the target restarts the whole group. The target is not enabled at boot. The freeze/thaw unit is ordered before the member units, allowing the workload slice to be thawed before they start and frozen again after they stop.
