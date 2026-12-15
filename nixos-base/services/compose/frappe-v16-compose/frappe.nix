@@ -386,21 +386,28 @@ in {
               {
                 dependsOn = [cfg.frappe.create-site.containerName];
                 entrypoint = "bash";
-                environment = {
-                  SITE = cfg.frappe.siteName;
-                  APPS = concatStringsSep " " (attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps));
-                  MARIADB_SOCKET = mariadb-socket;
-                  VALKEY_CACHE_SOCKET = valkey-cache-socket;
-                  VALKEY_QUEUE_SOCKET = valkey-queue-socket;
-                  READONLY =
-                    if cfg.frappe.readOnlyMode
-                    then "1"
-                    else "0";
-                };
+                environment =
+                  {
+                    SITE = cfg.frappe.siteName;
+                    APPS = concatStringsSep " " (attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps));
+                    MARIADB_SOCKET = mariadb-socket;
+                    VALKEY_CACHE_SOCKET = valkey-cache-socket;
+                    VALKEY_QUEUE_SOCKET = valkey-queue-socket;
+                    READONLY =
+                      if cfg.frappe.readOnlyMode
+                      then "1"
+                      else "0";
+                  }
+                  // optionalAttrs (!cfg.frappe.readOnlyMode) {
+                    BENCH_HASH_FILE = "/opt/bench-hash";
+                  };
                 volumes =
                   optionals (!cfg.frappe.readOnlyMode) (
                     frappe-rw-state-volumes
                     ++ frappe-db-and-valkey-socket-volumes
+                    ++ [
+                      "${cfg.frappe.bench-hash-path}:/opt/bench-hash:ro"
+                    ]
                   )
                   ++ [
                     "${./migrate.sh}:/opt/migrate.sh:ro"

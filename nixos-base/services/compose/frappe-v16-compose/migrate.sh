@@ -21,6 +21,7 @@ fi
 : "${MARIADB_SOCKET:?MARIADB_SOCKET is required}"
 : "${VALKEY_CACHE_SOCKET:?VALKEY_CACHE_SOCKET is required}"
 : "${VALKEY_QUEUE_SOCKET:?VALKEY_QUEUE_SOCKET is required}"
+: "${BENCH_HASH_FILE:?BENCH_HASH_FILE is required}"
 
 rm -f "sites/$SITE/.site-migrated"
 
@@ -34,6 +35,12 @@ until [ -f "sites/$SITE/.site-created" ]; do
   sleep 5
 done
 
+bench_hash=$(cat "$BENCH_HASH_FILE")
+if [ -z "$bench_hash" ]; then
+  echo "Bench hash file is empty: $BENCH_HASH_FILE" >&2
+  exit 1
+fi
+
 start=$SECONDS
 until env/bin/python /opt/check-migrate-dependencies.py \
   "$SITE" "$VALKEY_CACHE_SOCKET" "$VALKEY_QUEUE_SOCKET" \
@@ -45,6 +52,13 @@ until env/bin/python /opt/check-migrate-dependencies.py \
   fi
   sleep 5
 done
+
+last_migrated_bench_hash="sites/$SITE/.last-migrated-bench-hash"
+if [ -f "$last_migrated_bench_hash" ] && [ "$(cat "$last_migrated_bench_hash")" = "$bench_hash" ]; then
+  echo "Bench hash $bench_hash is already migrated; skipping app sync and migrate."
+  touch "sites/$SITE/.site-migrated"
+  exit 0
+fi
 
 installed=$(bench --site "$SITE" list-apps -f json | jq -r --arg s "$SITE" '.[$s][]')
 
@@ -60,5 +74,11 @@ run_migrate_hooks pre
 echo "Running migrate for site $SITE"
 bench --site "$SITE" migrate
 run_migrate_hooks post
+
+tmp=$(mktemp "${last_migrated_bench_hash}.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s\n' "$bench_hash" > "$tmp"
+mv -f -- "$tmp" "$last_migrated_bench_hash"
+trap - EXIT
 
 touch "sites/$SITE/.site-migrated"
