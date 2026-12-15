@@ -38,13 +38,19 @@ The pre-migration service waits for `<site>/.site-created`, then uninstalls
 the legacy `frappe_compose_crm_note_column` app when present. The migration
 container has a `Requires=`/`After=` dependency on that service. After the
 migration container writes `<site>/.site-migrated`, the post-migration service
-runs the field manager. All runtime containers (backend, frontend, websocket, scheduler, and queue
-workers) have a `Requires=`/`After=` dependency on the post-migration
-service, so a failure blocks application startup. The field manager creates or updates the system-generated
-Long Text fields, backfills existing records, and manages two FCRM Note DocType
-Event Server Scripts. Those scripts synchronize the complete plain-text
-content of the newest note after a note is saved or deleted, including when a
-note is moved between CRM records.
+runs the field manager. All runtime containers (backend, frontend, websocket, scheduler, and
+queue workers) have a `Requires=`/`After=` dependency on the post-migration
+service, so a failure blocks application startup. Both one-shot services are
+also added to the Frappe instance's existing
+`myOpt.sleep-on-idle.<id>.set-cgroup-parent.systemd-services` membership,
+using its configured `sleep-on-idle-id`. Their task containers therefore
+share the same sleep/freeze lifecycle as the rest of the Frappe deployment.
+
+The field manager creates or updates the system-generated Long Text fields,
+backfills existing records, and manages two FCRM Note DocType Event Server
+Scripts. Those scripts synchronize the complete plain-text content of the
+newest note after a note is saved or deleted, including when a note is moved
+between CRM records.
 
 Writable mode is required to run these services. In read-only mode, they are
 not started, so enabling the module does not install or update the fields
