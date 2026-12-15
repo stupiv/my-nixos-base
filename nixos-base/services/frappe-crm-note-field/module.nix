@@ -264,5 +264,18 @@ in {
             after = [post-service];
             partOf = [post-service];
           })) instances);
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg:
+      let compose = frappe-compose cfg;
+      in
+        if (compose.enable or false) && !((compose.frappe or {}).readOnlyMode or false)
+        then {
+          ${compose.sleep-on-idle-id}.set-cgroup-parent.systemd-services = [
+            "frappe-crm-note-field-${name}-pre-migrate"
+            "frappe-crm-note-field-${name}-post-migrate"
+          ];
+        }
+        else {})
+      instances);
   };
 }
