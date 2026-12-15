@@ -8,6 +8,7 @@ field as a named entry under `myOpt.frappe-crm-note-field`:
 myOpt.frappe-crm-note-field = {
   production = {
     frappe-v16-compose-id = "production";
+    field-name = "custom_latest_notes";
     field-label = "Latest Notes";
   };
   staging = {
@@ -25,9 +26,8 @@ remove custom fields or Server Scripts already created on the site. Its
 instance whose `frappe.apps.crm` app is enabled. Each enabled note-field entry
 must target a distinct Frappe migration container.
 
-Set `field-label` explicitly. `field-name` defaults to
-`custom_latest_notes` and must be a valid custom fieldname beginning with
-`custom_`.
+Set `frappe-v16-compose-id`, `field-name`, and `field-label` explicitly.
+`field-name` must be a valid custom fieldname beginning with `custom_`.
 
 The module extends the selected composition's migration container. Before
 `bench migrate`, its pre-migration hook uninstalls the legacy

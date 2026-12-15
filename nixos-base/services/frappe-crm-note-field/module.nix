@@ -7,9 +7,7 @@ with lib; let
   instances = filterAttrs (_: cfg: cfg.enable) config.myOpt.frappe-crm-note-field;
 
   frappe-compose = cfg:
-    if cfg.frappe-v16-compose-id == null
-    then {}
-    else config.myOpt.frappe-v16-compose.${cfg.frappe-v16-compose-id} or {};
+    config.myOpt.frappe-v16-compose.${cfg.frappe-v16-compose-id} or {};
 
   frappe-config = cfg: (frappe-compose cfg).frappe or {};
   crm-app = cfg: ((frappe-config cfg).apps or {}).crm or {};
@@ -22,6 +20,7 @@ in {
       {
         production = {
           frappe-v16-compose-id = "production";
+          field-name = "custom_latest_notes";
           field-label = "Latest Notes";
         };
         staging = {
@@ -40,20 +39,17 @@ in {
           description = "Enable this CRM note field instance.";
         };
         frappe-v16-compose-id = mkOption {
-          type = types.nullOr types.singleLineStr;
-          default = null;
+          type = types.singleLineStr;
           example = "production";
           description = "Name of the myOpt.frappe-v16-compose instance whose migration container manages this note field.";
         };
         field-name = mkOption {
           type = types.strMatching "^custom_[a-z0-9_]+$";
-          default = "custom_latest_notes";
           example = "custom_pancake_notes";
           description = "Database fieldname used for the latest-note column on CRM Lead and CRM Deal.";
         };
         field-label = mkOption {
-          type = types.nullOr types.singleLineStr;
-          default = null;
+          type = types.singleLineStr;
           example = "Latest Notes";
           description = "Required GUI label for the CRM note column on CRM Lead and CRM Deal.";
         };
@@ -69,7 +65,7 @@ in {
         targetContainerNames = map migrate-container-name (attrValues instances);
       in [
         {
-          assertion = cfg.frappe-v16-compose-id != null && (compose.enable or false);
+          assertion = compose.enable or false;
           message = "myOpt.frappe-crm-note-field.${name}.frappe-v16-compose-id must name an enabled myOpt.frappe-v16-compose instance.";
         }
         {
@@ -85,8 +81,8 @@ in {
           message = "Each enabled myOpt.frappe-crm-note-field instance must target a distinct Frappe migration container.";
         }
         {
-          assertion = cfg.field-label != null && cfg.field-label != "";
-          message = "myOpt.frappe-crm-note-field.${name}.field-label must be explicitly set.";
+          assertion = cfg.field-label != "";
+          message = "myOpt.frappe-crm-note-field.${name}.field-label must not be empty.";
         }
       ])
       instances);
@@ -109,10 +105,7 @@ in {
               PYTHONPATH = "/opt";
               CRM_NOTE_COLUMN_ENABLED = "1";
               CRM_NOTE_COLUMN_FIELDNAME = cfg.field-name;
-              CRM_NOTE_COLUMN_LABEL =
-                if cfg.field-label == null
-                then ""
-                else cfg.field-label;
+              CRM_NOTE_COLUMN_LABEL = cfg.field-label;
             };
           };
         })
