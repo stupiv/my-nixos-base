@@ -95,7 +95,9 @@ a metadata or Lead Source preflight because its restricted API account cannot
 read DocType metadata or CRM Lead Source records. When Frappe rejects a
 configured source or field, the error identifies the configuration that
 needs administrator attention. The mapping writes `first_name`, `email`,
-`mobile_no`, `source`, the customer ID, and the date received. Both webhook
+`mobile_no`, `source`, the customer ID, and the date received; updates omit
+`status` so the existing CRM Lead status is preserved. The webhook test checks
+that an existing `Qualified` status is not sent in the update payload. Both webhook
 and repair synchronization skip contacts without a nonblank phone number before
 querying or writing Frappe. Phone numbers are read from the supported contact
 fields or the first nonblank entry in `recent_phone_numbers`; skipped contacts

@@ -125,6 +125,7 @@ fn webhook_reuses_one_lead_for_multiple_conversations_from_the_same_customer() {
     assert!(update.starts_with("PUT /api/resource/CRM%20Lead/CRM-LEAD-1 "));
     assert!(update.contains("\"custom_pancake_customer_id\":\"customer-1\""));
     assert!(update.contains("\"mobile_no\":\"555-0200\""));
+    assert!(!update.contains("\"status\""));
     assert!(!update.contains("custom_pancake_date_received"));
 
     child.kill().unwrap();
