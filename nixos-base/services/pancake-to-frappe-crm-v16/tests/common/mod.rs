@@ -130,7 +130,7 @@ pub fn mock_frappe_reuses_customer() -> (String, Receiver<String>, JoinHandle<()
             let response = match index {
                 0 => r#"{"data":[]}"#,
                 1 => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
-                2 => r#"{"data":[{"name":"CRM-LEAD-1","custom_pancake_date_received":"2025-01-10"}]}"#,
+                2 => r#"{"data":[{"name":"CRM-LEAD-1","custom_pancake_date_received":"2025-01-10","status":"Qualified"}]}"#,
                 _ => r#"{"data":{"name":"CRM-LEAD-1"}}"#,
             };
             respond(&mut stream, response);
