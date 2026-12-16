@@ -118,12 +118,12 @@ in {
         field-name = mkOption {
           type = types.strMatching "^custom_[a-z0-9_]+$";
           example = "custom_pancake_notes";
-          description = "Database fieldname used for the latest-note column on CRM Lead and CRM Deal.";
+          description = "Database fieldname used for the latest-note field on CRM Lead and CRM Deal.";
         };
         field-label = mkOption {
           type = types.singleLineStr;
           example = "Latest Notes";
-          description = "Required GUI label for the CRM note column on CRM Lead and CRM Deal.";
+          description = "Required GUI label for the CRM note field on CRM Lead and CRM Deal.";
         };
       };
     });
@@ -188,7 +188,7 @@ in {
             note-field-hash = builtins.hashString "sha256" (builtins.toJSON {
               field-name = cfg.field-name;
               field-label = cfg.field-label;
-              manager = builtins.hashFile "sha256" ./crm_note_column.py;
+              manager = builtins.hashFile "sha256" ./crm_note_field.py;
               post-migrate = builtins.hashFile "sha256" ./post-migrate.sh;
               bench-spec = {
                 inherit (frappe) branch;
@@ -207,15 +207,15 @@ in {
               PYTHONPATH = "/opt:/opt/frappe_compose_crm_note_column";
             };
             post-container = run-script-container name compose "post-migrate" "/opt/post-migrate.sh" [
-              "${./crm_note_column.py}:/opt/crm_note_column.py:ro"
+              "${./crm_note_field.py}:/opt/crm_note_field.py:ro"
               "${./post-migrate.sh}:/opt/post-migrate.sh:ro"
               "${frappe.bench-hash-path}:/opt/bench-hash:ro"
             ] {
               PYTHONPATH = "/opt";
-              CRM_NOTE_COLUMN_ENABLED = "1";
-              CRM_NOTE_COLUMN_FIELDNAME = cfg.field-name;
-              CRM_NOTE_COLUMN_LABEL = cfg.field-label;
-              CRM_NOTE_COLUMN_HASH = note-field-hash;
+              CRM_NOTE_FIELD_ENABLED = "1";
+              CRM_NOTE_FIELD_NAME = cfg.field-name;
+              CRM_NOTE_FIELD_LABEL = cfg.field-label;
+              CRM_NOTE_FIELD_HASH = note-field-hash;
               BENCH_HASH_FILE = "/opt/bench-hash";
             };
           in {

@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 
 import frappe
 from frappe.core.utils import html_to_plain_text
@@ -7,8 +8,8 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 RECORD_DOCTYPES = ("CRM Lead", "CRM Deal")
 DEFAULT_FIELDNAME = "custom_latest_notes"
-FIELDNAME = os.environ.get("CRM_NOTE_COLUMN_FIELDNAME", DEFAULT_FIELDNAME)
-FIELD_LABEL = os.environ.get("CRM_NOTE_COLUMN_LABEL", "").strip()
+FIELDNAME = os.environ.get("CRM_NOTE_FIELD_NAME", DEFAULT_FIELDNAME)
+FIELD_LABEL = os.environ.get("CRM_NOTE_FIELD_LABEL", "").strip()
 FIELD_DESCRIPTION = "Automatically synchronized with the most recent CRM note."
 MANAGED_MARKER = "CRM_NOTE_COLUMN_MANAGED = True"
 SERVER_SCRIPT_NAMES = (
@@ -131,7 +132,7 @@ def remove_server_scripts():
 
 def install():
     if not FIELD_LABEL:
-        raise RuntimeError("CRM_NOTE_COLUMN_LABEL must be explicitly configured.")
+        raise RuntimeError("CRM_NOTE_FIELD_LABEL must be explicitly configured.")
     frappe.set_user("Administrator")
     for doctype in RECORD_DOCTYPES:
         field = frappe.db.get_value(
@@ -185,7 +186,23 @@ def uninstall():
 
 
 def manage():
-    if os.environ.get("CRM_NOTE_COLUMN_ENABLED") == "1":
+    if os.environ.get("CRM_NOTE_FIELD_ENABLED") == "1":
         install()
     else:
         uninstall()
+
+
+def main():
+    os.chdir("sites")
+    frappe.init(sys.argv[1])
+    try:
+        frappe.connect()
+        manage()
+        if frappe.db:
+            frappe.db.commit()
+    finally:
+        frappe.destroy()
+
+
+if __name__ == "__main__":
+    main()

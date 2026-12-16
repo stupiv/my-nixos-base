@@ -3,7 +3,7 @@ set -euo pipefail
 
 : "${SITE:?SITE is required}"
 : "${BENCH_HASH_FILE:?BENCH_HASH_FILE is required}"
-: "${CRM_NOTE_COLUMN_HASH:?CRM_NOTE_COLUMN_HASH is required}"
+: "${CRM_NOTE_FIELD_HASH:?CRM_NOTE_FIELD_HASH is required}"
 
 bench_hash=$(cat "$BENCH_HASH_FILE")
 if [ -z "$bench_hash" ]; then
@@ -11,8 +11,8 @@ if [ -z "$bench_hash" ]; then
   exit 1
 fi
 
-managed_hash=$(printf '%s\n%s' "$bench_hash" "$CRM_NOTE_COLUMN_HASH")
-marker="sites/$SITE/.crm-note-column-hash"
+managed_hash=$(printf '%s\n%s' "$bench_hash" "$CRM_NOTE_FIELD_HASH")
+marker="sites/$SITE/.crm-note-field-hash"
 
 if [ -f "$marker" ] && [ "$(cat "$marker")" = "$managed_hash" ]; then
   echo "CRM note field configuration is unchanged; skipping reconciliation."
@@ -20,7 +20,7 @@ if [ -f "$marker" ] && [ "$(cat "$marker")" = "$managed_hash" ]; then
 fi
 
 bench set-config -g server_script_enabled true
-bench --site "$SITE" execute crm_note_column.manage
+env/bin/python /opt/crm_note_field.py "$SITE"
 
 tmp=$(mktemp "${marker}.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
