@@ -33,7 +33,16 @@ The module extends the selected composition's migration container. Before
 `bench migrate`, its pre-migration hook uninstalls the legacy
 `frappe_compose_crm_note_column` app when present. The app source remains
 mounted for that uninstall hook. After migration, the post-migration hook
-enables bench-wide Frappe Server Scripts and runs the field manager. It creates
+enables bench-wide Frappe Server Scripts and invokes
+`env/bin/python /opt/crm_note_field.py "$SITE"` directly (rather than
+`bench --site "$SITE" execute`, because `frappe.get_attr()` rejects modules
+that are not installed Frappe apps and falls back to `eval()`). `main()` in
+`crm_note_field.py` changes into `sites`, initializes and connects Frappe,
+runs `manage()`, commits on success, and destroys the request context in
+`finally:`. Active manager paths, environment variables (`CRM_NOTE_FIELD_*`),
+and the `sites/<site>/.crm-note-field-hash` marker use the `field` naming
+convention; `MANAGED_MARKER` and `SERVER_SCRIPT_NAMES` stay unchanged to
+recognize Server Scripts created on existing sites. The field manager creates
 or updates the system-generated Long Text fields, backfills existing records,
 and manages two FCRM Note DocType Event Server Scripts. Those scripts
 synchronize the complete plain-text content of the newest note after a note is
