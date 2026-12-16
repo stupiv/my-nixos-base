@@ -17,6 +17,9 @@ SPEC_HASH=$(cat "$APPS_JSON" <(echo "$FRAPPE_BRANCH") <(echo "$BUILD_IMAGE_TAG")
 
 if [[ $FORCE -eq 0 && -e "$HASH_FILE" && -e "$GCROOT" ]] \
    && [[ "$(cat "$HASH_FILE")" == "$SPEC_HASH" ]]; then
+  if [[ -f "$HASH_FILE" && ! -L "$HASH_FILE" && "$(stat -c '%a' -- "$HASH_FILE")" != "644" ]]; then
+    chmod 0644 -- "$HASH_FILE"
+  fi
   echo "==> spec ${SPEC_HASH} unchanged, skipping (use FORCE=1 to rebuild)" >&2
   exit 0
 fi
