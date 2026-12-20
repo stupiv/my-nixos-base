@@ -55,7 +55,7 @@ in {
           {
             enable = true;
             endpoints.default = {
-              readiness-check.path = "/";
+              readiness-check.path = "/api/health";
               netns-id = cfg.netns-id;
               origin = {
                 inherit (outerCfg.myOpt.hermes-agent.${cfg.hermes-agent-id}) host port;
