@@ -57,6 +57,13 @@ in {
                   ipv6-brackets = true;
                 })
                 // {
+                  enable = mkOption {
+                    type = types.bool;
+                    default =
+                      endPointArgs.config.readiness-check.path != null
+                      || endPointArgs.config.readiness-check.ExecStart != [];
+                    readOnly = true;
+                  };
                   path = mkOption {
                     type = types.nullOr types.singleLineStr;
                     default = null;
@@ -92,10 +99,9 @@ in {
                   };
                 };
             };
-            config.readyUnits = mkAfter (optional (
-              endPointArgs.config.readiness-check.path != null
-              || endPointArgs.config.readiness-check.ExecStart != []
-            ) "${endPointArgs.config.readiness-check.name}.service");
+            config.readyUnits = mkAfter (optional
+              endPointArgs.config.readiness-check.enable
+              "${endPointArgs.config.readiness-check.name}.service");
           }));
         };
         exit-idle-time = mkOption {
