@@ -8,13 +8,7 @@ with lib; let
   systemctl = "${config.systemd.package}/bin/systemctl";
   readiness-services = cfg: unique (concatLists (mapAttrsToList
     (_: endpointCfg:
-      map (removeSuffix ".service") (
-        endpointCfg.readyUnits
-        ++ (optional (
-          endpointCfg.readiness-check.path != null
-          || endpointCfg.readiness-check.ExecStart != []
-        ) "${endpointCfg.readiness-check.name}.service")
-      )
+      map (removeSuffix ".service") endpointCfg.readyUnits
     )
     cfg.endpoints
   ));

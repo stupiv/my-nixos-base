@@ -11,10 +11,6 @@ with lib; let
   sleep = "${pkgs.coreutils}/bin/sleep";
   curl = getExe pkgs.curl;
   cgi-fcgi = getExe pkgs.fcgi;
-  has-readiness-check = endpointCfg:
-    endpointCfg.readiness-check.path
-    != null
-    || endpointCfg.readiness-check.ExecStart != [];
   readiness-check-command = endpointCfg: let
     readiness-check = endpointCfg.readiness-check;
   in
@@ -36,12 +32,7 @@ in {
         name: cfg:
           mapAttrsToList (endpointName: endpointCfg: {
             assertion =
-              pkgs.myLib.countTrue [
-                (endpointCfg.readiness-check.path != null)
-                (endpointCfg.readiness-check.ExecStart != [])
-                (endpointCfg.readyUnits != [])
-              ]
-              > 0;
+              endpointCfg.readyUnits != [];
             message = "myOpt.sleep-on-idle.${name}.endpoints.${endpointName} must configure at least one of readiness-check.path, readiness-check.ExecStart, or readyUnits.";
           })
           cfg.endpoints
@@ -53,11 +44,8 @@ in {
           mkMerge [
             (mkMerge (mapAttrsToList (endpointName: endpointCfg: let
                 inherit (endpointCfg) proxy origin;
-                readiness-check = endpointCfg.readiness-check;
                 socketUnit = "${proxy.name}.socket";
-                readiness-units =
-                  endpointCfg.readyUnits
-                  ++ (optional (has-readiness-check endpointCfg) "${readiness-check.name}.service");
+                readiness-units = endpointCfg.readyUnits;
                 requires_and_after = [socketUnit cfg.freezeUnit] ++ readiness-units;
               in {
                 ${proxy.name} = {
@@ -71,7 +59,7 @@ in {
                 endpointName: endpointCfg: let
                   readiness-check = endpointCfg.readiness-check;
                 in
-                  optionalAttrs (has-readiness-check endpointCfg) {
+                  optionalAttrs readiness-check.enable {
                     ${readiness-check.name} = {
                       serviceConfig = {
                         Type = "oneshot";
@@ -91,7 +79,7 @@ in {
           set-network-namespace = {
             systemd-services =
               [endpointCfg.proxy.name]
-              ++ (optional (has-readiness-check endpointCfg) endpointCfg.readiness-check.name);
+              ++ (optional endpointCfg.readiness-check.enable endpointCfg.readiness-check.name);
             systemd-sockets = [endpointCfg.proxy.name];
           };
         };

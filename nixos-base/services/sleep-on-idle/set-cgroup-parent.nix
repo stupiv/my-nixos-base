@@ -20,10 +20,6 @@ with lib; let
   ready-units = cfg: concatLists (mapAttrsToList
     (_: endpointCfg:
       map service-unit endpointCfg.readyUnits
-      ++ (optional (
-        endpointCfg.readiness-check.path != null
-        || endpointCfg.readiness-check.ExecStart != []
-      ) "${endpointCfg.readiness-check.name}.service")
     )
     cfg.endpoints
   );
