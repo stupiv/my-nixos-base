@@ -92,6 +92,10 @@ in {
                   };
                 };
             };
+            config.readyUnits = mkAfter (optional (
+              endPointArgs.config.readiness-check.path != null
+              || endPointArgs.config.readiness-check.ExecStart != []
+            ) "${endPointArgs.config.readiness-check.name}.service");
           }));
         };
         exit-idle-time = mkOption {

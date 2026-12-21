@@ -36,12 +36,7 @@ in {
         name: cfg:
           mapAttrsToList (endpointName: endpointCfg: {
             assertion =
-              pkgs.myLib.countTrue [
-                (endpointCfg.readiness-check.path != null)
-                (endpointCfg.readiness-check.ExecStart != [])
-                (endpointCfg.readyUnits != [])
-              ]
-              > 0;
+              endpointCfg.readyUnits != [];
             message = "myOpt.sleep-on-idle.${name}.endpoints.${endpointName} must configure at least one of readiness-check.path, readiness-check.ExecStart, or readyUnits.";
           })
           cfg.endpoints
@@ -53,11 +48,8 @@ in {
           mkMerge [
             (mkMerge (mapAttrsToList (endpointName: endpointCfg: let
                 inherit (endpointCfg) proxy origin;
-                readiness-check = endpointCfg.readiness-check;
                 socketUnit = "${proxy.name}.socket";
-                readiness-units =
-                  endpointCfg.readyUnits
-                  ++ (optional (has-readiness-check endpointCfg) "${readiness-check.name}.service");
+                readiness-units = endpointCfg.readyUnits;
                 requires_and_after = [socketUnit cfg.freezeUnit] ++ readiness-units;
               in {
                 ${proxy.name} = {
