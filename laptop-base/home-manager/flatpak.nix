@@ -9,7 +9,6 @@ with lib; let
   cfg = config.services.flatpak;
 in {
   imports = [inputs.nix-flatpak.homeManagerModules.nix-flatpak];
-  home.packages = optional cfg.enable pkgs.flatpak;
   services.flatpak = {
     enable = mkDefault true;
     update.auto = {
@@ -17,4 +16,8 @@ in {
       onCalendar = mkDefault "*-05,11-*";
     };
   };
+  home.packages = optionals cfg.enable (with pkgs; [
+    flatpak
+    cosmic-store
+  ]);
 }
