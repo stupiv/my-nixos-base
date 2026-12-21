@@ -162,7 +162,7 @@ in {
                 (optionalAttrs (cfg.camofox-browser.enable) {
                   settings = {
                     browser.cloud_provider = "camofox";
-                    plugins.instances = ["camofox"];
+                    plugins.enabled = ["camofox"];
                     browser.cdp_url = "";
                     browser.engine = "";
                     browser.executable_path = "";
