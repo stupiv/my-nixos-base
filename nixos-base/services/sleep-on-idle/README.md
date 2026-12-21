@@ -31,12 +31,12 @@ Units listed in `endpoints.<name>.readyUnits` and the generated readiness servic
 
 For OCI containers and NixOS containers, list the container names in the corresponding `set-cgroup-parent` field. OCI containers also receive a `--cgroup-parent` option. Set `endpoints.<name>.netns-id` to place that endpoint's activation socket, proxy service, and generated readiness service in a network namespace. Endpoints sharing a namespace contribute their sockets and services to the same namespace configuration.
 
-Each instance also exposes a `<sliceName>.target`, with `sliceName` defaulting to the instance name. The target starts the units listed in `set-cgroup-parent` and the instance-specific freeze/thaw service. Those same member units have `PartOf=<sliceName>.target`, so restarting the target restarts the whole group. The target is not enabled at boot. The freeze/thaw service is a non-template `Type=oneshot` unit with `RemainAfterExit=true`; it is ordered before the workload members and configured readiness units, so thaw completes before either can start. Its stop command freezes the slice when the helper is no longer needed.
+The freeze/thaw service is a non-template `Type=oneshot` unit with `RemainAfterExit=true`. It starts the configured workload members and thaws the slice before they start. Each custom `readyUnits` service and the generated readiness service also runs `systemctl thaw <slice>` in `ExecStartPre`, ensuring the slice is thawed before readiness checks execute. The freeze/thaw service freezes the slice in its stop command when the helper is no longer needed.
 
 ## Lifecycle
 
 1. A client connects to the generated socket, causing systemd to start the proxy service.
-2. The proxy requires the instance's freeze/thaw service and every configured endpoint readiness dependency. The thaw operation completes before the configured `readyUnits` and generated readiness service run; custom readiness units retain their own dependencies on workload services.
+2. The proxy requires the instance's freeze/thaw service and every configured endpoint readiness dependency. The freeze/thaw service thaws the slice before workload members start; each readiness dependency also thaws the slice in its `ExecStartPre` before running.
 3. When configured, the generated readiness service retries its curl check until the endpoint responds successfully, then runs any additional `ExecStart` commands in order. The proxy starts only after all readiness dependencies succeed.
 4. `systemd-socket-proxyd` forwards traffic to the origin endpoint. When the proxy exits after the idle timeout, systemd stops the now-unneeded freeze/thaw service and freezes the workload slice.
 
