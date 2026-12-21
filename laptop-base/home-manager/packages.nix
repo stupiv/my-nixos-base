@@ -13,7 +13,6 @@ in {
   services.flatpak.packages = [
   ];
   xdg.mimeApps.defaultApplicationPackages = with pkgs; [
-    onlyoffice-desktopeditors
     qview
     mpv
     zed-editor
@@ -21,11 +20,11 @@ in {
   home.packages =
     config.xdg.mimeApps.defaultApplicationPackages
     ++ (with pkgs; [
+      onlyoffice-desktopeditors
       pinta
       flameshot
       resources
       kdePackages.krecorder
-      cosmic-store
     ]);
   xdg.autostart.entries = [
   ];
