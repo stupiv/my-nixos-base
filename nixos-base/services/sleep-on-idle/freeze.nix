@@ -6,28 +6,35 @@
 with lib; let
   instances = filterAttrs (name: cfg: cfg.enable) config.myOpt.sleep-on-idle;
   systemctl = "${config.systemd.package}/bin/systemctl";
+  readiness-services = cfg: unique (concatLists (mapAttrsToList
+    (_: endpointCfg:
+      map (removeSuffix ".service") (
+        endpointCfg.readyUnits
+        ++ (optional (
+          endpointCfg.readiness-check.path != null
+          || endpointCfg.readiness-check.ExecStart != []
+        ) "${endpointCfg.readiness-check.name}.service")
+      )
+    )
+    cfg.endpoints
+  ));
 in {
   config = mkIf (instances != {}) {
-    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
-      ${cfg.freezeName} = {
-        before = unique (concatLists (mapAttrsToList
-          (_: endpointCfg:
-            endpointCfg.readyUnits
-            ++ (optional (
-              endpointCfg.readiness-check.path != null
-              || endpointCfg.readiness-check.ExecStart != []
-            ) "${endpointCfg.readiness-check.name}.service")
-          )
-          cfg.endpoints
-        ));
-        unitConfig.StopWhenUnneeded = true;
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = "-${systemctl} thaw ${cfg.sliceUnit}";
-          ExecStop = "-${systemctl} freeze ${cfg.sliceUnit}";
+    systemd.services = mkMerge (mapAttrsToList (_: cfg: mkMerge [
+      {
+        ${cfg.freezeName} = {
+          unitConfig.StopWhenUnneeded = true;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "-${systemctl} thaw ${cfg.sliceUnit}";
+            ExecStop = "-${systemctl} freeze ${cfg.sliceUnit}";
+          };
         };
-      };
-    }) instances);
+      }
+      (genAttrs (readiness-services cfg) (_: {
+        serviceConfig.ExecStartPre = ["-${systemctl} thaw ${cfg.sliceUnit}"];
+      }))
+    ]) instances);
   };
 }

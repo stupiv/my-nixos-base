@@ -51,19 +51,8 @@ in {
       }
     ];
 
-    systemd.targets = mkMerge (mapAttrsToList (name: cfg: let
-      units = member-units cfg;
-    in {
-      ${cfg.sliceName} = {
-        description = "Restart target for sleep-on-idle workload ${name}";
-        wants = [cfg.freezeUnit] ++ units;
-        after = [cfg.freezeUnit] ++ units;
-      };
-    }) instances);
-
-    systemd.services = mkMerge (mapAttrsToList (name: cfg:
+    systemd.services = mkMerge (mapAttrsToList (_: cfg:
       genAttrs (member-services cfg) (_: {
-        partOf = ["${cfg.sliceName}.target"];
         wantedBy = mkForce ["${cfg.freezeUnit}"];
         after = [cfg.freezeUnit];
         unitConfig = {
