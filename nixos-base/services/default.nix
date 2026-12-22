@@ -13,6 +13,7 @@
     ./mariadb.nix
     ./message-to-matrix
     ./netns.nix
+    ./open-webui.nix
     ./pancake-to-frappe-crm-v16
     ./postgresql.nix
     ./proxy-compose.nix
