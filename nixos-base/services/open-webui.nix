@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
@@ -21,15 +22,15 @@ in {
         };
         container.name = mkOption {
           type = types.singleLineStr;
-          default = name;
-        };
-        netns-id = mkOption {
-          type = types.nullOr types.singleLineStr;
-          default = null;
+          default = "open-webui-${name}";
         };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
           default = null;
+        };
+        unix-socket = mkOption {
+          type = types.strMatching "^/run/.+/[^/]+\\.sock$";
+          default = "/run/${name}/open-webui/open-webui.sock";
         };
         package = mkOption {
           type = types.package;
@@ -42,26 +43,57 @@ in {
           default = "open-webui";
           readOnly = true;
         };
+        in-container.serviceName = mkOption {
+          type = types.singleLineStr;
+          default = "open-webui";
+          readOnly = true;
+        };
+        in-container.port = mkOption {
+          type = types.port;
+        };
+        sleep-on-idle-proxy.port = mkOption {
+          type = types.port;
+        };
       };
     }));
   };
 
   config = mkIf (instances != {}) {
-    systemd.tmpfiles.rules = mapAttrsToList (name: cfg: "d '${cfg.stateDir}' 0700 root root - -") instances;
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
+        "d '${cfg.stateDir}' 0700 root root - -"
+        "d '${builtins.dirOf cfg.unix-socket}' 0711 root root - -"
+      ])
+      instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
+          ephemeral = true;
+          autoStart = false;
+          privateUsers = "pick";
+          privateNetwork = true;
           extraFlags = [
+            "--bind=${builtins.dirOf cfg.unix-socket}:${builtins.dirOf cfg.unix-socket}:rootidmap"
             "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
           ];
           config = {config, ...}: {
+            imports = [
+              ./systemd-socket-proxyd.nix
+            ];
+            nixpkgs.pkgs = pkgs;
+            myOpt.systemd-socket-proxyd."open-webui-proxy-${name}" = {
+              origin = {
+                inherit (config.services.open-webui) host port;
+                inherit (cfg.in-container) serviceName;
+              };
+              proxy.ip-socket = cfg.unix-socket;
+            };
             assertions = [
               {
-                assertion = config.systemd.services.open-webui.serviceConfig.DynamicUser == true;
+                assertion = config.systemd.services.${cfg.in-container.serviceName}.serviceConfig.DynamicUser == true;
                 message = "the open-webui unit's DynamicUser must be true because stateDir is bind-mounted to /var/lib/private/${cfg.in-container.StateDirectory}";
               }
               {
-                assertion = cfg.in-container.StateDirectory == config.systemd.services.open-webui.serviceConfig.StateDirectory;
+                assertion = cfg.in-container.StateDirectory == config.systemd.services.${cfg.in-container.serviceName}.serviceConfig.StateDirectory;
                 message = "myOpt.open-webui.${name}.in-container.StateDirectory must equal the open-webui unit's StateDirectory";
               }
               {
@@ -74,6 +106,7 @@ in {
               {
                 enable = true;
                 inherit (cfg) package;
+                inherit (cfg.in-container) port;
               }
             ];
           };
@@ -81,16 +114,14 @@ in {
       })
       instances);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id}.set-network-namespace = {
-          nixos-containers = [cfg.container.name];
-        };
-      })
-      (filterAttrs (name: cfg: cfg.netns-id != null) instances));
-
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.sleep-on-idle-id}.set-cgroup-parent = {
-          nixos-containers = [cfg.container.name];
+        ${cfg.sleep-on-idle-id} = {
+          endpoints.default = {
+            readiness-check.path = "/ready";
+            origin.ip-socket = cfg.unix-socket;
+            proxy.port = cfg.sleep-on-idle-proxy.port;
+          };
+          set-cgroup-parent.nixos-containers = [cfg.container.name];
         };
       })
       (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
