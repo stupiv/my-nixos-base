@@ -86,7 +86,6 @@ in {
             container = {
               inherit (cfg.container) name;
             };
-            sops.envFile = {inherit (cfg) sopsFile;};
           }
         ];
       })
