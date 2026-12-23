@@ -24,6 +24,22 @@ in {
           type = types.singleLineStr;
           default = "open-webui-${name}";
         };
+        container.hostAddress = mkOption {
+          type = types.str;
+        };
+        container.localAddress = mkOption {
+          type = types.str;
+        };
+        squid-id = mkOption {
+          type = types.singleLineStr;
+          default = "open-webui-${name}";
+        };
+        squid.package = mkOption {
+          type = types.package;
+        };
+        squid.port = mkOption {
+          type = types.port;
+        };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
           default = null;
@@ -71,6 +87,7 @@ in {
           autoStart = false;
           privateUsers = "pick";
           privateNetwork = true;
+          inherit (cfg.container) hostAddress localAddress;
           extraFlags = [
             "--bind=${builtins.dirOf cfg.unix-socket}:${builtins.dirOf cfg.unix-socket}:rootidmap"
             "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
@@ -107,9 +124,39 @@ in {
                 enable = true;
                 inherit (cfg) package;
                 inherit (cfg.in-container) port;
+                environment = {
+                  HTTP_PROXY = "http://${cfg.container.hostAddress}:${toString cfg.squid.port}";
+                  HTTPS_PROXY = "http://${cfg.container.hostAddress}:${toString cfg.squid.port}";
+                  NO_PROXY = "localhost,127.0.0.1,::1";
+                };
               }
             ];
           };
+        };
+      })
+      instances);
+
+    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.squid-id} = {
+          inherit (cfg.squid) package port;
+          host = cfg.container.hostAddress;
+          egress-restriction.fqdns = [
+            "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
+            ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
+          ];
+        };
+      })
+      instances);
+
+    networking.firewall.interfaces = mkMerge (mapAttrsToList (name: cfg: {
+        "ve-${cfg.container.name}".allowedTCPPorts = [cfg.squid.port];
+      })
+      instances);
+
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
+        "container@${cfg.container.name}" = {
+          requires = ["squid-readiness-check-${cfg.squid-id}.service"];
+          after = ["squid-readiness-check-${cfg.squid-id}.service"];
         };
       })
       instances);
