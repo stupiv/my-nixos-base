@@ -17,7 +17,6 @@ in {
   config = mkIf cfg.enable {
     services.easyeffects = {
       enable = mkDefault true;
-      package = mkDefault pkgs-2605.easyeffects;
       preset = mkDefault preset_name;
       extraPresets = {
         ${preset_name} = {
