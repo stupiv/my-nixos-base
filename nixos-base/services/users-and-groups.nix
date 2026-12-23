@@ -46,30 +46,26 @@ in {
     ) users);
 
     myOpt = mkMerge (mapAttrsToList (username: user:
-      listToAttrs (map (module:
-        nameValuePair module {
-          ${username} =
-            recursiveUpdate
-              (foldl' recursiveUpdate {} (map (group:
-                if hasAttr group groups
-                then groups.${group}.modules.${module} or {}
-                else {}
-              ) user.groups))
-              (user.modules.${module} or {})
-            // optionalAttrs (hasAttr module user.ids) {
-              uid = user.ids.${module};
-              gid = user.ids.${module};
-            };
-        }
-      ) (unique (
-        concatMap (group:
+      mkMerge (
+        map (group:
           if hasAttr group groups
-          then attrNames groups.${group}.modules
-          else []
+          then mapAttrs (module: settings: {
+            ${module}.${username} = settings;
+          }) groups.${group}.modules
+          else {}
         ) user.groups
-        ++ attrNames user.modules
-        ++ attrNames user.ids
-      )))
+        ++ [
+          (mapAttrs (module: settings: {
+            ${module}.${username} = settings;
+          }) user.modules)
+          (mapAttrs (module: id: {
+            ${module}.${username} = {
+              uid = mkForce id;
+              gid = mkForce id;
+            };
+          }) user.ids)
+        ]
+      )
     ) users);
   };
 }
