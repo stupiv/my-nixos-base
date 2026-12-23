@@ -47,11 +47,6 @@ in {
         squid.proxy-port = mkOption {
           type = types.port;
         };
-        squid-cfg = mkOption {
-          type = types.anything;
-          default = outerCfg.myOpt.squid.${cfg.squid-id};
-          readOnly = true;
-        };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
           default = null;
@@ -70,6 +65,11 @@ in {
         in-container.serviceName = mkOption {
           type = types.singleLineStr;
           default = "open-webui";
+          readOnly = true;
+        };
+        in-container.host = mkOption {
+          type = types.singleLineStr;
+          default = cfg.modules.services.open-webui.host or "127.0.0.1";
           readOnly = true;
         };
         in-container.port = mkOption {
@@ -161,15 +161,11 @@ in {
       })
       instances);
 
-    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
-      })
-      instances);
-
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
           endpoints.default = {
             netns-id = cfg.netns-id;
-            origin.ip-socket = "127.0.0.1:${toString cfg.in-container.port}";
+            origin.ip-socket = "${cfg.in-container.host}:${toString cfg.in-container.port}";
             proxy.port = cfg.sleep-on-idle-proxy.port;
           };
           set-cgroup-parent.nixos-containers = [cfg.container.name];
