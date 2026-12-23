@@ -2,8 +2,6 @@
   lib,
   makeRustPlatform,
   fenix,
-  aws-lc,
-  pkg-config,
 }: let
   toolchain = fenix.complete.withComponents [
     "cargo"
@@ -30,8 +28,7 @@ in
     };
     cargoLock.lockFile = ./Cargo.lock;
 
-    buildInputs = [aws-lc];
-    nativeBuildInputs = [pkg-config];
+    dontCargoUseSystemLibs = true;
 
     buildType = "debug";
     doCheck = true;
