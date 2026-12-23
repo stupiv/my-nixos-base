@@ -32,6 +32,16 @@ in {
         sopsFile = mkOption {
           type = types.anything;
         };
+        sops = mkOption {
+          default = {};
+          type = types.attrsOf types.anything;
+        };
+        uid = mkOption {
+          type = types.int;
+        };
+        gid = mkOption {
+          type = types.int;
+        };
         sleep-on-idle-id = mkOption {
           type = types.singleLineStr;
           default = name;
@@ -71,7 +81,8 @@ in {
           cfg.modules.hermes-agent
           {
             enable = true;
-            inherit (cfg) sleep-on-idle-id netns-id;
+            inherit (cfg) sleep-on-idle-id netns-id uid gid;
+            sops = recursiveUpdate {envFile.sopsFile = cfg.sopsFile;} cfg.sops;
             container = {
               inherit (cfg.container) name;
             };
