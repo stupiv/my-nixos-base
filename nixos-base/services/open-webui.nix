@@ -10,42 +10,46 @@ with lib; let
 in {
   options.myOpt.open-webui = mkOption {
     default = {};
-    type = types.attrsOf (types.submodule ({name, config, ...}: let
-      cfg = config;
+    type = types.attrsOf (types.submodule ({name, ...} @ innerArgs: let
+      cfg = innerArgs.config;
     in {
       options = {
         enable = mkOption {
           type = types.bool;
           default = true;
         };
-        modules.services.open-webui = mkOption {
-          default = {};
-          type = types.anything;
+        modules = {
+          services.open-webui = mkOption {
+            default = {};
+            type = types.anything;
+          };
+          netns = mkOption {
+            default = {};
+            type = types.anything;
+          };
+          squid = mkOption {
+            default = {};
+            type = types.anything;
+          };
         };
         container.name = mkOption {
           type = types.singleLineStr;
           default = "open-webui-${name}";
         };
+        netns-id = mkOption {
+          type = types.singleLineStr;
+          default = name;
+        };
         squid-id = mkOption {
           type = types.singleLineStr;
-          default = "open-webui-${name}";
-        };
-        squid.package = mkOption {
-          type = types.package;
-        };
-        squid.port = mkOption {
-          type = types.port;
+          default = name;
         };
         squid.proxy-port = mkOption {
           type = types.port;
         };
-        squid.unix-socket = mkOption {
-          type = types.strMatching "^/run/[^/]+/.*[^/]$";
-          default = "/run/squid/${cfg.squid-id}/${cfg.squid-id}.sock";
-        };
-        squid.readyUnit = mkOption {
-          type = types.singleLineStr;
-          default = "squid-readiness-check-${cfg.squid-id}.service";
+        squid-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.squid.${cfg.squid-id};
           readOnly = true;
         };
         sleep-on-idle-id = mkOption {
@@ -94,11 +98,9 @@ in {
           ephemeral = true;
           autoStart = false;
           privateUsers = "pick";
-          privateNetwork = true;
           extraFlags = [
             "--bind=${builtins.dirOf cfg.unix-socket}:${builtins.dirOf cfg.unix-socket}:rootidmap"
             "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
-            "--bind=${builtins.dirOf cfg.squid.unix-socket}:${builtins.dirOf cfg.squid.unix-socket}:rootidmap"
           ];
           config = {config, ...}: {
             imports = [
@@ -111,15 +113,6 @@ in {
                 inherit (cfg.in-container) serviceName;
               };
               proxy.ip-socket = cfg.unix-socket;
-            };
-            systemd.sockets.open-webui-squid-proxy = {
-              wantedBy = ["sockets.target"];
-              listenStreams = ["127.0.0.1:${toString cfg.squid.proxy-port}"];
-            };
-            systemd.services.open-webui-squid-proxy = {
-              requires = ["open-webui-squid-proxy.socket"];
-              after = ["open-webui-squid-proxy.socket"];
-              serviceConfig.ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${cfg.squid.unix-socket}";
             };
             assertions = [
               {
@@ -141,11 +134,6 @@ in {
                 enable = true;
                 inherit (cfg) package;
                 inherit (cfg.in-container) port;
-                environment = {
-                  HTTP_PROXY = "http://127.0.0.1:${toString cfg.squid.proxy-port}";
-                  HTTPS_PROXY = "http://127.0.0.1:${toString cfg.squid.proxy-port}";
-                  NO_PROXY = "localhost,127.0.0.1,::1";
-                };
               }
             ];
           };
@@ -153,21 +141,46 @@ in {
       })
       instances);
 
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.netns-id} = mkMerge [
+          cfg.modules.netns
+          {
+            enable = true;
+            public-egress.ipv4.enable = false;
+            public-egress.ipv6.enable = false;
+            set-network-namespace = {
+              systemd-services = [];
+              systemd-sockets = [];
+              oci-containers = [];
+              nixos-containers = [cfg.container.name];
+            };
+          }
+        ];
+      })
+      instances);
+
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.squid-id} = {
-          inherit (cfg.squid) package port;
-          egress-restriction.fqdns = [
-            "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
-            ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
-          ];
-        };
+        ${cfg.squid-id} = mkMerge [
+          cfg.modules.squid
+          {
+            enable = true;
+            clients.${name}.modules.systemd-socket-proxyd = {
+              inherit (cfg) netns-id sleep-on-idle-id;
+              proxy.port = cfg.squid.proxy-port;
+            };
+            egress-restriction.fqdns = [
+              "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
+              ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
+            ];
+          }
+        ];
       })
       instances);
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: {
         "container@${cfg.container.name}" = {
-          requires = [cfg.squid.readyUnit];
-          after = [cfg.squid.readyUnit];
+          requires = [cfg.squid-cfg.readyUnit];
+          after = [cfg.squid-cfg.readyUnit];
         };
       })
       instances);
