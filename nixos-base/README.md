@@ -23,9 +23,7 @@ For example, a shared Hermes Agent composition can be configured once and specia
 
 ```nix
 myOpt.users-and-groups = {
-  groups.common.modules.hermes-agent-compose = {
-    # Shared Hermes Agent composition options.
-  };
+  groups.common.modules.hermes-agent-compose = {};
   users.alice = {
     groups = ["common"];
     modules.hermes-agent-compose.sops = {
