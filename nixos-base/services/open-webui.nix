@@ -10,7 +10,9 @@ with lib; let
 in {
   options.myOpt.open-webui = mkOption {
     default = {};
-    type = types.attrsOf (types.submodule ({name, ...}: {
+    type = types.attrsOf (types.submodule ({name, config, ...}: let
+      cfg = config;
+    in {
       options = {
         enable = mkOption {
           type = types.bool;
@@ -24,12 +26,6 @@ in {
           type = types.singleLineStr;
           default = "open-webui-${name}";
         };
-        container.hostAddress = mkOption {
-          type = types.str;
-        };
-        container.localAddress = mkOption {
-          type = types.str;
-        };
         squid-id = mkOption {
           type = types.singleLineStr;
           default = "open-webui-${name}";
@@ -39,6 +35,18 @@ in {
         };
         squid.port = mkOption {
           type = types.port;
+        };
+        squid.proxy-port = mkOption {
+          type = types.port;
+        };
+        squid.unix-socket = mkOption {
+          type = types.strMatching "^/run/[^/]+/.*[^/]$";
+          default = "/run/squid/${cfg.squid-id}/${cfg.squid-id}.sock";
+        };
+        squid.readyUnit = mkOption {
+          type = types.singleLineStr;
+          default = "squid-readiness-check-${cfg.squid-id}.service";
+          readOnly = true;
         };
         sleep-on-idle-id = mkOption {
           type = types.nullOr types.singleLineStr;
@@ -87,10 +95,10 @@ in {
           autoStart = false;
           privateUsers = "pick";
           privateNetwork = true;
-          inherit (cfg.container) hostAddress localAddress;
           extraFlags = [
             "--bind=${builtins.dirOf cfg.unix-socket}:${builtins.dirOf cfg.unix-socket}:rootidmap"
             "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
+            "--bind=${builtins.dirOf cfg.squid.unix-socket}:${builtins.dirOf cfg.squid.unix-socket}:rootidmap"
           ];
           config = {config, ...}: {
             imports = [
@@ -103,6 +111,15 @@ in {
                 inherit (cfg.in-container) serviceName;
               };
               proxy.ip-socket = cfg.unix-socket;
+            };
+            systemd.sockets.open-webui-squid-proxy = {
+              wantedBy = ["sockets.target"];
+              listenStreams = ["127.0.0.1:${toString cfg.squid.proxy-port}"];
+            };
+            systemd.services.open-webui-squid-proxy = {
+              requires = ["open-webui-squid-proxy.socket"];
+              after = ["open-webui-squid-proxy.socket"];
+              serviceConfig.ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd ${cfg.squid.unix-socket}";
             };
             assertions = [
               {
@@ -125,8 +142,8 @@ in {
                 inherit (cfg) package;
                 inherit (cfg.in-container) port;
                 environment = {
-                  HTTP_PROXY = "http://${cfg.container.hostAddress}:${toString cfg.squid.port}";
-                  HTTPS_PROXY = "http://${cfg.container.hostAddress}:${toString cfg.squid.port}";
+                  HTTP_PROXY = "http://127.0.0.1:${toString cfg.squid.proxy-port}";
+                  HTTPS_PROXY = "http://127.0.0.1:${toString cfg.squid.proxy-port}";
                   NO_PROXY = "localhost,127.0.0.1,::1";
                 };
               }
@@ -139,7 +156,6 @@ in {
     myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.squid-id} = {
           inherit (cfg.squid) package port;
-          host = cfg.container.hostAddress;
           egress-restriction.fqdns = [
             "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
             ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
@@ -148,12 +164,10 @@ in {
       })
       instances);
 
-    networking.firewall.allowedTCPPorts = unique (map (cfg: cfg.squid.port) (attrValues instances));
-
     systemd.services = mkMerge (mapAttrsToList (name: cfg: {
         "container@${cfg.container.name}" = {
-          requires = ["squid-readiness-check-${cfg.squid-id}.service"];
-          after = ["squid-readiness-check-${cfg.squid-id}.service"];
+          requires = [cfg.squid.readyUnit];
+          after = [cfg.squid.readyUnit];
         };
       })
       instances);
