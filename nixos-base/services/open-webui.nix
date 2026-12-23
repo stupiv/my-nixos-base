@@ -93,6 +93,7 @@ in {
           ephemeral = true;
           autoStart = false;
           privateUsers = "pick";
+          privateNetwork = false;
           extraFlags = [
             "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
           ];
@@ -164,6 +165,7 @@ in {
     myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.sleep-on-idle-id} = {
           endpoints.default = {
+            readiness-check.path = "/ready";
             netns-id = cfg.netns-id;
             origin.ip-socket = "${cfg.in-container.host}:${toString cfg.in-container.port}";
             proxy.port = cfg.sleep-on-idle-proxy.port;
