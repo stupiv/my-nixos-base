@@ -6,7 +6,7 @@
 
 The active imports cover:
 
-- Administrative user creation and OpenSSH policy.
+- Administrative user creation, OpenSSH policy, and reusable user/group module configuration.
 - GRUB/EFI defaults, firmware, NetworkManager, IPv6, time and locale settings.
 - Nix flakes, trusted users and substituters; `nix-ld`; SOPS; and Podman pruning.
 - A dual-stack Podman default network (`172.25.0.0/16` and `fda4:8a96:3871::/64`, both randomly chosen outside the ranges `netns.nix` draws from) with DNS enabled, so rootful containers get an IPv6 route and resolve through the host resolver instead of falling back to IPv4-only public DNS. An assertion fails evaluation if `dnscrypt-proxy` listens on port 53 of a Podman gateway while Podman DNS is enabled.
@@ -14,6 +14,27 @@ The active imports cover:
 - Systemd shell checks, core-dump policy, VM variants and zram swap settings.
 
 Several defaults are opinionated. The timezone is `Asia/Ho_Chi_Minh`, the time locale is `en_DK.UTF-8`, zram is set to 400%, and `swapDevices` is forced to an empty list. Review these settings for each host, particularly when configuring another timezone, disk swap, or hibernation.
+
+## User and group module configuration
+
+`myOpt.users-and-groups` defines logical groups whose `modules.<module>` settings are inherited by their members. A user's own `modules.<module>` settings override inherited values, and `ids.<module>` supplies both `uid` and `gid` to that module's per-user instance. Generated instances are named after the user.
+
+For example, a shared Hermes Agent composition can be configured once and specialized per user:
+
+```nix
+myOpt.users-and-groups = {
+  groups.common.modules.hermes-agent-compose = {
+    # Shared Hermes Agent composition options.
+  };
+  users.alice = {
+    groups = ["common"];
+    modules.hermes-agent-compose.sops = {
+      envFile.key = "alice-hermes-env";
+    };
+    ids.hermes-agent-compose = 1001;
+  };
+};
+```
 
 ## Required host configuration
 
