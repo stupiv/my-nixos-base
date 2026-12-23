@@ -30,7 +30,7 @@ in {
           };
           ids = mkOption {
             default = {};
-            type = types.attrsOf types.anything;
+            type = types.attrsOf types.str;
           };
         };
       });
@@ -43,29 +43,37 @@ in {
         assertion = hasAttr group groups;
         message = "myOpt.users-and-groups.users.${username} references unknown group '${group}'.";
       }) user.groups
+      ++ map (module: {
+        assertion = hasAttr module user.ids;
+        message = "myOpt.users-and-groups.users.${username} configures module '${module}' without an instance ID.";
+      }) (unique (
+        concatMap (group:
+          if hasAttr group groups
+          then attrNames groups.${group}.modules
+          else []
+        ) user.groups
+        ++ attrNames user.modules
+      ))
     ) users);
 
-    myOpt = mkMerge (mapAttrsToList (username: user:
-      mkMerge (
-        map (group:
-          if hasAttr group groups
-          then mapAttrs (module: settings: {
-            ${module}.${username} = settings;
-          }) groups.${group}.modules
-          else {}
-        ) user.groups
-        ++ [
-          (mapAttrs (module: settings: {
-            ${module}.${username} = settings;
-          }) user.modules)
-          (mapAttrs (module: id: {
-            ${module}.${username} = {
-              uid = mkForce id;
-              gid = mkForce id;
-            };
-          }) user.ids)
-        ]
-      )
-    ) users);
+    myOpt = mkMerge (concatLists (mapAttrsToList (_: user:
+      concatMap (group:
+        if hasAttr group groups
+        then mapAttrsToList (module: settings:
+          if hasAttr module user.ids then {
+            ${module}.${user.ids.${module}} = settings;
+          } else {}
+        ) groups.${group}.modules
+        else []
+      ) user.groups
+      ++ mapAttrsToList (module: settings:
+        if hasAttr module user.ids then {
+          ${module}.${user.ids.${module}} = settings;
+        } else {}
+      ) user.modules
+      ++ mapAttrsToList (module: id: {
+        ${module}.${id} = {};
+      }) user.ids
+    ) users));
   };
 }
