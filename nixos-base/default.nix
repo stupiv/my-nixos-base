@@ -20,6 +20,7 @@
     ./podman.nix
     ./shellcheck.nix
     ./sops.nix
+    ./users-and-groups.nix
     ./specialisation.nix
     ./time.nix
     ./tmp.nix
