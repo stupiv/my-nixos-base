@@ -148,10 +148,7 @@ in {
       })
       instances);
 
-    networking.firewall.interfaces = mkMerge (mapAttrsToList (name: cfg: {
-        "ve-${cfg.container.name}".allowedTCPPorts = [cfg.squid.port];
-      })
-      instances);
+    networking.firewall.allowedTCPPorts = unique (map (cfg: cfg.squid.port) (attrValues instances));
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: {
         "container@${cfg.container.name}" = {
