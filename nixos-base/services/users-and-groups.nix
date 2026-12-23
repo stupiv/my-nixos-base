@@ -1,0 +1,85 @@
+{
+  config,
+  lib,
+  ...
+}:
+with lib; let
+  inherit (config.myOpt.users-and-groups) groups users;
+in {
+  options.myOpt.users-and-groups = {
+    groups = mkOption {
+      default = {};
+      type = types.attrsOf (types.submodule {
+        options.modules = mkOption {
+          default = {};
+          type = types.attrsOf types.anything;
+        };
+      });
+    };
+    users = mkOption {
+      default = {};
+      type = types.attrsOf (types.submodule {
+        options = {
+          groups = mkOption {
+            default = [];
+            type = types.listOf types.str;
+          };
+          modules = mkOption {
+            default = {};
+            type = types.attrsOf types.anything;
+          };
+          ids = mkOption {
+            default = {};
+            type = types.attrsOf types.str;
+          };
+        };
+      });
+    };
+  };
+
+  config = {
+    assertions = flatten (mapAttrsToList (username: user:
+      map (group: {
+        assertion = hasAttr group groups;
+        message = "myOpt.users-and-groups.users.${username} references unknown group '${group}'.";
+      }) user.groups
+      ++ map (module: {
+        assertion = hasAttr module user.ids;
+        message = "myOpt.users-and-groups.users.${username} configures module '${module}' without an instance ID.";
+      }) (unique (
+        concatMap (group:
+          if hasAttr group groups
+          then attrNames groups.${group}.modules
+          else []
+        ) user.groups
+        ++ attrNames user.modules
+      ))
+    ) users);
+
+    myOpt = mkMerge (
+      concatLists (mapAttrsToList (_: user:
+        concatMap (group:
+          if hasAttr group groups
+          then mapAttrsToList (module: configuration:
+            if hasAttr module user.ids then {
+              ${module}.${user.ids.${module}} = configuration;
+            } else {}
+          ) groups.${group}.modules
+          else []
+        ) user.groups
+      ) users)
+      ++ concatLists (mapAttrsToList (_: user:
+        mapAttrsToList (module: configuration:
+          if hasAttr module user.ids then {
+            ${module}.${user.ids.${module}} = configuration;
+          } else {}
+        ) user.modules
+      ) users)
+      ++ concatLists (mapAttrsToList (_: user:
+        mapAttrsToList (module: id: {
+          ${module}.${id} = {};
+        }) user.ids
+      ) users)
+    );
+  };
+}

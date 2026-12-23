@@ -3,6 +3,7 @@
     ./compose
     ./frappe-crm-note-field
     ./sleep-on-idle
+    ./users-and-groups.nix
     ./caddy.nix
     ./camofox-browser-oci.nix
     ./cloudflared.nix
