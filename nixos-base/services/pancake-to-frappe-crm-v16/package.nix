@@ -1,10 +1,12 @@
 {
+  aws-lc,
   bin,
   cacert,
   coreutils,
   fenix,
   lib,
   makeRustPlatform,
+  pkg-config,
   stdenv,
 }:
 let
@@ -32,6 +34,8 @@ rustPlatform.buildRustPackage {
     ];
   };
   cargoLock.lockFile = ./Cargo.lock;
+  buildInputs = [aws-lc];
+  nativeBuildInputs = [pkg-config];
   buildFeatures = [ bin ];
   cargoBuildFlags = [ "--bin" bin ];
   checkFeatures = [ bin ];
