@@ -56,24 +56,30 @@ in {
       ))
     ) users);
 
-    myOpt = mkMerge (concatLists (mapAttrsToList (_: user:
-      concatMap (group:
-        if hasAttr group groups
-        then mapAttrsToList (module: settings:
+    myOpt = mkMerge (
+      concatLists (mapAttrsToList (_: user:
+        concatMap (group:
+          if hasAttr group groups
+          then mapAttrsToList (module: configuration:
+            if hasAttr module user.ids then {
+              ${module}.${user.ids.${module}} = configuration;
+            } else {}
+          ) groups.${group}.modules
+          else []
+        ) user.groups
+      ) users)
+      ++ concatLists (mapAttrsToList (_: user:
+        mapAttrsToList (module: configuration:
           if hasAttr module user.ids then {
-            ${module}.${user.ids.${module}} = settings;
+            ${module}.${user.ids.${module}} = configuration;
           } else {}
-        ) groups.${group}.modules
-        else []
-      ) user.groups
-      ++ mapAttrsToList (module: settings:
-        if hasAttr module user.ids then {
-          ${module}.${user.ids.${module}} = settings;
-        } else {}
-      ) user.modules
-      ++ mapAttrsToList (module: id: {
-        ${module}.${id} = {};
-      }) user.ids
-    ) users));
+        ) user.modules
+      ) users)
+      ++ concatLists (mapAttrsToList (_: user:
+        mapAttrsToList (module: id: {
+          ${module}.${id} = {};
+        }) user.ids
+      ) users)
+    );
   };
 }
