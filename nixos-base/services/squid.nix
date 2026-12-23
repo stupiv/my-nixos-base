@@ -46,6 +46,10 @@ with lib; let
       ''
     else pkgs.writeText "squid-${name}.conf" text)
   instances;
+  clientServiceUnits = client:
+    client.set-env-vars.systemd-services
+    ++ map (name: outerCfg.virtualisation.oci-containers.containers.${name}.serviceName) client.set-env-vars.oci-containers
+    ++ map (name: "container@${name}") client.set-env-vars.nixos-containers;
 in {
   imports = [
     ./systemd-socket-proxyd.nix
@@ -332,6 +336,17 @@ in {
           mapAttrsToList (_: client:
             genAttrs client.set-env-vars.systemd-services (_: {
               inherit (client) environment;
+            }))
+          (filterAttrs (_: client: client.enable) cfg.clients)
+        ))
+        instances
+      ))
+      ++ (concatLists (
+        mapAttrsToList (_: cfg: (
+          mapAttrsToList (_: client:
+            genAttrs (clientServiceUnits client) (_: {
+              requires = [cfg.readyUnit];
+              after = [cfg.readyUnit];
             }))
           (filterAttrs (_: client: client.enable) cfg.clients)
         ))
