@@ -2,7 +2,8 @@
   inputs = {
     nixpkgs.follows = "nixpkgs-2605";
     nixpkgs-2605.url = "github:nixos/nixpkgs/7dcdd87373d72e7a2173e4db02e20d3d7f495cfd"; # See https://channels.nixos.org/nixos-26.05/git-revision
-    nixpkgs-2611.url = "github:nixos/nixpkgs/f4a03c008967841f2a0b3cb7c436fc6fc31671f6"; # See https://channels.nixos.org/nixos-unstable/git-revision
+    nixpkgs-2611.url = "github:nixos/nixpkgs/f4a03c008967841f2a0b3cb7c436fc6fc31671f6"; # See https://channels.nixos.org/nixos-26.11/git-revision
+    # nixpkgs-2705.url = "github:nixos/nixpkgs/..."; # See https://channels.nixos.org/nixos-unstable/git-revision
     hermes-agent = {
       url = "github:NousResearch/hermes-agent/v1.0.8"; # See https://github.com/NousResearch/hermes-agent/tags
       # No inputs.nixpkgs.follows for hermes-agent.cachix.org to work
@@ -10,10 +11,6 @@
     home-manager = {
       url = "github:nix-community/home-manager/release-26.05";
       inputs.nixpkgs.follows = "nixpkgs-2605";
-    };
-    home-manager-2611 = {
-      url = "github:nix-community/home-manager/master";
-      inputs.nixpkgs.follows = "nixpkgs-2611";
     };
 
     flake-parts = {
