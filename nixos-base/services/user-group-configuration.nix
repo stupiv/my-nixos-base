@@ -4,9 +4,9 @@
   ...
 }:
 with lib; let
-  inherit (config.myOpt.users-and-groups) groups users;
+  inherit (config.myOpt.user-group-configuration) groups users;
 in {
-  options.myOpt.users-and-groups = {
+  options.myOpt.user-group-configuration = {
     groups = mkOption {
       default = {};
       type = types.attrsOf (types.submodule {
@@ -41,11 +41,11 @@ in {
     assertions = flatten (mapAttrsToList (username: user:
       map (group: {
         assertion = hasAttr group groups;
-        message = "myOpt.users-and-groups.users.${username} references unknown group '${group}'.";
+        message = "myOpt.user-group-configuration.users.${username} references unknown group '${group}'.";
       }) user.groups
       ++ map (module: {
         assertion = hasAttr module user.ids;
-        message = "myOpt.users-and-groups.users.${username} configures module '${module}' without an instance ID.";
+        message = "myOpt.user-group-configuration.users.${username} configures module '${module}' without an instance ID.";
       }) (unique (
         concatMap (group:
           if hasAttr group groups
