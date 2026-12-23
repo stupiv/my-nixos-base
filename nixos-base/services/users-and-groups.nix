@@ -45,7 +45,7 @@ in {
       }) user.groups
     ) users);
 
-    myOpt = foldl' recursiveUpdate {} (mapAttrsToList (username: user:
+    myOpt = mkMerge (mapAttrsToList (username: user:
       listToAttrs (map (module:
         nameValuePair module {
           ${username} =
