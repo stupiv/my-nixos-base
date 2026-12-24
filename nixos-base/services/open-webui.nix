@@ -136,10 +136,7 @@ in {
                   enable = true;
                   inherit (cfg) package;
                   inherit (cfg.in-container) port;
-                  environment = mkMerge [
-                    (cfg.database or {})
-                    (cfg.sso or {})
-                  ];
+                  environment = (cfg.database or {}) // (cfg.sso or {});
                 }
               ];
             };
