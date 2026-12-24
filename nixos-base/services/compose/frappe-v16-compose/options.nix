@@ -120,6 +120,12 @@ in {
           readOnly = true;
           description = "Container names owned by this instance, used by sleep-on-idle to freeze and resume them.";
         };
+        readyUnit = mkOption {
+          type = types.singleLineStr;
+          default = "${name}-ready.service";
+          readOnly = true;
+          description = "Dedicated readiness unit that waits for all runtime containers to pass their health checks.";
+        };
         frappe = {
           readOnlyMode = mkOption {
             type = types.bool;

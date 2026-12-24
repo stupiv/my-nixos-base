@@ -133,7 +133,25 @@ in {
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
+        runtimeUnits = map (containerName: "${outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName}.service") [
+          cfg.frappe.backend.containerName
+          cfg.frappe.queue-long.containerName
+          cfg.frappe.queue-short.containerName
+          cfg.frappe.scheduler.containerName
+          cfg.frappe.websocket.containerName
+          cfg.frappe.frontend.containerName
+        ];
+        enabledApps = attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps);
       in {
+        ${removeSuffix ".service" cfg.readyUnit} = {
+          bindsTo = runtimeUnits;
+          after = runtimeUnits;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "${pkgs.coreutils}/bin/true";
+          };
+        };
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
           after = ["network-online.target"];
@@ -417,7 +435,7 @@ in {
               {
                 dependsOn = [cfg.frappe.migrate.containerName];
                 podman.sdnotify = "healthy";
-                extraOptions = health-check-options "${in-container-bench-dir}/env/bin/python /opt/healthcheck-backend.py ${escapeShellArgs [frappe-socket cfg.frappe.siteName in-container-sites-dir valkey-cache-socket valkey-queue-socket]}";
+                extraOptions = health-check-options "${in-container-bench-dir}/env/bin/python /opt/healthcheck-backend.py ${escapeShellArgs ([frappe-socket cfg.frappe.siteName in-container-sites-dir valkey-cache-socket valkey-queue-socket] ++ enabledApps)}";
                 volumes =
                   frappe-rw-state-volumes
                   ++ frappe-db-and-valkey-socket-volumes
