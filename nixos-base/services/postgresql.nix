@@ -5,6 +5,7 @@
   ...
 }:
 with lib; let
+  socketDirComponent = "([^/.][^/]*|\\.[^./][^/]*|\\.\\.[^/][^/]*)";
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.postgresql;
 in {
@@ -28,7 +29,9 @@ in {
           type = types.singleLineStr;
         };
         socketDir = mkOption {
-          type = types.strMatching "^/run/.+";
+          type = types.addCheck
+            (types.strMatching "^/run/(${socketDirComponent}/)*${socketDirComponent}$")
+            (value: !(hasInfix "\n" value));
           default = "/run/postgresql-${name}";
           readOnly = true;
           description = "Host-side runtime directory bind-mounted at /run/postgresql in the container.";
