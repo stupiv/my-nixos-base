@@ -7,10 +7,7 @@
 with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.open-webui;
-  envOptions = names: genAttrs names (_: mkOption {
-    type = types.nullOr types.str;
-    default = null;
-  });
+  envType = names: types.addCheck (types.attrsOf types.str) (vars: all (name: elem name names) (attrNames vars));
 in {
   options.myOpt.open-webui = mkOption {
     default = {};
@@ -38,8 +35,7 @@ in {
         };
         database = mkOption {
           default = {};
-          type = types.submodule {
-            options = envOptions [
+          type = envType [
               "DATABASE_URL"
               "DATABASE_MIGRATION_URL"
               "DATABASE_TYPE"
@@ -64,14 +60,12 @@ in {
               "DATABASE_SQLITE_PRAGMA_JOURNAL_SIZE_LIMIT"
               "DATABASE_USER_ACTIVE_STATUS_UPDATE_INTERVAL"
               "DATABASE_ENABLE_SESSION_SHARING"
-            ];
-          };
+          ];
           description = "Open WebUI database environment variables, using their upstream names.";
         };
         sso = mkOption {
           default = {};
-          type = types.submodule {
-            options = envOptions [
+          type = envType [
               "WEBUI_URL"
               "ENABLE_OAUTH"
               "ENABLE_OAUTH_SIGNUP"
@@ -171,8 +165,7 @@ in {
               "ENABLE_SCIM"
               "SCIM_TOKEN"
               "SCIM_AUTH_PROVIDER"
-            ];
-          };
+          ];
           description = "Open WebUI OAuth, OIDC, SAML, LDAP, trusted-header, and SCIM environment variables, using their upstream names.";
         };
         container.name = mkOption {
@@ -271,7 +264,7 @@ in {
                   enable = true;
                   inherit (cfg) package;
                   inherit (cfg.in-container) port;
-                  environment = filterAttrs (_: value: value != null) (cfg.database // cfg.sso);
+                  environment = cfg.database // cfg.sso;
                 }
               ];
             };
