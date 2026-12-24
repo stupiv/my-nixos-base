@@ -26,6 +26,11 @@ in {
         container.name = mkOption {
           type = types.singleLineStr;
         };
+        readyUnit = mkOption {
+          type = types.singleLineStr;
+          default = "container@${cfg.container.name}.service";
+          readOnly = true;
+        };
         stateDir = mkOption {
           type = types.singleLineStr;
         };
