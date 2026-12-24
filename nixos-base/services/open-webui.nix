@@ -82,97 +82,107 @@ in {
     }));
   };
 
-  config = mkIf (instances != {}) {
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
-        "d '${cfg.stateDir}' 0700 root root - -"
-      ])
-      instances);
+  config = mkIf (instances != {}) (mkMerge [
+    {
+      containers = mkMerge (mapAttrsToList (name: cfg: {
+          ${cfg.container.name} = {
+            privateUsers = mkForce "no";
+          };
+        })
+        instances);
+    } # See https://github.com/systemd/systemd/pull/41838
+    {
+      systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
+          "d '${cfg.stateDir}' 0700 root root - -"
+        ])
+        instances);
 
-    containers = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.container.name} = {
-          ephemeral = true;
-          autoStart = false;
-          privateUsers = "pick";
-          privateNetwork = false;
-          extraFlags = [
-            "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
+      containers = mkMerge (mapAttrsToList (name: cfg: {
+          ${cfg.container.name} = {
+            ephemeral = true;
+            autoStart = false;
+            privateUsers = "pick";
+            privateNetwork = false;
+            extraFlags = [
+              "--bind=${cfg.stateDir}:/var/lib/private/${cfg.in-container.StateDirectory}:rootidmap"
+            ];
+            config = {config, ...}: {
+              nixpkgs.pkgs = pkgs;
+              assertions = [
+                {
+                  assertion = config.systemd.services.${cfg.in-container.serviceName}.serviceConfig.DynamicUser == true;
+                  message = "the open-webui unit's DynamicUser must be true because stateDir is bind-mounted to /var/lib/private/${cfg.in-container.StateDirectory}";
+                }
+                {
+                  assertion = cfg.in-container.StateDirectory == config.systemd.services.${cfg.in-container.serviceName}.serviceConfig.StateDirectory;
+                  message = "myOpt.open-webui.${name}.in-container.StateDirectory must equal the open-webui unit's StateDirectory";
+                }
+                {
+                  assertion = config.services.open-webui.stateDir == "/var/lib/${cfg.in-container.StateDirectory}";
+                  message = "services.open-webui.stateDir must be /var/lib/${cfg.in-container.StateDirectory}";
+                }
+              ];
+              services.open-webui = mkMerge [
+                cfg.modules.services.open-webui
+                {
+                  enable = true;
+                  inherit (cfg) package;
+                  inherit (cfg.in-container) port;
+                }
+              ];
+            };
+          };
+        })
+        instances);
+
+      myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+          ${cfg.netns-id} = mkMerge [
+            cfg.modules.netns
+            {
+              enable = true;
+              public-egress.ipv4.enable = false;
+              public-egress.ipv6.enable = false;
+              set-network-namespace = {
+                systemd-services = [];
+                systemd-sockets = [];
+                oci-containers = [];
+                nixos-containers = [cfg.container.name];
+              };
+            }
           ];
-          config = {config, ...}: {
-            nixpkgs.pkgs = pkgs;
-            assertions = [
-              {
-                assertion = config.systemd.services.${cfg.in-container.serviceName}.serviceConfig.DynamicUser == true;
-                message = "the open-webui unit's DynamicUser must be true because stateDir is bind-mounted to /var/lib/private/${cfg.in-container.StateDirectory}";
-              }
-              {
-                assertion = cfg.in-container.StateDirectory == config.systemd.services.${cfg.in-container.serviceName}.serviceConfig.StateDirectory;
-                message = "myOpt.open-webui.${name}.in-container.StateDirectory must equal the open-webui unit's StateDirectory";
-              }
-              {
-                assertion = config.services.open-webui.stateDir == "/var/lib/${cfg.in-container.StateDirectory}";
-                message = "services.open-webui.stateDir must be /var/lib/${cfg.in-container.StateDirectory}";
-              }
-            ];
-            services.open-webui = mkMerge [
-              cfg.modules.services.open-webui
-              {
-                enable = true;
-                inherit (cfg) package;
-                inherit (cfg.in-container) port;
-              }
-            ];
-          };
-        };
-      })
-      instances);
+        })
+        instances);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.netns-id} = mkMerge [
-          cfg.modules.netns
-          {
-            enable = true;
-            public-egress.ipv4.enable = false;
-            public-egress.ipv6.enable = false;
-            set-network-namespace = {
-              systemd-services = [];
-              systemd-sockets = [];
-              oci-containers = [];
-              nixos-containers = [cfg.container.name];
+      myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
+          ${cfg.squid-id} = mkMerge [
+            cfg.modules.squid
+            {
+              enable = true;
+              clients.${name}.modules.systemd-socket-proxyd = {
+                inherit (cfg) netns-id sleep-on-idle-id;
+                proxy.port = cfg.squid.proxy-port;
+              };
+              egress-restriction.fqdns = [
+                "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
+                ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
+              ];
+            }
+          ];
+        })
+        instances);
+
+      myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
+          ${cfg.sleep-on-idle-id} = {
+            endpoints.default = {
+              readiness-check.path = "/ready";
+              netns-id = cfg.netns-id;
+              origin.ip-socket = "${cfg.in-container.host}:${toString cfg.in-container.port}";
+              proxy.port = cfg.sleep-on-idle-proxy.port;
             };
-          }
-        ];
-      })
-      instances);
-
-    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.squid-id} = mkMerge [
-          cfg.modules.squid
-          {
-            enable = true;
-            clients.${name}.modules.systemd-socket-proxyd = {
-              inherit (cfg) netns-id sleep-on-idle-id;
-              proxy.port = cfg.squid.proxy-port;
-            };
-            egress-restriction.fqdns = [
-              "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
-              ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
-            ];
-          }
-        ];
-      })
-      instances);
-
-    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: {
-        ${cfg.sleep-on-idle-id} = {
-          endpoints.default = {
-            readiness-check.path = "/ready";
-            netns-id = cfg.netns-id;
-            origin.ip-socket = "${cfg.in-container.host}:${toString cfg.in-container.port}";
-            proxy.port = cfg.sleep-on-idle-proxy.port;
+            set-cgroup-parent.nixos-containers = [cfg.container.name];
           };
-          set-cgroup-parent.nixos-containers = [cfg.container.name];
-        };
-      })
-      (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
-  };
+        })
+        (filterAttrs (name: cfg: cfg.sleep-on-idle-id != null) instances));
+    }
+  ]);
 }
