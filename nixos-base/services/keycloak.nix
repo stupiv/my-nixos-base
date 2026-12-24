@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
@@ -39,6 +40,20 @@ in {
         port = mkOption {
           type = types.port;
         };
+        readyServiceName = mkOption {
+          type = types.singleLineStr;
+          default = "keycloak-ready-${name}";
+        };
+        readyUnit = mkOption {
+          type = types.singleLineStr;
+          default = "${cfg.readyServiceName}.service";
+          readOnly = true;
+        };
+        readiness-check.timeout = mkOption {
+          type = types.ints.positive;
+          default = 15 * 60;
+          description = "Maximum time in seconds to wait for Keycloak initialization and database health.";
+        };
         package = mkOption {
           type = types.package;
         };
@@ -64,11 +79,60 @@ in {
   };
 
   config = mkIf (instances != {}) {
+    assertions = concatLists (mapAttrsToList (name: cfg: let
+        otherInstances = removeAttrs instances [name];
+      in [
+        {
+          assertion = all (otherCfg: cfg.readyServiceName != otherCfg.readyServiceName) (attrValues otherInstances);
+          message = "myOpt.keycloak.${name}.readyServiceName must be unique across Keycloak instances.";
+        }
+      ])
+      instances);
+
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: let
+        http-relative-path = cfg.modules.services.keycloak.settings.http-relative-path or "/";
+        health-path = "${removeSuffix "/" ("/" + removePrefix "/" http-relative-path)}/health/ready";
+        health-url = "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}${health-path}";
+      in {
+        ${cfg.readyServiceName} = {
+          bindsTo = ["container@${cfg.container.name}.service"];
+          after = ["container@${cfg.container.name}.service"];
+          path = [pkgs.coreutils pkgs.curl pkgs.jq];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            TimeoutStartSec = "${toString (cfg.readiness-check.timeout + 15)}s";
+          };
+          script = ''
+            set -euo pipefail
+            start=$SECONDS
+            response=""
+            while true; do
+              if response="$(curl --silent --connect-timeout 3 --max-time 10 --fail ${escapeShellArg health-url})" \
+                && jq --exit-status '
+                  .status == "UP"
+                  and all(.checks[]?; .status == "UP")
+                  and any(.checks[]?; .name == "Keycloak Initialized" and .status == "UP")
+                  and any(.checks[]?; ((.name // "") | ascii_downcase | contains("database")) and .status == "UP")
+                ' <<< "$response" >/dev/null 2>&1; then
+                echo "Keycloak initialization and database health checks are UP."
+                exit 0
+              fi
+              if (( SECONDS - start >= ${toString cfg.readiness-check.timeout} )); then
+                echo "Keycloak did not pass initialization and database health checks within ${toString cfg.readiness-check.timeout} seconds." >&2
+                echo "$response" >&2
+                exit 1
+              fi
+              sleep 5
+            done
+          '';
+        };
+      })
+      instances);
+
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
-          config = {config, ...} @ innerArgs: let
-            innerCfg = innerArgs.config;
-          in {
+          config = {config, ...} @ innerArgs: {
             services.keycloak = mkMerge [
               cfg.modules.services.keycloak
               {
@@ -87,6 +151,9 @@ in {
                   http-port = cfg.port;
                   http-enabled = mkDefault true;
                   proxy-headers = mkDefault "xforwarded";
+                  health-enabled = mkForce true;
+                  metrics-enabled = mkForce true;
+                  http-management-health-enabled = mkForce false;
                 };
               }
             ];
@@ -138,6 +205,7 @@ in {
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
           nixos-containers = [cfg.container.name];
+          systemd-services = [cfg.readyServiceName];
         };
       })
       (filterAttrs (name: cfg: cfg.netns-id != null) instances));
