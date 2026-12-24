@@ -17,7 +17,7 @@ in {
           modules = {
             sleep-on-idle = {
               endpoints.default = {
-                readiness-check.path = "/api/method/ping";
+                readyUnits = [cfg.readyUnit];
                 inherit (cfg) netns-id;
                 origin = {
                   host = "127.0.0.1";
