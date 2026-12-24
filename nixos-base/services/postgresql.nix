@@ -1,6 +1,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 with lib; let
@@ -26,9 +27,13 @@ in {
         container.name = mkOption {
           type = types.singleLineStr;
         };
+        readyServiceName = mkOption {
+          type = types.singleLineStr;
+          default = "postgresql-ready-${name}";
+        };
         readyUnit = mkOption {
           type = types.singleLineStr;
-          default = "container@${cfg.container.name}.service";
+          default = "${cfg.readyServiceName}.service";
           readOnly = true;
         };
         stateDir = mkOption {
@@ -58,6 +63,30 @@ in {
       ])
       instances);
 
+    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.readyServiceName} = {
+          requires = ["container@${cfg.container.name}.service"];
+          after = ["container@${cfg.container.name}.service"];
+          path = [pkgs.coreutils];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            TimeoutStartSec = "75s";
+          };
+          script = ''
+            start=$SECONDS
+            until ${cfg.package}/bin/pg_isready --quiet --timeout=1 --host=127.0.0.1 --port=${toString cfg.port}; do
+              if (( SECONDS - start >= 60 )); then
+                echo "PostgreSQL in container ${cfg.container.name} did not become ready on port ${toString cfg.port}." >&2
+                exit 1
+              fi
+              sleep 1
+            done
+          '';
+        };
+      })
+      instances);
+
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
           extraFlags = [
@@ -80,6 +109,7 @@ in {
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
+          systemd-services = [cfg.readyServiceName];
           nixos-containers = [cfg.container.name];
         };
       })
