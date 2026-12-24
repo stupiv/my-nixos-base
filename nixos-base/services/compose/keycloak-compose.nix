@@ -164,7 +164,7 @@ in {
                 fi
                 if (( SECONDS - start >= ${toString cfg.readiness-check.timeout} )); then
                   echo "Keycloak did not pass initialization and database health checks within ${toString cfg.readiness-check.timeout} seconds." >&2
-                  printf '%s\\n' "$response" >&2
+                  echo "$response" >&2
                   exit 1
                 fi
                 sleep 5
@@ -194,7 +194,7 @@ in {
             inherit (cfg) sleep-on-idle-id;
             modules.sleep-on-idle = {
               endpoints.default = {
-                readyUnits = [outerCfg.myOpt.keycloak.${cfg.keycloak-id}.readyUnit];
+                readyUnits = [cfg.readyUnit];
                 inherit (cfg) netns-id;
                 origin = {
                   inherit (outerCfg.myOpt.keycloak.${cfg.keycloak-id}) host port;
