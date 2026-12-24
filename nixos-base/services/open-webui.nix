@@ -7,6 +7,10 @@
 with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.open-webui;
+  envOptions = names: genAttrs names (_: mkOption {
+    type = types.nullOr types.str;
+    default = null;
+  });
 in {
   options.myOpt.open-webui = mkOption {
     default = {};
@@ -33,12 +37,127 @@ in {
           };
         };
         database = mkOption {
-          type = types.attrsOf types.str;
-          description = "Database environment variables passed to Open WebUI.";
+          default = {};
+          type = types.submodule {
+            options = envOptions [
+              "DATABASE_URL"
+              "DATABASE_MIGRATION_URL"
+              "DATABASE_TYPE"
+              "DATABASE_USER"
+              "DATABASE_PASSWORD"
+              "DATABASE_HOST"
+              "DATABASE_PORT"
+              "DATABASE_NAME"
+              "DATABASE_ENABLE_IAM_TOKEN_AUTH"
+              "DATABASE_SCHEMA"
+            ];
+          };
+          description = "Open WebUI database environment variables, using their upstream names.";
         };
         sso = mkOption {
-          type = types.attrsOf types.str;
-          description = "SSO environment variables passed to Open WebUI.";
+          default = {};
+          type = types.submodule {
+            options = envOptions [
+              "WEBUI_URL"
+              "ENABLE_OAUTH"
+              "ENABLE_OAUTH_SIGNUP"
+              "OAUTH_AUTO_REDIRECT"
+              "ENABLE_OAUTH_PERSISTENT_CONFIG"
+              "OAUTH_SUB_CLAIM"
+              "OAUTH_MERGE_ACCOUNTS_BY_EMAIL"
+              "OAUTH_UPDATE_PICTURE_ON_LOGIN"
+              "OAUTH_UPDATE_NAME_ON_LOGIN"
+              "OAUTH_UPDATE_EMAIL_ON_LOGIN"
+              "ENABLE_OAUTH_EMAIL_FALLBACK"
+              "ENABLE_OAUTH_ID_TOKEN_COOKIE"
+              "ENABLE_OAUTH_TOKEN_EXCHANGE"
+              "OAUTH_TOKEN_EXCHANGE_RATE_LIMIT"
+              "OAUTH_TOKEN_EXCHANGE_RATE_LIMIT_WINDOW"
+              "OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS"
+              "ENABLE_OAUTH_BACKCHANNEL_LOGOUT"
+              "OAUTH_CLIENT_INFO_ENCRYPTION_KEY"
+              "OAUTH_SESSION_TOKEN_ENCRYPTION_KEY"
+              "OAUTH_MAX_SESSIONS_PER_USER"
+              "OAUTH_REFRESH_TOKEN_INCLUDE_SCOPE"
+              "OAUTH_TIMEOUT"
+              "OAUTH_ACCESS_TOKEN_REQUEST_INCLUDE_CLIENT_ID"
+              "OAUTH_AUTHORIZE_PARAMS"
+              "OAUTH_CLIENT_ID"
+              "OAUTH_CLIENT_SECRET"
+              "OPENID_PROVIDER_URL"
+              "OPENID_END_SESSION_ENDPOINT"
+              "OPENID_REDIRECT_URI"
+              "OAUTH_SCOPES"
+              "OAUTH_TOKEN_ENDPOINT_AUTH_METHOD"
+              "OAUTH_CODE_CHALLENGE_METHOD"
+              "OAUTH_USERNAME_CLAIM"
+              "OAUTH_EMAIL_CLAIM"
+              "OAUTH_PICTURE_CLAIM"
+              "OAUTH_GROUPS_CLAIM"
+              "ENABLE_OAUTH_ROLE_MANAGEMENT"
+              "ENABLE_OAUTH_GROUP_MANAGEMENT"
+              "ENABLE_OAUTH_GROUP_CREATION"
+              "OAUTH_GROUP_DEFAULT_SHARE"
+              "OAUTH_BLOCKED_GROUPS"
+              "OAUTH_ALLOWED_ROLES"
+              "OAUTH_ADMIN_ROLES"
+              "OAUTH_ROLES_SEPARATOR"
+              "OAUTH_GROUPS_SEPARATOR"
+              "OAUTH_ALLOWED_DOMAINS"
+              "OAUTH_AUDIENCE"
+              "GOOGLE_CLIENT_ID"
+              "GOOGLE_CLIENT_SECRET"
+              "GOOGLE_OAUTH_SCOPE"
+              "GOOGLE_REDIRECT_URI"
+              "GOOGLE_OAUTH_AUTHORIZE_PARAMS"
+              "MICROSOFT_CLIENT_ID"
+              "MICROSOFT_CLIENT_SECRET"
+              "MICROSOFT_CLIENT_TENANT_ID"
+              "MICROSOFT_OAUTH_SCOPE"
+              "MICROSOFT_REDIRECT_URI"
+              "MICROSOFT_CLIENT_LOGIN_BASE_URL"
+              "MICROSOFT_CLIENT_PICTURE_URL"
+              "GITHUB_CLIENT_ID"
+              "GITHUB_CLIENT_SECRET"
+              "GITHUB_CLIENT_SCOPE"
+              "GITHUB_CLIENT_REDIRECT_URI"
+              "FEISHU_CLIENT_ID"
+              "FEISHU_CLIENT_SECRET"
+              "FEISHU_OAUTH_SCOPE"
+              "FEISHU_REDIRECT_URI"
+              "SAML_IDP_METADATA_URL"
+              "SAML_SP_ENTITY_ID"
+              "SAML_SP_CERT"
+              "SAML_SP_PRIVATE_KEY"
+              "SAML_PROVIDER_NAME"
+              "ENABLE_LDAP"
+              "LDAP_SERVER_LABEL"
+              "LDAP_SERVER_HOST"
+              "LDAP_SERVER_PORT"
+              "LDAP_ATTRIBUTE_FOR_MAIL"
+              "LDAP_DEFAULT_EMAIL_DOMAIN"
+              "LDAP_ATTRIBUTE_FOR_USERNAME"
+              "LDAP_APP_DN"
+              "LDAP_APP_PASSWORD"
+              "LDAP_SEARCH_BASE"
+              "LDAP_SEARCH_FILTER"
+              "LDAP_USE_TLS"
+              "LDAP_CA_CERT_FILE"
+              "LDAP_VALIDATE_CERT"
+              "LDAP_CIPHERS"
+              "ENABLE_LDAP_GROUP_MANAGEMENT"
+              "ENABLE_LDAP_GROUP_CREATION"
+              "LDAP_ATTRIBUTE_FOR_GROUPS"
+              "WEBUI_AUTH_TRUSTED_EMAIL_HEADER"
+              "WEBUI_AUTH_TRUSTED_NAME_HEADER"
+              "WEBUI_AUTH_TRUSTED_GROUPS_HEADER"
+              "WEBUI_AUTH_TRUSTED_ROLE_HEADER"
+              "ENABLE_SCIM"
+              "SCIM_TOKEN"
+              "SCIM_AUTH_PROVIDER"
+            ];
+          };
+          description = "Open WebUI OAuth, OIDC, SAML, LDAP, trusted-header, and SCIM environment variables, using their upstream names.";
         };
         container.name = mkOption {
           type = types.singleLineStr;
@@ -136,7 +255,7 @@ in {
                   enable = true;
                   inherit (cfg) package;
                   inherit (cfg.in-container) port;
-                  environment = (cfg.database or {}) // (cfg.sso or {});
+                  environment = filterAttrs (_: value: value != null) (cfg.database // cfg.sso);
                 }
               ];
             };
