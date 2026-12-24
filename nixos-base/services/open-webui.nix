@@ -151,6 +151,7 @@ in {
               "LDAP_APP_PASSWORD"
               "LDAP_SEARCH_BASE"
               "LDAP_SEARCH_FILTER"
+              "LDAP_SEARCH_FILTERS"
               "LDAP_USE_TLS"
               "LDAP_CA_CERT_FILE"
               "LDAP_VALIDATE_CERT"
@@ -163,6 +164,7 @@ in {
               "WEBUI_AUTH_TRUSTED_GROUPS_HEADER"
               "WEBUI_AUTH_TRUSTED_ROLE_HEADER"
               "ENABLE_SCIM"
+              "SCIM_ENABLED"
               "SCIM_TOKEN"
               "SCIM_AUTH_PROVIDER"
           ];
