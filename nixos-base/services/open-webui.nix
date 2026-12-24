@@ -32,6 +32,14 @@ in {
             type = types.anything;
           };
         };
+        database = mkOption {
+          type = types.attrsOf types.str;
+          description = "Database environment variables passed to Open WebUI.";
+        };
+        sso = mkOption {
+          type = types.attrsOf types.str;
+          description = "SSO environment variables passed to Open WebUI.";
+        };
         container.name = mkOption {
           type = types.singleLineStr;
           default = "open-webui-${name}";
@@ -128,6 +136,10 @@ in {
                   enable = true;
                   inherit (cfg) package;
                   inherit (cfg.in-container) port;
+                  environment = mkMerge [
+                    (cfg.database or {})
+                    (cfg.sso or {})
+                  ];
                 }
               ];
             };
