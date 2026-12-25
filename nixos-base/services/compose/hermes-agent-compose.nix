@@ -20,9 +20,11 @@ in {
         modules = {
           sleep-on-idle = mkOption {
             type = types.anything;
+            default = {};
           };
           hermes-agent = mkOption {
             type = types.anything;
+            default = {};
           };
         };
         container.name = mkOption {
