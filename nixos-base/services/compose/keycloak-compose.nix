@@ -117,6 +117,7 @@ in {
           ${cfg.netns-id} = {
             enable = true;
             set-network-namespace = {
+              systemd-services = [];
               oci-containers = [];
               nixos-containers = [cfg.container.name];
             };
