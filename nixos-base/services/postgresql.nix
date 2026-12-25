@@ -28,7 +28,7 @@ in {
           type = types.singleLineStr;
         };
         socketDir = mkOption {
-          type = types.singleLineStr;
+          type = types.strMatching "^/run/.*[^/]$";
           default = "/run/postgresql-${name}";
           readOnly = true;
           description = "Host-side runtime directory bind-mounted at /run/postgresql in the container.";
