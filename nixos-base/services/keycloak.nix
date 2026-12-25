@@ -94,7 +94,7 @@ in {
             start=$SECONDS
             response=""
             while true; do
-              if response="$(curl --silent --connect-timeout 3 --max-time 10 --fail ${escapeShellArg ("http://" + pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}" + removeSuffix "/" ("/" + removePrefix "/" (cfg.modules.services.keycloak.settings.http-relative-path or "/")) + "/health/ready")})" \
+              if response="$(curl --silent --connect-timeout 3 --max-time 10 --fail ${escapeShellArg ("http://" + pkgs.myLib.bracketIpv6 "${cfg.modules.services.keycloak.settings.http-management-host or "127.0.0.1"}:${toString (cfg.modules.services.keycloak.settings.http-management-port or 9000)}" + removeSuffix "/" ("/" + removePrefix "/" (cfg.modules.services.keycloak.settings.http-management-relative-path or (cfg.modules.services.keycloak.settings.http-relative-path or "/"))) + "/health/ready")})" \
                 && jq --exit-status '
                   .status == "UP"
                   and all(.checks[]?; .status == "UP")
@@ -118,9 +118,25 @@ in {
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
-          config = {config, ...} @ innerArgs: let
-            innerCfg = innerArgs.config;
-          in {
+          config = {config, ...}: {
+            assertions = [
+              {
+                assertion = config.services.keycloak.settings.health-enabled;
+                message = "myOpt.keycloak.${name} requires Keycloak health checks to be enabled.";
+              }
+              {
+                assertion = config.services.keycloak.settings.metrics-enabled;
+                message = "myOpt.keycloak.${name} requires Keycloak metrics to be enabled for the database health check.";
+              }
+              {
+                assertion = config.services.keycloak.settings.http-management-health-enabled;
+                message = "myOpt.keycloak.${name} requires health checks to remain on the management interface.";
+              }
+              {
+                assertion = builtins.elem config.services.keycloak.settings.http-management-host ["127.0.0.1" "::1" "localhost"];
+                message = "myOpt.keycloak.${name} requires the Keycloak management interface to bind to loopback.";
+              }
+            ];
             services.keycloak = mkMerge [
               cfg.modules.services.keycloak
               {
@@ -139,9 +155,10 @@ in {
                   http-port = cfg.port;
                   http-enabled = mkDefault true;
                   proxy-headers = mkDefault "xforwarded";
-                  health-enabled = mkForce true;
-                  metrics-enabled = mkForce true;
-                  http-management-health-enabled = mkForce false;
+                  health-enabled = mkDefault true;
+                  metrics-enabled = mkDefault true;
+                  http-management-health-enabled = mkDefault true;
+                  http-management-host = mkDefault "127.0.0.1";
                 };
               }
             ];
