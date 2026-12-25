@@ -92,7 +92,6 @@ in {
       let
         openWebuiCfg = cfg.modules.open-webui;
         openWebuiServiceCfg = openWebuiCfg.modules.services.open-webui or {};
-        openWebuiSystemdServiceCfg = openWebuiCfg.modules.services.systemd.services.open-webui or {};
         databaseUrl = "postgresql+psycopg://open-webui@/open-webui?host=/run/postgresql";
       in
         nameValuePair cfg.open-webui-id (recursiveUpdate openWebuiCfg {
@@ -104,10 +103,6 @@ in {
               DATABASE_URL = databaseUrl;
               DATABASE_MIGRATION_URL = databaseUrl;
             };
-          };
-          modules.services.systemd.services.open-webui = recursiveUpdate openWebuiSystemdServiceCfg {
-            requires = unique ((openWebuiSystemdServiceCfg.requires or []) ++ ["postgresql-setup.service"]);
-            after = unique ((openWebuiSystemdServiceCfg.after or []) ++ ["postgresql-setup.service"]);
           };
         })
     ) instances;
@@ -148,6 +143,13 @@ in {
             unique ((defaultEndpoint.readyUnits or []) ++ [cfg.postgresql-cfg.readyUnit]);
         })
     ) instances;
+
+    containers = mkMerge (mapAttrsToList (name: cfg: {
+      ${cfg.container.name}.config.systemd.services.open-webui = {
+        requires = ["postgresql-setup.service"];
+        after = ["postgresql-setup.service"];
+      };
+    }) instances);
 
     systemd.services = mkMerge (mapAttrsToList (name: cfg: {
       ${removeSuffix ".service" cfg.readyUnit} = {
