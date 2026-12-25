@@ -119,24 +119,7 @@ in {
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
           config = {config, ...}: {
-            assertions = [
-              {
-                assertion = config.services.keycloak.settings.health-enabled;
-                message = "myOpt.keycloak.${name} requires Keycloak health checks to be enabled.";
-              }
-              {
-                assertion = config.services.keycloak.settings.metrics-enabled;
-                message = "myOpt.keycloak.${name} requires Keycloak metrics to be enabled for the database health check.";
-              }
-              {
-                assertion = config.services.keycloak.settings.http-management-health-enabled;
-                message = "myOpt.keycloak.${name} requires health checks to remain on the management interface.";
-              }
-              {
-                assertion = builtins.elem config.services.keycloak.settings.http-management-host ["127.0.0.1" "::1" "localhost"];
-                message = "myOpt.keycloak.${name} requires the Keycloak management interface to bind to loopback.";
-              }
-            ];
+            imports = [./keycloak-assertions.nix];
             services.keycloak = mkMerge [
               cfg.modules.services.keycloak
               {
@@ -159,6 +142,7 @@ in {
                   metrics-enabled = mkDefault true;
                   http-management-health-enabled = mkDefault true;
                   http-management-host = mkDefault "127.0.0.1";
+                  http-management-scheme = mkDefault "http";
                 };
               }
             ];
