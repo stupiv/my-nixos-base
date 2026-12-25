@@ -133,25 +133,7 @@ in {
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
-        runtimeUnits = map (containerName: "${outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName}.service") [
-          cfg.frappe.backend.containerName
-          cfg.frappe.queue-long.containerName
-          cfg.frappe.queue-short.containerName
-          cfg.frappe.scheduler.containerName
-          cfg.frappe.websocket.containerName
-          cfg.frappe.frontend.containerName
-        ];
-        enabledApps = attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps);
       in {
-        ${removeSuffix ".service" cfg.readyUnit} = {
-          bindsTo = runtimeUnits;
-          after = runtimeUnits;
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = "${pkgs.coreutils}/bin/true";
-          };
-        };
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
           after = ["network-online.target"];
@@ -284,6 +266,7 @@ in {
           mariadb-socket = "${in-container-mariadb-socket-folder}/${builtins.baseNameOf cfg.mariadb-cfg.socket-path}";
           valkey-cache-socket = "${in-container-valkey-cache-socket-folder}/${builtins.baseNameOf cfg.valkey.cache.socket-path}";
           valkey-queue-socket = "${in-container-valkey-queue-socket-folder}/${builtins.baseNameOf cfg.valkey.queue.socket-path}";
+          enabledApps = attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps);
           redis-health-check = socket: "${in-container-bench-dir}/env/bin/python /opt/healthcheck-redis.py ${escapeShellArg socket}";
           healthcheck-redis-volume = "${./healthcheck-redis.py}:/opt/healthcheck-redis.py:ro";
           frappe-base =
@@ -402,7 +385,7 @@ in {
                 environment =
                   {
                     SITE = cfg.frappe.siteName;
-                    APPS = concatStringsSep " " (attrNames (filterAttrs (_: appCfg: appCfg.enable) cfg.frappe.apps));
+                    APPS = concatStringsSep " " enabledApps;
                     MARIADB_SOCKET = mariadb-socket;
                     VALKEY_CACHE_SOCKET = valkey-cache-socket;
                     VALKEY_QUEUE_SOCKET = valkey-queue-socket;
