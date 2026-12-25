@@ -40,13 +40,9 @@ in {
         port = mkOption {
           type = types.port;
         };
-        readyServiceName = mkOption {
-          type = types.singleLineStr;
-          default = "keycloak-ready-${name}";
-        };
         readyUnit = mkOption {
           type = types.singleLineStr;
-          default = "${cfg.readyServiceName}.service";
+          default = "keycloak-ready-${name}.service";
           readOnly = true;
         };
         readiness-check.timeout = mkOption {
@@ -79,22 +75,13 @@ in {
   };
 
   config = mkIf (instances != {}) {
-    assertions = concatLists (mapAttrsToList (name: cfg: let
-        otherInstances = removeAttrs instances [name];
-      in [
-        {
-          assertion = all (otherCfg: cfg.readyServiceName != otherCfg.readyServiceName) (attrValues otherInstances);
-          message = "myOpt.keycloak.${name}.readyServiceName must be unique across Keycloak instances.";
-        }
-      ])
-      instances);
-
     systemd.services = mkMerge (mapAttrsToList (name: cfg: let
+        readyServiceName = "keycloak-ready-${name}";
         http-relative-path = cfg.modules.services.keycloak.settings.http-relative-path or "/";
         health-path = "${removeSuffix "/" ("/" + removePrefix "/" http-relative-path)}/health/ready";
         health-url = "http://${pkgs.myLib.bracketIpv6 "${cfg.host}:${toString cfg.port}"}${health-path}";
       in {
-        ${cfg.readyServiceName} = {
+        ${readyServiceName} = {
           bindsTo = ["container@${cfg.container.name}.service"];
           after = ["container@${cfg.container.name}.service"];
           path = [pkgs.coreutils pkgs.curl pkgs.jq];
@@ -132,7 +119,9 @@ in {
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = {
-          config = {config, ...} @ innerArgs: {
+          config = {config, ...} @ innerArgs: let
+            innerCfg = innerArgs.config;
+          in {
             services.keycloak = mkMerge [
               cfg.modules.services.keycloak
               {
@@ -205,7 +194,7 @@ in {
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
           nixos-containers = [cfg.container.name];
-          systemd-services = [cfg.readyServiceName];
+          systemd-services = ["keycloak-ready-${name}"];
         };
       })
       (filterAttrs (name: cfg: cfg.netns-id != null) instances));
