@@ -6,5 +6,6 @@
     ./hermes-agent-compose.nix
     ./keycloak-compose.nix
     ./n8n-oci-compose.nix
+    ./open-webui.nix
   ];
 }
