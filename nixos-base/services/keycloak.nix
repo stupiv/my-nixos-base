@@ -79,7 +79,7 @@ in {
   };
 
   config = mkIf (instances != {}) {
-    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
+    systemd.services = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.readyServiceName} = {
           bindsTo = ["container@${cfg.container.name}.service"];
           after = ["container@${cfg.container.name}.service"];
@@ -190,7 +190,7 @@ in {
       })
       instances);
 
-    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+    myOpt.netns = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.netns-id}.set-network-namespace = {
           nixos-containers = [cfg.container.name];
           systemd-services = [cfg.readyServiceName];
