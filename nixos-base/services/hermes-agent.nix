@@ -26,24 +26,57 @@ in {
         };
         modules = {
           services.hermes-agent = mkOption {
+            type = types.anything;
             default = {};
-            type = types.submodule ({...}: {
-              freeformType = types.anything;
-              options = {
-                package = mkOption {
-                  type = types.package;
-                  default = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.default;
-                };
-              };
-            });
           };
           containers = mkOption {
-            default = {};
             type = types.anything;
+            default = {};
           };
+          camofox-browser-oci = mkOption {
+            type = types.anything;
+            default = {};
+          };
+        };
+        sleep-on-idle-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+        };
+        netns-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+        };
+        camofox-browser-oci-id = mkOption {
+          type = types.nullOr types.singleLineStr;
+        };
+        camofox-browser-oci-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.myOpt.camofox-browser-oci.${cfg.camofox-browser-oci-id};
+          readOnly = true;
         };
         container.name = mkOption {
           type = types.singleLineStr;
+        };
+        tools = {
+          slides.enable = mkOption {
+            type = types.bool;
+            default = true;
+          };
+          camofox = {
+            enable = mkOption {
+              type = types.bool;
+              default = cfg.camofox-browser-oci-id != null;
+              readOnly = true;
+            };
+          };
+          cdp = {
+            enable = mkOption {
+              type = types.bool;
+              default = cfg.tools.cdp.package != null;
+            };
+            package = mkOption {
+              type = types.nullOr types.package;
+              default = null;
+            };
+          };
         };
         hermes-agent-cfg = mkOption {
           type = types.anything;
@@ -69,25 +102,6 @@ in {
         stateDir = mkOption {
           type = types.singleLineStr;
         };
-        sleep-on-idle-id = mkOption {
-          type = types.nullOr types.singleLineStr;
-        };
-        netns-id = mkOption {
-          type = types.nullOr types.singleLineStr;
-        };
-        camofox-browser-oci-id = mkOption {
-          type = types.nullOr types.singleLineStr;
-        };
-        camofox-browser-oci-cfg = mkOption {
-          type = types.anything;
-          default = outerCfg.myOpt.camofox-browser-oci.${cfg.camofox-browser-oci-id};
-          readOnly = true;
-        };
-        camofox-browser.enable = mkOption {
-          type = types.bool;
-          default = cfg.camofox-browser-oci-id != null;
-          readOnly = true;
-        };
         sops.envFile = {
           key = mkOption {
             type = types.singleLineStr;
@@ -99,16 +113,6 @@ in {
             type = types.strMatching "^/run/.*[^/]$";
             default = outerCfg.sops.secrets.${cfg.sops.envFile.key}.path;
             readOnly = true;
-          };
-        };
-        cdp = {
-          enable = mkOption {
-            type = types.bool;
-            default = cfg.cdp.package != null;
-          };
-          package = mkOption {
-            type = types.nullOr types.package;
-            default = null;
           };
         };
       };
@@ -147,7 +151,9 @@ in {
               "--bind=${cfg.stateDir}:${cfg.stateDir}:idmap"
               "--bind-ro=${cfg.sops.envFile.path}:${cfg.sops.envFile.path}:rootidmap"
             ];
-            config = {...}: {
+            config = {config, ...} @ containerArgs: let
+              containerCfg = containerArgs.config;
+            in {
               imports = [
                 inputs.hermes-agent.nixosModules.default
               ];
@@ -159,7 +165,7 @@ in {
               users.groups.${cfg.hermes-agent-cfg.group}.gid = cfg.gid;
               services.hermes-agent = mkMerge [
                 cfg.modules.services.hermes-agent
-                (optionalAttrs (cfg.camofox-browser.enable) {
+                (optionalAttrs (cfg.tools.camofox.enable) {
                   settings = {
                     browser.cloud_provider = "camofox";
                     plugins.enabled = ["camofox"];
@@ -171,7 +177,7 @@ in {
                     CAMOFOX_URL = cfg.camofox-browser-oci-cfg.url;
                   };
                 })
-                (optionalAttrs (cfg.cdp.enable) {
+                (optionalAttrs (cfg.tools.cdp.enable) {
                   settings = {
                     browser.cloud_provider = "local";
                     browser.cdp_url = "";
@@ -181,10 +187,20 @@ in {
                     browser.engine = "";
                   };
                 })
+                (optionalAttrs (cfg.tools.slides.enable) {
+                  settings = {
+                    extraPackages = [
+                      pkgs.libreoffice
+                    ];
+                    extraDependencyGroups = [
+                      "documents"
+                    ];
+                  };
+                })
                 {
                   enable = true;
                   inherit (cfg) stateDir;
-                  package = mkDefault cfg.modules.services.hermes-agent.package;
+                  package = inputs.hermes-agent.packages.${pkgs.stdenv.hostPlatform.system}.default;
                   environmentFiles = [cfg.sops.envFile.path];
                   backend = {
                     inherit (cfg.modules.services.hermes-agent.backend) port;
@@ -206,6 +222,14 @@ in {
         ];
       })
       instances);
+
+    myOpt.camofox-browser-oci = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.camofox-browser-oci-id} = mkMerge [
+          cfg.modules.camofox-browser-oci
+          {}
+        ];
+      })
+      (filterAttrs (name: cfg: cfg.camofox-browser-oci-id != null) instances));
 
     myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.netns-id} = {
