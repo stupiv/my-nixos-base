@@ -60,22 +60,6 @@ in {
           type = types.singleLineStr;
           default = name;
         };
-        postgresql-cfg = mkOption {
-          type = types.anything;
-          default = outerCfg.myOpt.postgresql.${cfg.postgresql-id};
-          readOnly = true;
-        };
-        sleep-on-idle-cfg = mkOption {
-          type = types.anything;
-          default = outerCfg.myOpt.sleep-on-idle.${cfg.sleep-on-idle-id};
-          readOnly = true;
-        };
-        readyUnit = mkOption {
-          type = types.singleLineStr;
-          default = "${cfg.sleep-on-idle-cfg.endpoints.default.readiness-check.name}.service";
-          readOnly = true;
-          description = "Readiness unit that waits for PostgreSQL and checks Open WebUI's /ready endpoint.";
-        };
       };
     }));
   };
@@ -88,73 +72,55 @@ in {
       }
     ]) instances);
 
-    myOpt.open-webui = mapAttrs' (name: cfg:
-      let
-        openWebuiCfg = cfg.modules.open-webui;
-        openWebuiServiceCfg = openWebuiCfg.modules.services.open-webui or {};
-        databaseUrl = "postgresql+psycopg://open-webui@/open-webui?host=/run/postgresql";
-      in
-        nameValuePair cfg.open-webui-id (recursiveUpdate openWebuiCfg {
-          enable = true;
-          container.name = cfg.container.name;
-          inherit (cfg) netns-id sleep-on-idle-id;
-          modules.services.open-webui = recursiveUpdate openWebuiServiceCfg {
-            environment = (openWebuiServiceCfg.environment or {}) // {
-              DATABASE_URL = databaseUrl;
-              DATABASE_MIGRATION_URL = databaseUrl;
-            };
-          };
-        })
-    ) instances;
-
-    myOpt.postgresql = mapAttrs' (name: cfg:
-      let
-        postgresqlCfg = cfg.modules.postgresql;
-        postgresqlServiceCfg = postgresqlCfg.modules.services.postgresql or {};
-        ensureUsers = postgresqlServiceCfg.ensureUsers or [];
-        openWebuiUser = (foldl' (user: candidate:
-          if candidate.name == "open-webui" then user // candidate else user
-        ) {name = "open-webui";} ensureUsers) // {
-          ensureDBOwnership = true;
+    myOpt.open-webui = mkMerge (mapAttrsToList (name: cfg: {
+      ${cfg.open-webui-id} = recursiveUpdate cfg.modules.open-webui {
+        enable = true;
+        container.name = cfg.container.name;
+        inherit (cfg) netns-id sleep-on-idle-id;
+        modules.services.open-webui.environment = {
+          DATABASE_URL = "postgresql+psycopg://open-webui@/open-webui?host=/run/postgresql";
+          DATABASE_MIGRATION_URL = "postgresql+psycopg://open-webui@/open-webui?host=/run/postgresql";
         };
-      in
-        nameValuePair cfg.postgresql-id (recursiveUpdate postgresqlCfg {
-          enable = true;
-          container.name = cfg.container.name;
-          netns-id = null;
-          sleep-on-idle-id = null;
-          modules.services.postgresql = recursiveUpdate postgresqlServiceCfg {
-            ensureDatabases = unique ((postgresqlServiceCfg.ensureDatabases or []) ++ ["open-webui"]);
-            ensureUsers = filter (user: user.name != "open-webui") ensureUsers ++ [openWebuiUser];
-          };
-        })
-    ) instances;
+      };
+    }) instances);
 
-    myOpt.proxy-compose = mapAttrs' (name: cfg:
-      let
-        proxyComposeCfg = cfg.modules.proxy-compose;
-        sleepOnIdleCfg = proxyComposeCfg.modules.sleep-on-idle or {};
-        defaultEndpoint = sleepOnIdleCfg.endpoints.default or {};
-      in
-        nameValuePair cfg.proxy-compose-id (recursiveUpdate proxyComposeCfg {
-          enable = true;
-          sleep-on-idle-id = cfg.sleep-on-idle-id;
-          modules.sleep-on-idle.endpoints.default.readyUnits =
-            unique ((defaultEndpoint.readyUnits or []) ++ [cfg.postgresql-cfg.readyUnit]);
-        })
-    ) instances;
+    myOpt.postgresql = mkMerge (mapAttrsToList (name: cfg: {
+      ${cfg.postgresql-id} = recursiveUpdate cfg.modules.postgresql {
+        enable = true;
+        container.name = cfg.container.name;
+        netns-id = null;
+        sleep-on-idle-id = null;
+        modules.services.postgresql = {
+          ensureDatabases = unique ((cfg.modules.postgresql.modules.services.postgresql.ensureDatabases or []) ++ ["open-webui"]);
+          ensureUsers = let
+            ensureUsers = cfg.modules.postgresql.modules.services.postgresql.ensureUsers or [];
+          in
+            filter (user: user.name != "open-webui") ensureUsers ++ [
+              ((foldl' (user: candidate:
+                if candidate.name == "open-webui" then user // candidate else user
+              ) {name = "open-webui";} ensureUsers) // {
+                ensureDBOwnership = true;
+              })
+            ];
+        };
+      };
+    }) instances);
+
+    myOpt.proxy-compose = mkMerge (mapAttrsToList (name: cfg: {
+      ${cfg.proxy-compose-id} = recursiveUpdate cfg.modules.proxy-compose {
+        enable = true;
+        sleep-on-idle-id = cfg.sleep-on-idle-id;
+        modules.sleep-on-idle.endpoints.default.readyUnits = unique (
+          (cfg.modules.proxy-compose.modules.sleep-on-idle.endpoints.default.readyUnits or [])
+          ++ [outerCfg.myOpt.postgresql.${cfg.postgresql-id}.readyUnit]
+        );
+      };
+    }) instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
       ${cfg.container.name}.config.systemd.services.open-webui = {
         requires = ["postgresql-setup.service"];
         after = ["postgresql-setup.service"];
-      };
-    }) instances);
-
-    systemd.services = mkMerge (mapAttrsToList (name: cfg: {
-      ${removeSuffix ".service" cfg.readyUnit} = {
-        requires = [cfg.postgresql-cfg.readyUnit cfg.sleep-on-idle-cfg.freezeUnit];
-        after = [cfg.postgresql-cfg.readyUnit cfg.sleep-on-idle-cfg.freezeUnit];
       };
     }) instances);
   };
