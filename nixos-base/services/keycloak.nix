@@ -116,9 +116,9 @@ in {
       })
       instances);
 
-    containers = mkMerge (mapAttrsToList (name: cfg: {
+    containers = mkMerge (mapAttrsToList (_: cfg: {
         ${cfg.container.name} = {
-          config = {config, ...}: {
+          config = {...}: {
             imports = [./keycloak-assertions.nix];
             services.keycloak = mkMerge [
               cfg.modules.services.keycloak
