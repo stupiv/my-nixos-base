@@ -94,7 +94,7 @@ in {
             start=$SECONDS
             response=""
             while true; do
-              if response="$(curl --silent --connect-timeout 3 --max-time 10 --fail ${escapeShellArg ("http://" + pkgs.myLib.bracketIpv6 "${cfg.modules.services.keycloak.settings.http-management-host or "127.0.0.1"}:${toString (cfg.modules.services.keycloak.settings.http-management-port or 9000)}" + removeSuffix "/" ("/" + removePrefix "/" (cfg.modules.services.keycloak.settings.http-management-relative-path or (cfg.modules.services.keycloak.settings.http-relative-path or "/"))) + "/health/ready")})" \
+              if response="$(curl --silent --connect-timeout 3 --max-time 10 --fail ${escapeShellArg ("http://" + pkgs.myLib.bracketIpv6 "${cfg.modules.services.keycloak.settings.http-management-host or "::1"}:${toString (cfg.modules.services.keycloak.settings.http-management-port or 9000)}" + removeSuffix "/" ("/" + removePrefix "/" (cfg.modules.services.keycloak.settings.http-management-relative-path or (cfg.modules.services.keycloak.settings.http-relative-path or "/"))) + "/health/ready")})" \
                 && jq --exit-status '
                   .status == "UP"
                   and all(.checks[]?; .status == "UP")
@@ -141,7 +141,7 @@ in {
                   health-enabled = mkDefault true;
                   metrics-enabled = mkDefault true;
                   http-management-health-enabled = mkDefault true;
-                  http-management-host = mkDefault "127.0.0.1";
+                  http-management-host = mkDefault "::1";
                   http-management-scheme = mkDefault "http";
                 };
               }
