@@ -133,24 +133,7 @@ in {
     systemd.services = mkMerge (
       mapAttrsToList (name: cfg: let
         configuratorUnit = "${outerCfg.virtualisation.oci-containers.containers.${cfg.frappe.configurator.containerName}.serviceName}.service";
-        runtimeUnits = map (containerName: "${outerCfg.virtualisation.oci-containers.containers.${containerName}.serviceName}.service") [
-          cfg.frappe.backend.containerName
-          cfg.frappe.queue-long.containerName
-          cfg.frappe.queue-short.containerName
-          cfg.frappe.scheduler.containerName
-          cfg.frappe.websocket.containerName
-          cfg.frappe.frontend.containerName
-        ];
       in {
-        ${removeSuffix ".service" cfg.readyUnit} = {
-          bindsTo = runtimeUnits;
-          after = runtimeUnits;
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-            ExecStart = "${pkgs.coreutils}/bin/true";
-          };
-        };
         ${cfg.frappe.build.serviceName} = {
           wants = ["network-online.target"];
           after = ["network-online.target"];
