@@ -7,6 +7,7 @@
 with lib; let
   outerCfg = config;
   instances = filterAttrs (name: cfg: cfg.enable) outerCfg.myOpt.keycloak-compose;
+  mk-management-socket = name: "/run/${name}/keycloak/management.sock";
 in {
   options.myOpt.keycloak-compose = mkOption {
     default = {};
@@ -107,6 +108,15 @@ in {
                 };
                 proxy.ip-socket = mk-unix-socket name;
               };
+              myOpt.systemd-socket-proxyd."keycloak-health-${name}" = {
+                origin = {
+                  host = outerCfg.myOpt.keycloak.${cfg.keycloak-id}.in-container.management-host;
+                  port = outerCfg.myOpt.keycloak.${cfg.keycloak-id}.in-container.management-port;
+                  serviceName = "keycloak";
+                };
+                proxy.ip-socket = mk-management-socket name;
+              };
+              systemd.sockets."keycloak-health-${name}".socketConfig.SocketMode = "0600";
             };
           };
         })
@@ -133,7 +143,7 @@ in {
             inherit (cfg) sleep-on-idle-id;
             modules.sleep-on-idle = {
               endpoints.default = {
-                readiness-check.path = "/";
+                readyUnits = [outerCfg.myOpt.keycloak.${cfg.keycloak-id}.readyUnit];
                 inherit (cfg) netns-id;
                 origin = {
                   inherit (outerCfg.myOpt.keycloak.${cfg.keycloak-id}) host port;
@@ -165,6 +175,7 @@ in {
               enable = true;
               container.name = cfg.container.name;
               inherit (cfg) sleep-on-idle-id netns-id;
+              readiness-check.ip-socket = mk-management-socket name;
               database = {
                 inherit (cfg.database) port;
                 type = "postgresql";
