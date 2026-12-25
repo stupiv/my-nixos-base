@@ -27,8 +27,20 @@ in {
             type = types.anything;
             default = {};
           };
+          netns = mkOption {
+            default = {};
+            type = types.anything;
+          };
+          squid = mkOption {
+            default = {};
+            type = types.anything;
+          };
         };
         container.name = mkOption {
+          type = types.singleLineStr;
+          default = name;
+        };
+        squid-id = mkOption {
           type = types.singleLineStr;
           default = name;
         };
@@ -47,6 +59,9 @@ in {
         open-webui-id = mkOption {
           type = types.singleLineStr;
           default = name;
+        };
+        squid.proxy-port = mkOption {
+          type = types.port;
         };
       };
     }));
@@ -69,9 +84,59 @@ in {
           {
             enable = true;
             container.name = cfg.container.name;
-            inherit (cfg) sleep-on-idle-id netns-id;
           }
         ];
+      })
+      instances);
+
+    myOpt.squid = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.squid-id} = mkMerge [
+          cfg.modules.squid
+          {
+            enable = true;
+            clients.${name}.modules.systemd-socket-proxyd = {
+              inherit (cfg) netns-id sleep-on-idle-id;
+              proxy.port = cfg.squid.proxy-port;
+            };
+            egress-restriction.fqdns = [
+              "huggingface.co" # See https://huggingface.co/docs/hub/models-downloading
+              ".hf.co" # See https://huggingface.co/docs/hub/models-downloading
+            ];
+          }
+        ];
+      })
+      instances);
+
+    myOpt.netns = mkMerge (mapAttrsToList (name: cfg: {
+        ${cfg.netns-id} = mkMerge [
+          cfg.modules.netns
+          {
+            enable = true;
+            public-egress.ipv4.enable = false;
+            public-egress.ipv6.enable = false;
+            set-network-namespace = {
+              systemd-services = [];
+              systemd-sockets = [];
+              oci-containers = [];
+              nixos-containers = [cfg.container.name];
+            };
+          }
+        ];
+      })
+      instances);
+
+    myOpt.sleep-on-idle = mkMerge (mapAttrsToList (name: cfg: let
+        open-webui-cfg = outerCfg.myOpt.open-webui.${cfg.open-webui-id};
+      in {
+        ${cfg.sleep-on-idle-id} = {
+          enable = true;
+          endpoints.default = {
+            inherit (cfg) netns-id;
+            readiness-check.path = "/ready";
+            origin.ip-socket = "${open-webui-cfg.in-container.host}:${toString open-webui-cfg.in-container.port}";
+          };
+          set-cgroup-parent.nixos-containers = [cfg.container.name];
+        };
       })
       instances);
   };
