@@ -34,7 +34,6 @@ in {
         };
         container.name = mkOption {
           type = types.singleLineStr;
-          default = "open-webui-${name}";
         };
         netns-id = mkOption {
           type = types.singleLineStr;
