@@ -1,6 +1,6 @@
 # Service compositions
 
-`nixos-base/services/compose/` assembles complete applications from the service modules in the parent directory. The active import list contains Frappe v16, Hermes Agent, Keycloak, n8n, and Plausible. Depending on the application, a composition combines NixOS containers, Podman OCI containers, systemd units, sockets, secrets, and persistent host directories.
+`nixos-base/services/compose/` assembles complete applications from the service modules in the parent directory. The active import list contains Frappe v16, Hermes Agent, Keycloak, n8n, Open WebUI, and Plausible. Depending on the application, a composition combines NixOS containers, Podman OCI containers, systemd units, sockets, secrets, and persistent host directories.
 
 ## Common approach
 
