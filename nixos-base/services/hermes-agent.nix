@@ -122,8 +122,7 @@ in {
   config = mkIf (instances != {}) {
     assertions = flatten (mapAttrsToList (name: cfg: [
         {
-          assertion = !cfg.camofox-browser.enable || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);
-          message = "assertion = !cfg.camofox-browser.enable || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);";
+          assertion = (cfg.camofox-browser-oci-id == null) || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);
         }
       ])
       instances);
