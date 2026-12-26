@@ -78,20 +78,8 @@ in {
             };
           };
         };
-        hermes-agent-cfg = mkOption {
+        soul-md = mkOption {
           type = types.anything;
-          default = outerCfg.containers.${cfg.container.name}.config.services.hermes-agent;
-          readOnly = true;
-        };
-        host = mkOption {
-          type = types.singleLineStr;
-          default = cfg.hermes-agent-cfg.backend.host;
-          readOnly = true;
-        };
-        port = mkOption {
-          type = types.port;
-          default = cfg.hermes-agent-cfg.backend.port;
-          readOnly = true;
         };
         uid = mkOption {
           type = types.int;
@@ -114,6 +102,21 @@ in {
             default = outerCfg.sops.secrets.${cfg.sops.envFile.key}.path;
             readOnly = true;
           };
+        };
+        hermes-agent-cfg = mkOption {
+          type = types.anything;
+          default = outerCfg.containers.${cfg.container.name}.config.services.hermes-agent;
+          readOnly = true;
+        };
+        host = mkOption {
+          type = types.singleLineStr;
+          default = cfg.hermes-agent-cfg.backend.host;
+          readOnly = true;
+        };
+        port = mkOption {
+          type = types.port;
+          default = cfg.hermes-agent-cfg.backend.port;
+          readOnly = true;
         };
       };
     }));
@@ -187,14 +190,12 @@ in {
                   };
                 })
                 (optionalAttrs (cfg.tools.slides.enable) {
-                  settings = {
-                    extraPackages = [
-                      pkgs.libreoffice
-                    ];
-                    extraDependencyGroups = [
-                      "documents"
-                    ];
-                  };
+                  extraPackages = [
+                    pkgs.libreoffice
+                  ];
+                  extraDependencyGroups = [
+                    "documents"
+                  ];
                 })
                 {
                   enable = true;
@@ -207,6 +208,7 @@ in {
                     mode = mkDefault "serve";
                   };
                   addToSystemPackages = true;
+                  hermesHomeFiles."SOUL.md" = cfg.soul-md;
                   settings = {
                     display.busy_input_mode = "steer";
                     tools.disabled_functions = [
