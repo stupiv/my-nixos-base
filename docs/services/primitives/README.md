@@ -46,4 +46,4 @@ Secrets are integrated through `sops-nix`. Supply encrypted secret files and val
 
 An instance can create service units, sockets, secrets, persistent state paths, and network namespaces. Keep names stable after deployment and coordinate changes to state paths, container names, sockets, unit names, and SOPS identifiers across the composition.
 
-For service activation and readiness behavior, see [sleep-on-idle](sleep-on-idle.md). For agent implementation procedures, see the [service development skill](../../skills/service-module-development/SKILL.md).
+For service activation and readiness behavior, see [sleep-on-idle](../sleep-on-idle/README.md). For agent implementation procedures, see the [service development skill](../../../skills/service-module-development/README.md).

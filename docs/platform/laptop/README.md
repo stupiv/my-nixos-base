@@ -1,6 +1,6 @@
 # Laptop profile
 
-`laptop-base/` is exported as `nixosModules.laptop-base`. It imports the shared [NixOS system layer](shared-system.md), laptop-specific system modules, and a Home Manager profile for the administrator. Hardware configuration and machine identity still belong to the consuming host.
+`laptop-base/` is exported as `nixosModules.laptop-base`. It imports the shared [NixOS system layer](../shared-system/README.md), laptop-specific system modules, and a Home Manager profile for the administrator. Hardware configuration and machine identity still belong to the consuming host.
 
 ## Desktop and hardware features
 

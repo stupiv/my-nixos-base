@@ -42,4 +42,4 @@ The freeze/thaw service is a non-template `Type=oneshot` unit with `RemainAfterE
 
 Unix-socket readiness checks use `curl --unix-socket`, except paths containing `phpfpm`, which use `cgi-fcgi`. TCP checks use curl. The generated readiness service shares the endpoint's network namespace.
 
-Freezing pauses processes; it does not gracefully stop them or close their database connections. Consider application timeouts and connection behavior before placing stateful or non-idempotent workloads in a sleep-on-idle slice. For cross-module use, see [service primitives](primitives.md) and [application compositions](compositions.md).
+Freezing pauses processes; it does not gracefully stop them or close their database connections. Consider application timeouts and connection behavior before placing stateful or non-idempotent workloads in a sleep-on-idle slice. For cross-module use, see [service primitives](../primitives/README.md) and [application compositions](../compositions/README.md).
