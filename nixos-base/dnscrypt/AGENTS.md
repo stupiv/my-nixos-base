@@ -17,4 +17,4 @@ The public resolver lists are downloaded and cached at runtime; the OISD blockli
 
 Add extra blocked domains through the lines-valued `myOpt.dnscrypt.filter` option or adjust the DNSCrypt settings in the module. If DNSCrypt is disabled, its NetworkManager DNS override is disabled as well. The `myOpt.dnscrypt.readyServiceName` option (default `dnscrypt-ready`) configures the oneshot readiness service; `myOpt.dnscrypt.readyUnit` is its read-only systemd unit name. The service retries a DNS lookup for `example.com` through DNSCrypt every five seconds until it succeeds, and Cloudflared tunnel services require that unit when DNSCrypt is enabled.
 
-See the [shared-system README](../README.md) for the required option and the [services README](../services/README.md) for Cloudflared and other service modules.
+See the [shared-system AGENTS.md](../AGENTS.md) for the required option and the [services AGENTS.md](../services/AGENTS.md) for Cloudflared and other service modules.

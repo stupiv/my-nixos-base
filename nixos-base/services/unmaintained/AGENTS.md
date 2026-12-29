@@ -8,4 +8,4 @@ This directory holds service modules that are not imported by `nixos-base/servic
 
 They are retained for reference and do not enable workloads by themselves. Their options and wiring may differ from the active service modules and compositions. Before reusing one, check its required flake inputs, package attributes, secrets, network-namespace and cgroup integration, and socket paths; port it to the current service primitives rather than adding an import blindly.
 
-For maintained integrations, start with the active [services guide](../README.md) and [compose guide](../compose/README.md).
+For maintained integrations, start with the active [services guide](../AGENTS.md) and [compose guide](../compose/AGENTS.md).

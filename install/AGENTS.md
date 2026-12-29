@@ -54,4 +54,4 @@ The shared NixOS layer uses the SOPS age key at `/var/lib/sops-nix/key.txt`. Ins
 5. Set `system.stateVersion` and required host options.
 6. Evaluate the host before applying the disko configuration.
 
-Read the [shared system guide](../nixos-base/README.md) for the GRUB, SOPS, and host-option conventions.
+Read the [shared system guide](../nixos-base/AGENTS.md) for the GRUB, SOPS, and host-option conventions.

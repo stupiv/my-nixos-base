@@ -20,4 +20,4 @@ Review these aliases if scripts or users expect the conventional commands; norma
 
 The `trash-empty` systemd timer runs persistently on the second day of odd-numbered months by default. It removes items older than 56 days from all users' trash. Override `myOpt.trash-empty.frequency` or `myOpt.trash-empty.age` to change that policy.
 
-The `comma` integration can locate and run commands from nixpkgs. Consider whether that convenience is appropriate on restricted or production hosts. See the [shared-system README](../README.md) and the [Home Manager guide](../../laptop-base/home-manager/README.md) for related tools.
+The `comma` integration can locate and run commands from nixpkgs. Consider whether that convenience is appropriate on restricted or production hosts. See the [shared-system AGENTS.md](../AGENTS.md) and the [Home Manager guide](../../laptop-base/home-manager/AGENTS.md) for related tools.

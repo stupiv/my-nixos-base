@@ -9,7 +9,7 @@
     ./egress.nix
     ./module.nix
     # ./package.nix
-    # ./README.md
+    # ./AGENTS.md
     ./repair.nix
     ./repair-timer.nix
     # ./service-args.nix
