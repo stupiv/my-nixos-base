@@ -1,51 +1,41 @@
-# Optional installation modules
+# Installation module internals
 
-The files in `install/` are optional host-preparation modules. Neither exported flake module imports them, so include this directory explicitly from the consuming host only after reviewing its checks and disk settings.
+The install/ tree contains optional host-preparation modules. Neither exported profile imports it. This page documents the import graph, evaluation guards, and safety constraints for contributors maintaining those modules; it is not a machine-installation procedure.
 
-## Current state and deliberate checks
+## Import boundary
 
-The import list in `default.nix` includes preparation checks as well as configuration:
+The directory entry point is default.nix. Its imports are deliberately explicit, and some imported modules stop evaluation until host-specific preparation has been completed. Keep this directory opt-in: importing it from laptop-base or vps-base would turn host-specific preparation into a requirement for every consumer.
 
-- `disko-config.nix` defines a disk layout and requires `myOpt.disk.id` and `myOpt.disk.device`.
-- `hardware-configuration.nix` reads `install/facter.json` and throws during evaluation if the report is missing.
-- `nixos-hardware.nix` throws until a hardware-specific module is selected.
-- `reminders.nix` throws until the SOPS age key is provisioned at `/var/lib/sops-nix/key.txt`.
-- `stateVersion.nix` is only a placeholder; set `system.stateVersion` in the host configuration.
+## Module responsibilities
 
-Before using this directory, generate the hardware report, select the appropriate hardware modules, provision the key, and update the import list to remove or replace completed tripwires. Do not remove a check before its requirement is satisfied.
+| Module | Contributor-facing contract |
+| --- | --- |
+| disko-config.nix | Defines the GPT, BIOS boot, EFI, and Btrfs layout. Requires myOpt.disk.id and myOpt.disk.device. |
+| hardware-configuration.nix | Reads facter.json and fails evaluation if the hardware report is absent. |
+| nixos-hardware.nix | Fails evaluation until a hardware-specific module is selected. |
+| reminders.nix | Fails evaluation until the SOPS age key exists at /var/lib/sops-nix/key.txt. |
+| stateVersion.nix | Placeholder only; the consuming host owns system.stateVersion. |
 
-## Disk layout
+These failures are intentional checks, not incomplete defaults. When changing them, preserve the invariant they enforce and ensure the replacement check covers the same requirement.
 
-`disko-config.nix` creates a GPT disk with a 1 MiB BIOS boot partition (`EF02`), a 500 MiB EFI system partition (`EF00`) mounted at `/boot` as VFAT, and a Btrfs partition using the remaining space, with `/root` mounted at `/` and `/nix` mounted at `/nix`.
+## Disk layout contract
 
-GRUB is configured for removable EFI media and the module disables EFI variable writes. Partitioning is destructive: verify `myOpt.disk.device` and back up the target before applying it.
+disko-config.nix describes a GPT disk with a 1 MiB BIOS boot partition (EF02), a 500 MiB EFI system partition (EF00) mounted at /boot as VFAT, and a Btrfs partition using the remaining space. Btrfs mounts the top-level subvolumes /root at / and /nix at /nix.
 
-```nix
-myOpt.disk = {
-  id = "main";
-  device = "/dev/disk/by-id/<your-disk>";
-};
-```
+GRUB is configured for removable EFI media, and the module disables EFI variable writes. Disk declarations are destructive when applied by a consuming host. Keep the target device explicit, preserve the stable by-id contract, and review the generated partition table whenever this layout changes.
 
-Use a stable device path appropriate to the machine; do not copy the example device name without checking it.
+## Hardware and secret prerequisites
 
-## Hardware and secrets
+The hardware module consumes a Facter JSON report associated with the host configuration. The hardware-specific module selection must be reconciled with generated filesystem and boot declarations; duplicate or conflicting declarations should be resolved in the host rather than hidden in a generic profile.
 
-Generate the Facter report with the `nixos-anywhere` hardware-config command:
+The shared system layer expects the SOPS age key at /var/lib/sops-nix/key.txt. The reminder module makes that dependency visible during evaluation. Do not weaken or remove the check unless key provisioning is enforced elsewhere in the consuming configuration.
 
-```sh
-nixos-anywhere --generate-hardware-config nixos-facter ./facter.json
-```
+The host also owns the initial system.stateVersion and the values listed in [host integration](../../host/README.md).
 
-Keep the report with the host configuration it describes. Select the correct module from `inputs.nixos-hardware.nixosModules` in `nixos-hardware.nix`, then verify that it does not conflict with generated filesystem or boot declarations.
+## Maintenance guidance
 
-The shared NixOS layer uses the SOPS age key at `/var/lib/sops-nix/key.txt`. Install and verify that key before removing the reminder import. The host must also define its initial `system.stateVersion` and all required values listed in [host integration](../../host/README.md).
-
-## Deployment checklist
-
-1. Confirm the target device, firmware mode, and backups.
-2. Generate and review the machine's `facter.json`.
-3. Select the machine's hardware module and reconcile filesystem declarations.
-4. Provision the SOPS age key and host secrets.
-5. Set `system.stateVersion` and required host options.
-6. Evaluate the host before applying the disko configuration.
+- Keep install/ opt-in and separate from the exported laptop and VPS module graphs.
+- Keep destructive device selection explicit; do not introduce a plausible disk default.
+- Keep hardware reports and host-specific secrets outside generic reusable defaults.
+- Preserve deliberate evaluation failures until the associated host requirement is satisfied by another explicit mechanism.
+- Update this reference when the import list, layout, or evaluation guards change.
