@@ -2,6 +2,8 @@
 
 This directory contains the operating instructions and technical references for coding agents working in this repository. It is an agent-only instruction set.
 
+These files are self-maintained by coding agents. Agents are responsible for keeping the relevant workflows and technical references accurate as part of implementation work; human contributors are not expected to maintain this directory. Keep one canonical explanation for each technical contract and update it when implementation behavior, public contracts, defaults, or lifecycle assumptions change.
+
 This repository is a reusable NixOS module library, not a complete host configuration. Keep machine-specific hardware, identity, secrets, and host configuration in the consuming system.
 
 ## Start here
@@ -15,7 +17,7 @@ Use the task map to load the general workflow that applies to the change. If a t
 | Change a service module, shared primitive, or application composition | [Service module development](service-module-development.md), [Validation](validation.md) | `nixos-base/services/default.nix`, `nixos-base/services/compose/default.nix`, and the relevant service |
 | Change Rust service behavior or packaging | [Rust service development](rust-service-development.md), [Validation](validation.md) | `nixos-base/services/message-to-matrix/` or `nixos-base/services/pancake-to-frappe-crm-v16/` |
 | Change optional host-preparation modules | [Nix module development](nix-module-development.md), [Validation](validation.md) | `install/` |
-| Change repository guidance or its validation | [Repository maintenance](repository-maintenance.md), [Validation](validation.md) | `AGENTS.md/`, `scripts/check-agent-doc-links.py` |
+| Change repository guidance or its validation | [Repository maintenance](repository-maintenance.md), [Validation](validation.md) | `agents/`, `scripts/check-agent-doc-links.py` |
 
 For component-specific contracts, open the topic reference whose filename matches the implementation being changed. These specific references link back to the applicable general workflows. The listed paths are navigation aids, not substitutes for inspecting the current active import graph and option definitions.
 
@@ -37,4 +39,4 @@ For component-specific contracts, open the topic reference whose filename matche
 - Review the complete diff and verify internal links before opening or updating a pull request.
 - Open or update a PR rather than leaving work only on a branch. Do not merge it unless explicitly asked.
 
-Keep all repository agent instructions and references in this directory. Use descriptive filenames for topic pages; this README is the single entry point. Do not create root-level `AGENTS.md` or `README.md` files, or `SKILL.md` files.
+Keep detailed agent workflows and references in this directory. Use descriptive filenames for topic pages; this README is the single entry point. Do not create `SKILL.md` files.
