@@ -26,7 +26,7 @@ Set the following in the consuming host:
 
 If `authorizedKeys` is non-null, SSH is enabled by default. Supply a usable key list and set `myOpt.openssh.port` whenever SSH is enabled; the port option defaults to `null`. SSH password authentication and root login are disabled by the shared settings.
 
-The shared layer declares `myPkgs` as an attribute set of packages but does not populate it. Provide `myPkgs.caddy` or `myPkgs.cloudflared` when enabling those respective services. See the [root guide](../README.md) for a host example.
+The shared layer declares `myPkgs` as an attribute set of packages but does not populate it. Provide `myPkgs.caddy` or `myPkgs.cloudflared` when enabling those respective services. See the [root guide](../AGENTS.md) for a host example.
 
 ## Service and helper directories
 

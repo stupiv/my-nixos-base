@@ -40,4 +40,4 @@ Register new modules in this directory's `default.nix` or in the relevant compos
 
 Working rules for agent sessions: add no code comments; keep branches free of README changes until a PR is requested; open a PR only on the maintainer's signal; before reporting a PR, make it mergeable and update the directory's README, creating one if missing. Do not edit upstream systemd unit settings for Open WebUI. Cite a source for values such as health check paths, and use read-only `in-container.*` options for in-container values that are repeated.
 
-See the [shared-system guide](../README.md) for inherited policy and the [root README](../../README.md) for host integration.
+See the [shared-system guide](../README.md) for inherited policy and the [root AGENTS.md](../../AGENTS.md) for host integration.

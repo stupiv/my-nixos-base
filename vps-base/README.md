@@ -17,4 +17,4 @@ Service workloads are configured as instances under their respective `myOpt.*` o
 
 The shared layer also applies opinionated time and memory policies, including the `Asia/Ho_Chi_Minh` timezone, `en_DK.UTF-8` time locale, 400% zram, and a forced empty disk-swap list. Override them deliberately when they do not suit the server.
 
-Start with the [root integration example](../README.md), then consult the [shared-system guide](../nixos-base/README.md) and [services guide](../nixos-base/services/README.md).
+Start with the [root integration example](../AGENTS.md), then consult the [shared-system guide](../nixos-base/README.md) and [services guide](../nixos-base/services/README.md).
