@@ -1,33 +1,17 @@
-# Documentation
+# Contributor documentation
 
-This directory contains human-facing reference material. Agent procedures live in [`skills/`](../skills/README.md); skills link here for authoritative configuration and operational details.
+This documentation is for people maintaining and extending my-nixos-base. It records the repository architecture, module contracts, implementation constraints, and the locations of maintained code. It is not a host installation guide or an end-user manual.
 
-## Host integration
+## Repository boundaries
 
-- [Host flake integration](host/README.md): exported modules, required inputs, host options, and a complete configuration example.
+- [Host integration boundary](host/README.md): exported module interface and the responsibilities intentionally left to consuming configurations.
+- [Platform modules](platform/README.md): shared NixOS policy and the laptop and VPS import graphs.
+- [Service modules](services/README.md): service primitives, compositions, lifecycle, readiness, and service-specific implementations.
+- [Package and helper layers](packages/README.md): package scopes, overlays, and shared Nix helpers.
+- [Installation module internals](operations/README.md): maintenance notes for the optional host-preparation modules.
 
-## Platform profiles
+## Contributor workflows
 
-- [Platform overview](platform/README.md)
-- [Shared NixOS layer](platform/shared-system.md): shared system policy, required values, DNSCrypt, terminal tools, and inactive shared modules.
-- [Laptop profile](platform/laptop.md): desktop options, hardware behavior, Home Manager, package-set requirements, and parked laptop modules.
-- [VPS profile](platform/vps.md): server integration and host responsibilities.
+Agent workflows are maintained separately in [skills/](../skills/README.md). Start with the skill matching the change, then follow its links to the canonical technical references here.
 
-## Installation and packages
-
-- [Installation workflow](operations/README.md): optional installation modules, hardware detection, disk layout, and SOPS provisioning.
-- [Package and helper reference](packages/README.md): `myPkgs`, `pkgs.myLib`, custom packages, and their contracts.
-
-## Services
-
-- [Service architecture](services/README.md): service inventory and links to focused references.
-- [Service primitives](services/primitives.md): namespaces, Squid, socket proxies, PostgreSQL, Open WebUI, and composition conventions.
-- [Sleep-on-idle](services/sleep-on-idle.md): socket activation, readiness, cgroup membership, and freezing.
-- [Application compositions](services/compositions.md): active compositions and parked examples.
-- [Frappe v16](services/frappe-v16.md)
-- [Message-to-Matrix](services/message-to-matrix.md)
-- [Pancake-to-Frappe CRM v16](services/pancake-to-frappe-crm-v16.md)
-- [Frappe CRM note fields](services/frappe-crm-note-field.md)
-- [Retired service modules](services/retired.md)
-
-Start with [host flake integration](host/README.md) when consuming these modules from another NixOS configuration.
+Keep each topic in its own directory with a README.md; category-level README.md files are indexes. When a module contract changes, update its existing topic rather than creating a second explanation.

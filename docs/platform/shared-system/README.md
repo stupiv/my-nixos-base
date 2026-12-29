@@ -12,9 +12,9 @@ Opinionated defaults include timezone `Asia/Ho_Chi_Minh`, time locale `en_DK.UTF
 
 ## Required host configuration
 
-Set the values described in the [host integration reference](../host/README.md): administrative username, password hash and authorized keys; IPv6 public-address choice; DNSCrypt IPv6 behavior; SSH port when enabled; hostname, platform, hardware configuration, and `system.stateVersion`.
+Set the values described in the [host integration reference](../../host/README.md): administrative username, password hash and authorized keys; IPv6 public-address choice; DNSCrypt IPv6 behavior; SSH port when enabled; hostname, platform, hardware configuration, and `system.stateVersion`.
 
-The shared layer declares `myPkgs` as a package map but does not populate it. The host must provide `myPkgs.caddy` and/or `myPkgs.cloudflared` when those services are enabled. See [package and helper reference](../packages/README.md).
+The shared layer declares `myPkgs` as a package map but does not populate it. The host must provide `myPkgs.caddy` and/or `myPkgs.cloudflared` when those services are enabled. See [package and helper reference](../../packages/README.md).
 
 ## DNSCrypt
 

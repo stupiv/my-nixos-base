@@ -1,26 +1,23 @@
-# Service architecture and application guides
+# Service module architecture
 
-Service modules are reusable building blocks. Most expose named instances under `myOpt.*`; a configured instance may create systemd units, sockets, containers, secrets, state paths, network namespaces, and proxy endpoints. Treat instance names as persistent identifiers after deployment.
+This section is the contributor reference for nixos-base/services/. Service modules are reusable building blocks; compositions combine them into named workloads. A configured instance may create systemd units, sockets, containers, credentials, state paths, network namespaces, and proxy endpoints. Treat instance names and read-only derived options as part of the deployment contract.
 
-## Architecture
+## Architecture references
 
-- [Service primitives](primitives.md): namespaces, Squid egress, socket proxying, storage, and core service behavior.
-- [Sleep-on-idle](sleep-on-idle.md): socket activation, readiness gating, and cgroup freezing.
-- [Application compositions](compositions.md): multi-service applications and current active import graph.
+- [Service primitives](primitives/README.md): namespaces, Squid egress, socket proxying, storage, and readiness interfaces.
+- [Sleep-on-idle](sleep-on-idle/README.md): socket activation, readiness dependencies, and cgroup freezing.
+- [Application compositions](compositions/README.md): composition imports and the contracts shared by multi-service applications.
+- [Retired and parked modules](retired/README.md): code outside the active import graph and constraints to check before porting it.
 
-## Application-specific references
+## Service implementation references
 
-- [Frappe v16 composition](frappe-v16.md)
-- [Message-to-Matrix](message-to-matrix.md)
-- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md)
-- [Frappe CRM note field](frappe-crm-note-field.md)
+- [Frappe v16 composition](frappe-v16/README.md)
+- [Message-to-Matrix](message-to-matrix/README.md)
+- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16/README.md)
+- [Frappe CRM note field](frappe-crm-note-field/README.md)
 
-Older implementations and parked modules are summarized in [retired services](retired.md).
+## Contribution checklist
 
-## Adding a service
+When adding or changing a service, inspect its active import path, required options, packages, ports, state paths, SOPS credentials, ingress and egress, readiness, and persistence. Register maintained modules in the appropriate import entry point; keep parked code inactive until it has been ported to the current primitives.
 
-Register new modules in `nixos-base/services/default.nix` or in the relevant composition entry point. Follow the closest maintained example, declare and document required options, and test the module in a consuming host configuration.
-
-Before enabling a workload, inspect required packages, ports, state paths, SOPS files, pass-through settings, ingress/egress, readiness, and persistence. Not every option has a safe default. Keep workload persistence and startup behavior explicit; an `autoStart = false` container may rely on socket activation or another service to start it.
-
-Keep human-facing explanations and operational contracts in `docs/`. Keep development procedures in `skills/`; the [service development skill](../../skills/service-module-development/SKILL.md) links to these references.
+Keep the public option contract and the implementation's lifecycle consistent. Update the relevant topic reference when behavior changes, and test the module through a consuming host evaluation.

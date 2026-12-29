@@ -1,6 +1,8 @@
-# Packages and shared helpers
+# Package and helper internals
 
-The package and helper layers expose project-specific values to the shared NixOS modules. The host remains responsible for providing package values that are declared but not populated by this repository.
+This section describes the Nix package scopes and helper overlay used by the module implementation. Keep package ownership clear: values declared for consuming hosts are distinct from packages built by this repository.
 
-- [Package scopes and helper functions](helpers.md): `myPkgs`, `pkgs.myPkgs`, `pkgs.myLib`, and the Valkey Search package.
-- [Host integration](../host/README.md): package values required by enabled services.
+- [Package scopes and helper functions](helpers/README.md): myPkgs, pkgs.myPkgs, pkgs.myLib, and the Valkey Search package.
+- [Host integration boundary](../host/README.md): package values a consuming host must provide.
+
+When changing an overlay or helper, update its canonical reference and test the modules that consume it.

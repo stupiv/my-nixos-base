@@ -11,12 +11,12 @@ The following modules remain in the repository for reference but are not importe
 
 ## Parked compositions
 
-Older compositions include Camofox Browser, CDP, Chatwoot, a generic template, and WordPress. Reconcile their old service wiring against [service primitives](primitives.md), [sleep-on-idle](sleep-on-idle.md), and the current [composition contracts](compositions.md).
+Older compositions include Camofox Browser, CDP, Chatwoot, a generic template, and WordPress. Reconcile their old service wiring against [service primitives](../primitives/README.md), [sleep-on-idle](../sleep-on-idle/README.md), and the current [composition contracts](../compositions/README.md).
 
 ## Parked laptop and package modules
 
-The inactive Zen Browser Home Manager module requires a `zen-browser-flake` input that is not declared by the current repository flake. The parked virtual microphone module hard-codes a machine-specific PipeWire sink. These are documented in the [laptop profile](../platform/laptop.md).
+The inactive Zen Browser Home Manager module requires a `zen-browser-flake` input that is not declared by the current repository flake. The parked virtual microphone module hard-codes a machine-specific PipeWire sink. These are documented in the [laptop profile](../../platform/laptop/README.md).
 
-An experimental Valkey Search source build is retained separately from the active package, which extracts the precompiled module from the upstream Valkey bundle. See [package and helper reference](../packages/helpers.md).
+An experimental Valkey Search source build is retained separately from the active package, which extracts the precompiled module from the upstream Valkey bundle. See [package and helper reference](../../packages/helpers/README.md).
 
 Do not import parked modules blindly or assume their behavior is compatible with current interfaces.

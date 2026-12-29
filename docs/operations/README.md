@@ -1,7 +1,8 @@
-# Installation and operations
+# Installation module maintenance
 
-The repository exports reusable modules, not an installer or machine-specific host profile. The modules in `install/` are optional host-preparation configuration and are not imported automatically by either exported NixOS module.
+This section documents the optional modules under install/ for contributors maintaining their implementation and evaluation checks. These modules are not imported by either exported profile and must not be presented as a general installation workflow.
 
-- [Installation module workflow](install.md): disk layout, hardware detection, SOPS key provisioning, and deployment checklist.
-- [Host integration](../host/README.md): required host values and flake example.
-- [Service architecture](../services/README.md): workload readiness, persistence, network isolation, and ingress/egress.
+- [Optional installation module internals](install/README.md): import boundaries, deliberate evaluation failures, disk-layout declarations, hardware-report inputs, and SOPS provisioning checks.
+- [Host integration boundary](../host/README.md): the values that remain the responsibility of consuming configurations.
+
+Changes to this code can be destructive when a consuming host imports the Disko layout. Preserve explicit device selection and review the generated partition table before changing disk declarations.

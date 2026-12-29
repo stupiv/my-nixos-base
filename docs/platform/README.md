@@ -1,9 +1,9 @@
-# Platform profiles
+# Platform module architecture
 
-The platform modules share the policy and services in `nixos-base/`. The consuming host remains responsible for machine-specific identity, hardware, networking, secrets, platform, and `system.stateVersion`.
+The two exported profiles share the policy and services in nixos-base/. The profiles differ in their import graphs; hardware, identity, secrets, and host platform remain outside the reusable module library.
 
-- [Shared NixOS layer](shared-system.md): common policy and host options.
-- [Laptop profile](laptop.md): workstation-specific system settings and Home Manager.
-- [VPS profile](vps.md): server entry point and server-specific integration notes.
+- [Shared NixOS layer](shared-system/README.md): common imports, defaults, assertions, and host-facing options.
+- [Laptop profile](laptop/README.md): workstation modules, Home Manager integration, package-set assumptions, and parked modules.
+- [VPS profile](vps/README.md): server entry point and its relation to the shared layer.
 
-For the full host flake example and required values, see [host integration](../host/README.md).
+For the public module boundary and evaluation requirements, see [host integration](../host/README.md).

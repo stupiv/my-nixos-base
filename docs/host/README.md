@@ -1,86 +1,41 @@
-# Host integration
+# Host integration boundary
 
-This repository is a reusable NixOS module library, not a complete host configuration. Each consuming host supplies its own hardware, identity, networking, secrets, platform, hostname, and state version.
+This repository exports reusable NixOS modules, not machine configurations. The boundary between this repository and a consuming host is part of the public module contract and should remain explicit when modules are changed.
 
-## Flake outputs and inputs
+## Exported modules
 
-The flake exports two NixOS modules:
+The flake exports:
 
-- `nixosModules.laptop-base` combines the shared system layer with workstation, desktop, and Home Manager configuration.
-- `nixosModules.vps-base` imports the shared system layer without the laptop desktop profile.
+- nixosModules.laptop-base: the shared system layer plus workstation, desktop, and Home Manager modules.
+- nixosModules.vps-base: the shared system layer without the laptop desktop profile.
 
-The exported modules use an `inputs` module argument. The shared layer expects `sops-nix`, `nix-index-database`, `hermes-agent`, and `oisd`; the laptop profile also uses `home-manager` and `nix-flatpak`. Enabling Pancake-to-Frappe CRM requires `fenix`. Optional installation modules use `disko`. Declare these dependencies (or compatible aliases) in the consuming flake and pass them through `specialArgs`.
+The exported modules receive an inputs module argument. The shared layer depends on sops-nix, nix-index-database, hermes-agent, and oisd; the laptop profile also uses home-manager and nix-flatpak. Optional installation modules use disko, and the Pancake-to-Frappe CRM service uses fenix. Preserve these dependencies and their module-argument wiring when editing the flake.
 
-## Example host configuration
+## Host-owned configuration
 
-This fragment belongs inside the consuming flake's `outputs`. It assumes the listed inputs are available under the expected names:
+Do not move machine-specific values into this repository's reusable defaults. The consuming host owns:
 
-```nix
-nixosConfigurations.example = nixpkgs.lib.nixosSystem {
-  system = "x86_64-linux";
-  specialArgs = { inherit inputs; };
-  modules = [
-    inputs.my-nixos-base.nixosModules.vps-base
-    ./hardware-configuration.nix
-    ({ pkgs, ... }: {
-      networking.hostName = "example";
-      system.stateVersion = "26.05";
-
-      myOpt.admin = {
-        username = "admin";
-        hashedPassword = "<password hash>";
-        authorizedKeys = [ "ssh-ed25519 <public key>" ];
-      };
-      myOpt.openssh.port = 22;
-      myOpt.ipv6.public-address = null;
-      myOpt.dnscrypt.ipv6.disable = true;
-
-      myPkgs = {
-        caddy = pkgs.caddy;
-        cloudflared = pkgs.cloudflared;
-      };
-    })
-  ];
-};
-```
-
-Do not copy example credentials or the example state version. Generate a password hash with `mkpasswd`, use the host's SSH public key, and choose `system.stateVersion` based on the host's original installation.
-
-## Required host values
-
-The shared layer intentionally leaves several deployment-specific values to the host:
-
-| Option | Host responsibility |
+| Concern | Host-owned values |
 | --- | --- |
-| `myOpt.admin.username` | Administrative account name. |
-| `myOpt.admin.hashedPassword` | Password hash for the administrative account. |
-| `myOpt.admin.authorizedKeys` | SSH authorized keys; a non-null value enables SSH by default. |
-| `myOpt.openssh.port` | Explicit listener port whenever SSH is enabled; defaults to `null`. |
-| `myOpt.ipv6.public-address` | Required. Set `null` to skip static IPv6 configuration; otherwise also set `interface` and `gateway`. |
-| `myOpt.dnscrypt.ipv6.disable` | Required while DNSCrypt is enabled; controls DNSCrypt IPv6 behavior and Cloudflared edge IP selection. |
-| `myPkgs.caddy`, `myPkgs.cloudflared` | Package values required when the respective services are enabled. The option is declared but not populated by this repository. |
-| Host identity | Set `networking.hostName`, `nixpkgs.hostPlatform`, hardware configuration, and `system.stateVersion`. |
+| Identity | networking.hostName, administrator username, password hash, and SSH authorized keys. |
+| Hardware and platform | Hardware configuration, nixpkgs.hostPlatform, boot-specific device details, and system.stateVersion. |
+| Networking | Public IPv6 address/interface/gateway choice and the DNSCrypt IPv6 behavior option. |
+| SSH | An explicit myOpt.openssh.port when SSH is enabled. |
+| Packages | Values such as myPkgs.caddy and myPkgs.cloudflared when the corresponding services are enabled. |
+| Secrets | Host-specific SOPS files, encrypted values, and provisioning of /var/lib/sops-nix/key.txt. |
 
-SSH password authentication and root login are disabled by the shared settings. A non-null authorized-key list enables SSH by default, so set its port explicitly.
+The shared layer deliberately requires some of these values instead of supplying plausible but machine-dependent defaults. Keep those requirements visible in option declarations and assertions.
 
-The shared layer also applies opinionated defaults: timezone `Asia/Ho_Chi_Minh`, time locale `en_DK.UTF-8`, zram at 400%, and a forced empty `swapDevices` list. Review these policies before relying on hibernation or disk swap.
+## Evaluation boundary
 
-## Secrets and evaluation
+The repository exports modules rather than host-specific nixosConfigurations. nix flake show confirms the output structure but does not evaluate a complete consuming host. Validate module changes through a representative host evaluation with required packages, hardware options, and secret declarations supplied.
 
-The shared module imports `sops-nix` and expects the age key at `/var/lib/sops-nix/key.txt`. Keep secret files and host-specific secret values in the consuming configuration; never commit decrypted credentials.
+The shared policy also applies timezone Asia/Ho_Chi_Minh, locale en_DK.UTF-8, 400% zram, and a forced empty swapDevices list. Changes to these defaults affect consuming systems and must be treated as compatibility-sensitive.
 
-Use `nix flake show` to inspect the exported outputs. This repository exports modules rather than ready-to-build `nixosConfigurations`, so evaluate and build an actual host from the consuming flake, for example:
+## Related implementation references
 
-```sh
-nixos-rebuild build --flake .#<host>
-```
-
-A successful `nix flake show` is not a substitute for evaluating the consuming host with all required options, packages, hardware, and secrets configured.
-
-## Related guides
-
-- [Shared system layer](../platform/shared-system.md)
-- [Laptop profile](../platform/laptop.md)
-- [VPS profile](../platform/vps.md)
-- [Installation workflow](../operations/README.md)
-- [Service architecture](../services/README.md)
+- [Shared system layer](../platform/shared-system/README.md)
+- [Laptop profile](../platform/laptop/README.md)
+- [VPS profile](../platform/vps/README.md)
+- [Package scopes and helpers](../packages/helpers/README.md)
+- [Optional installation modules](../operations/install/README.md)
