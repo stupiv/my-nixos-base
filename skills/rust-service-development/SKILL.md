@@ -5,34 +5,30 @@ description: Use when changing or testing the Rust services in message-to-matrix
 
 # Rust service development
 
-## General approach
+## Workflow
 
-- Read the service's human-facing guide before changing its Rust code or Nix packaging.
-- Prefer well-maintained crates for protocol, cryptography, HTTP, and serialization work. Avoid replacing mature crates with bespoke implementations.
-- Keep credentials out of environment variables and logs. Follow the existing systemd `LoadCredential` and SOPS integration.
-- Keep HTTP egress behind the service's configured Squid namespace; do not add direct public egress as a shortcut.
-- Add no code comments unless explicitly requested.
-- Run focused Cargo tests and the corresponding Nix package/build checks available in the environment.
+1. Read the service's canonical documentation before changing Rust code, Nix packaging, credentials, or runtime behavior.
+2. Prefer maintained crates for protocol, cryptography, HTTP, and serialization work; avoid replacing mature crates with bespoke implementations.
+3. Keep credentials in the existing SOPS and systemd `LoadCredential` flow. Do not log secret values.
+4. Keep outbound HTTP traffic within the configured Squid-backed namespace; do not add direct public egress as a shortcut.
+5. Preserve separate service entry points when the Nix units intentionally build and test independent binaries.
+6. Add tests for both success and failure behavior, including redaction and alert paths where relevant.
+7. Run focused Cargo tests and corresponding Nix package/build checks available in the environment.
+8. Update the canonical service reference when public behavior, options, or operational assumptions change.
 
-## Message-to-Matrix
+## Commands
 
-- The service accepts `POST /send` over a Unix socket and exposes `GET /healthz`.
-- Each send request requires a valid RFC 6238 code in `X-Totp-Code`; use the existing TOTP implementation and tests rather than creating a second authentication path.
-- Read Matrix credentials from systemd credential files. Authenticate to the homeserver for each send because sleep-on-idle may freeze the process between requests.
-- Keep Reqwest traffic on the Squid-provided proxy environment.
-- The implementation and deployment details are in [docs/nixos-base/services/message-to-matrix/](../../docs/nixos-base/services/message-to-matrix/README.md).
+Run the complete Pancake service suite from the repository root:
 
-## Pancake-to-Frappe CRM
+```sh
+cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml
+```
 
-- Keep webhook and repair entry points as separate binaries over the shared library. A repair-only deployment must not build or test the webhook entry point.
-- Preserve the durable file-backed webhook queue, bounded retries, duplicate protection, and cursor checkpoint behavior when changing synchronization.
-- Keep Frappe API credentials in systemd credential files and alert through the configured Message-to-Matrix Unix socket.
-- Exercise HTTP behavior with the local mock Pancake, Frappe, and Matrix servers. Cover both successful synchronization and failure/alert paths.
-- Run the service tests from the repository root:
+To run only repair tests, add `--test repair`. The webhook and repair cases are separate test targets.
 
-  ```sh
-  cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml
-  ```
+## Canonical references
 
-- To run only repair tests, use `--test repair`; the test target is separate from the webhook tests.
-- Service architecture, option contracts, and operational caveats are documented in [docs/nixos-base/services/pancake-to-frappe-crm-v16/](../../docs/nixos-base/services/pancake-to-frappe-crm-v16/README.md).
+- [Message-to-Matrix architecture, credentials, and build](../../docs/services/message-to-matrix.md)
+- [Pancake-to-Frappe CRM configuration, behavior, and tests](../../docs/services/pancake-to-frappe-crm-v16.md)
+- [Frappe v16 composition](../../docs/services/frappe-v16.md)
+- [Frappe CRM note-field integration](../../docs/services/frappe-crm-note-field.md)
