@@ -58,7 +58,7 @@ in {
         tools = {
           slides.enable = mkOption {
             type = types.bool;
-            default = true;
+            default = false;
           };
           camofox = {
             enable = mkOption {
@@ -77,6 +77,16 @@ in {
               default = null;
             };
           };
+          bun = {
+            enable = mkOption {
+              type = types.bool;
+              default = false;
+            };
+            BUN_INSTALL_CACHE_DIR = mkOption {
+              type = types.strMatching "^/.+[^/]$";
+              default = "${cfg.stateDir}/BUN_INSTALL_CACHE_DIR";
+            };
+          };
         };
         soul-md = mkOption {
           type = types.anything;
@@ -88,7 +98,7 @@ in {
           type = types.int;
         };
         stateDir = mkOption {
-          type = types.singleLineStr;
+          type = types.strMatching "^/.+[^/]$";
         };
         sops.envFile = {
           key = mkOption {
@@ -139,14 +149,24 @@ in {
       })
       instances);
 
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: [
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg:
+      [
         "d '${cfg.stateDir}' 0711 ${toString cfg.uid} ${toString cfg.gid} - -"
-      ])
-      instances);
+      ]
+      ++ (
+        optional cfg.tools.bun.enable
+        "d '${cfg.tools.bun.BUN_INSTALL_CACHE_DIR}' 0711 ${toString cfg.uid} ${toString cfg.gid} - -"
+      ))
+    instances);
 
     containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.container.name} = mkMerge [
           cfg.modules.containers
+          (optionalAttrs (cfg.tools.bun.enable) {
+            extraFlags = [
+              "--bind=${cfg.tools.bun.BUN_INSTALL_CACHE_DIR}:${cfg.tools.bun.BUN_INSTALL_CACHE_DIR}:idmap"
+            ];
+          })
           {
             autoStart = mkIf (cfg.workaround.fix-schedules) (mkForce true);
             extraFlags = [
@@ -161,7 +181,6 @@ in {
               ];
 
               programs.nix-ld.enable = false;
-              environment.systemPackages = cfg.hermes-agent-cfg.extraPackages;
 
               users.users.${cfg.hermes-agent-cfg.user}.uid = cfg.uid;
               users.groups.${cfg.hermes-agent-cfg.group}.gid = cfg.gid;
@@ -190,12 +209,13 @@ in {
                   };
                 })
                 (optionalAttrs (cfg.tools.slides.enable) {
-                  extraPackages = [
-                    pkgs.libreoffice
-                  ];
-                  extraDependencyGroups = [
-                    "documents"
-                  ];
+                  extraPackages = with pkgs; [libreoffice];
+                  extraDependencyGroups = ["documents"];
+                })
+                (optionalAttrs (cfg.tools.bun.enable) {
+                  extraPackages = with pkgs; [bun];
+                  environment.BUN_INSTALL_CACHE_DIR = cfg.tools.bun.BUN_INSTALL_CACHE_DIR;
+                  settings.terminal.env_passthrough = ["BUN_INSTALL_CACHE_DIR"];
                 })
                 {
                   enable = true;
