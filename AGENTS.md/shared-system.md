@@ -1,6 +1,6 @@
 # Shared NixOS system layer
 
-`nixos-base/` is imported by both exported profiles. It brings in shared helpers, DNSCrypt, service modules, terminal tools, and system-wide policy. Its inactive `unmaintained/` subtree is not in the import graph.
+`nixos-base/` is imported by both exported profiles. It brings in shared helpers, DNSCrypt, service modules, terminal tools, and system-wide policy.
 
 ## Included configuration
 
@@ -33,12 +33,3 @@ The system-wide terminal profile installs Bat, eza, Fish, Micro, wl-clipboard, t
 Fish is the default user shell. Its greeting runs `uuidgen -r` and prints the date; interactive hooks show command start/end times and elapsed duration. Ensure `uuidgen` is available if the greeting fails. Micro is `EDITOR`, Nano is disabled, and interactive aliases include `cat` → `bat -p`, `ls`/`ll`/`lt` → eza, and `clear` → `clear && date`. Non-interactive scripts do not use interactive aliases.
 
 The `trash-empty` systemd timer runs persistently on the second day of odd-numbered months by default and removes items older than 56 days from all users' trash. Override `myOpt.trash-empty.frequency` or `myOpt.trash-empty.age` to change this policy. The `comma` integration can locate and run commands from nixpkgs; review whether this is appropriate on restricted or production hosts.
-
-## Parked shared-system modules
-
-These modules are not imported by `nixos-base/default.nix`:
-
-- `unmaintained/mesa-opencl.nix` is an optional Rusticl/OpenCL configuration. Its `myOpt.mesa-opencl.enable` defaults to `false`; enabling it also requires a `RUSTICL_ENABLE` value. Confirm driver and Mesa package support first.
-- `unmaintained/2511/` contains an older Caddy option shim for NixOS 25.11-era nixpkgs. Verify the pinned upstream options before importing it to avoid duplicate declarations.
-
-The parked files do not affect either exported profile unless a host imports them explicitly.

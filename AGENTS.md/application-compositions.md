@@ -24,9 +24,3 @@ Some services are standalone modules rather than full compositions:
 - [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md) provides a webhook and scheduled repair pipeline.
 - [Frappe CRM note field](frappe-crm-note-field.md) extends a selected Frappe migration container.
 - [Service primitives](service-primitives.md) documents PostgreSQL, MariaDB, Open WebUI, ingress, egress, and shared readiness behavior.
-
-## Parked compositions
-
-The unmaintained directory is not imported. Its older Chatwoot, WordPress, Camofox, CDP, and template compositions require review and porting before reuse. They may use old option names or wiring for namespaces, cgroups, proxying, and secrets. Importing one file is not enough to make it compatible with current service primitives. The WordPress module is especially incomplete: it has no `default.nix`, uses separate plugin/theme fetch helpers, and needs its PHP-FPM socket, health-check, persistence, database, proxy, and activation wiring revalidated.
-
-Treat parked code as reference material, not as maintained deployment recipes. See [retired services](retired-modules.md) before reviving any inactive module.

@@ -1,6 +1,6 @@
 # Installation module internals
 
-The install/ tree contains optional host-preparation modules. Neither exported profile imports it. This page documents the import graph, evaluation guards, and safety constraints for contributors maintaining those modules; it is not a machine-installation procedure.
+The install/ tree contains optional host-preparation modules. Neither exported profile imports it. This page documents the import graph, evaluation guards, and safety constraints for agents maintaining those modules; it is not a machine-installation procedure.
 
 ## Import boundary
 
@@ -8,7 +8,7 @@ The directory entry point is default.nix. Its imports are deliberately explicit,
 
 ## Module responsibilities
 
-| Module | Contributor-facing contract |
+| Module | Agent-relevant contract |
 | --- | --- |
 | disko-config.nix | Defines the GPT, BIOS boot, EFI, and Btrfs layout. Requires myOpt.disk.id and myOpt.disk.device. |
 | hardware-configuration.nix | Reads facter.json and fails evaluation if the hardware report is absent. |

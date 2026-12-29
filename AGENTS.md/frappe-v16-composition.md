@@ -18,29 +18,7 @@ The composition creates the Frappe frontend, backend, websocket, scheduler, queu
 
 The sleep-on-idle instance exposes a `<sliceName>.target` (by default, `<sleep-on-idle-id>.target`). Run `systemctl restart <sliceName>.target` to restart the units already grouped by `set-cgroup-parent`: the bench-build service, Frappe OCI containers, and the supporting NixOS container that hosts MariaDB and Valkey. The bench builder skips an unchanged build specification, and read-only mode skips rebuilding. The target is not enabled at boot.
 
-Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host. Every shell script in the active composition carries a shebang and the executable bit; `writeShellApplication` adds its own interpreter line and `PATH` ahead of the fragment, so the fragment's line 1 is only a comment in the wrapper, and `patchShebangs` rewrites the wrapper's line 1 to the store bash. The container runner and helper scripts are parked under [`unmaintained/`](retired-modules.md) and are not imported by the active composition.
-
-## Reusing a bench on another host (unmaintained)
-
-The unmaintained `my-frappe-helper` can copy its bench store closure and hash marker to another host. The active composition does not import or install this helper. Restoring it requires explicitly importing [`unmaintained/helpers`](retired-modules.md). Configure `frappe.bench-hash-path` on both instances, along with `frappe.benchDir`, before using it.
-
-```sh
-my-frappe-helper copy-bench \
-  --host-instance erpnext \
-  --target-instance fgg-frappe \
-  --target-host admin@target-host \
-  --target-tmp-dir '~/frappe-bench-copy'
-```
-
-Run this as a normal user. The helper reads both bench and hash paths from the tab-separated `/etc/my-frappe-helper/bench-targets.conf` that the module generates from enabled instances, so the command names instances instead of repeating paths. It validates the target instance configuration over SSH and prepares `--target-tmp-dir`, then authenticates target sudo and runs a privileged preflight. `--target-tmp-dir` is created on the target; use `'~/path'` (quoted) for a path under the SSH user's home directory. SSH key authentication and a trusted host key must already be configured.
-
-The helper reads the source bench directly from the local Nix store and copies it with `rsync` into `--target-tmp-dir` on the target, together with the source hash marker. Nothing is written on this host: there is no export archive and no source sudo, so the invoking user only needs read access to the store path and the marker. `rsync` makes an interrupted transfer resumable and reuses the staged copy on the next run.
-
-After the copy, the helper imports the staged bench into the target Nix store, verifies it with `nix-store --verify-path`, registers the GC root, and installs the hash marker. The staged copy is removed after a successful finalization. If finalization fails, the helper rolls back an incomplete GC-root update and keeps the staged copy so that rerunning finishes the transfer.
-
-The parents of the target bench and hash marker are created by the module's `systemd.tmpfiles.rules`; preflight verifies that every parent exists, is root-owned, traversable (`0111`), not group- or world-writable, and not a symlink. An existing bench path must be absent or a root-owned symlink; an existing hash marker must be a root-owned regular file without group- or world-write or execute permissions. `--target-tmp-dir` must be owned by the SSH user and not group- or world-writable, and it must have room for the copied bench. If preflight fails, nothing is copied. The target receiver repeats the path and permission checks before importing the staged bench.
-
-Instance names must match enabled Frappe instances on their respective hosts, and each name must appear exactly once in the configuration. Target paths must be below `/var/lib`, and their parent directories must be root-owned, traversable, not group- or world-writable, and not symlinks. The helper reports an error if parents do not exist. It does not copy sites, logs, databases, secrets, or runtime configuration. Progress logs identify each long-running operation, while `rsync --info=progress2` reports transfer progress. If interrupted, the helper logs the active phase and stops its local child processes; the staged bench remains in `--target-tmp-dir`, and rerunning reuses it before repeating target finalization. The target needs `coreutils`, `nix`, `rsync`, and `util-linux` in its `PATH`; the source wrapper provides `coreutils`, `nix`, `openssh`, `rsync`, and `util-linux`. The staged copy is written by the SSH user, so the target Nix daemon must trust that user to import store paths.
+Single-use volume, health-check, and service values are inlined; mounted shell and Python scripts reference source paths inline for copying into the Nix store and are invoked through Bash or Python; executable wrappers remain where commands run directly on the host. Every shell script in the active composition carries a shebang and the executable bit; `writeShellApplication` adds its own interpreter line and `PATH` ahead of the fragment, so the fragment's line 1 is only a comment in the wrapper, and `patchShebangs` rewrites the wrapper's line 1 to the store bash.
 
 ## First deployment and upgrades
 
@@ -58,19 +36,9 @@ Site creation leaves the site's database name, user, and password to Frappe, whi
 
 `valkey.cache.serverName` and `valkey.queue.serverName` configure the NixOS Redis/Valkey instance names. They default to `cache` and `queue` and must remain distinct. The derived in-container mount paths are exposed as read-only `valkey.cache.socketDir`, `valkey.queue.socketDir`, and `valkey.queue.dataDir` options. When Helpdesk is enabled, its branch must be a `v16.x.y` version tag. Helpdesk uses Redis Search on the cache instance: Redis 8 or newer provides it built in; when the cache server is Valkey, configure `valkey-search.package` with a Valkey Search module package; `pkgs.myPkgs.valkey-search-v1_3` is provided as an example. The selected package must expose `minimumValkeyVersion`; the module asserts that the Valkey server package meets that requirement. The Valkey Search 1.3.0 package requires Valkey 9.1.0 or newer. No Search toggle or manually supplied module path is needed.
 
-### Unmaintained container runner
-
-The unmaintained `frappe.runner` utility is not imported by the active composition; restore it by explicitly importing [`unmaintained/container-run.nix`](retired-modules.md). It names a command installed in the system profile that runs work inside the running backend container, which has the bench, the writable sites directory, the database socket, and the Valkey sockets. It defaults to `frappe-<instance>` and always takes the form `<runner> run -- <command>`, so `frappe-erpnext run -- bench --site erp.example.com list-apps` runs the `bench` CLI as the container's `frappe` user, and `frappe-erpnext run -- ./install-app.sh erpnext` copies the host file into the container, executes it there with its arguments, and removes it afterwards. Scripts run with their shebang, and a script without one runs as a shell script. The command propagates the exit status, refuses to start when the backend container is stopped, and prints usage instead of touching the container when `run --` is missing. Login methods, app installations, and one-off `bench` operations belong here rather than in the module, so the migration step only synchronizes apps and runs `bench migrate`.
-
 Containers run as `frappe` (uid 1000) with `--cap-drop=ALL`, `--security-opt=no-new-privileges`, and `--pids-limit=2048`; none of these constrain the workload, because the user is unprivileged and every listener is above port 1024. The `config` tmpfs is writable through group 0, so it depends on `--group-add=0`; keep that option if you change the ownership of the bench or the state directories. The bench builder keeps `--security-opt=no-new-privileges` and `--pids-limit=2048` but not `--cap-drop=ALL`, because it runs as root whenever the build unit runs as root.
 
-The state directories, container names, socket paths, and secret keys are part of the deployment contract. Coordinate changes to them across the NixOS container, Podman containers, proxy, and SOPS configuration. The previous standalone bench builder, the container runner, and the `copy-bench` helper are parked in [`unmaintained/`](retired-modules.md).
+The state directories, container names, socket paths, and secret keys are part of the deployment contract. Coordinate changes to them across the NixOS container, Podman containers, proxy, and SOPS configuration.
 
 See the [compose overview](application-compositions.md) for shared conventions, the [service primitives](service-primitives.md) for network and egress primitives, and the [sleep-on-idle guide](sleep-on-idle.md) for socket activation and cgroup freezing.
 
-
-## Related implementation notes
-
-The active composition builds the bench store closure separately from runtime containers. The reusable container runner, standalone bench builder, and cross-host bench-copy helper remain unmaintained and are not imported. The helper's implementation can stage a store closure with `rsync`, import it on a target, verify the store path, register a GC root, and install the hash marker; it does not copy sites, logs, databases, secrets, or runtime configuration. Treat this as a reference-only recovery path, not part of the maintained deployment workflow.
-
-For more detail on its parked files, see [retired modules](retired-modules.md). For network and proxy composition, see [service primitives](service-primitives.md); for activation and freezing behavior, see [sleep-on-idle](sleep-on-idle.md).
