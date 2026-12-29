@@ -66,7 +66,7 @@ Containers run as `frappe` (uid 1000) with `--cap-drop=ALL`, `--security-opt=no-
 
 The state directories, container names, socket paths, and secret keys are part of the deployment contract. Coordinate changes to them across the NixOS container, Podman containers, proxy, and SOPS configuration. The previous standalone bench builder, the container runner, and the `copy-bench` helper are parked in [`unmaintained/`](retired.md).
 
-See the [compose overview](compositions.md) for shared conventions, the [services guide](../compositions.md) for network and egress primitives, and the [sleep-on-idle guide](sleep-on-idle.md) for socket activation and cgroup freezing.
+See the [compose overview](compositions.md) for shared conventions, the [service primitives](primitives.md) for network and egress primitives, and the [sleep-on-idle guide](sleep-on-idle.md) for socket activation and cgroup freezing.
 
 
 ## Related implementation notes
