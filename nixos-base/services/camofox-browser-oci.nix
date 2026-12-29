@@ -65,7 +65,7 @@ in {
             else null;
           readOnly = true;
         };
-        cfg.CAMOFOX_UPLOADS_DIR = mkOption {
+        CAMOFOX_UPLOADS_DIR = mkOption {
           type = types.nullOr (types.strMatching "^/.+[^/]$");
           default = null;
         };
