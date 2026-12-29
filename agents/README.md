@@ -25,7 +25,7 @@ For component-specific contracts, open the topic reference whose filename matche
 
 1. Read the workflow named in the task map.
 2. Read the canonical technical reference for the option, service contract, package, helper, or composition being changed.
-3. Inspect the implementation and active import graph; verify assumptions against current code.
+3. Inspect the implementation, active import graph, and recent history; verify assumptions against current code.
 4. Identify the relevant validation in [Validation](validation.md) before editing.
 
 ## Agent workflow
@@ -37,6 +37,6 @@ For component-specific contracts, open the topic reference whose filename matche
 - Run focused formatting, module evaluation, and tests for changed components. Do not add GitHub Actions unless requested.
 - Update the relevant technical reference when implementation behavior or public contracts change.
 - Review the complete diff and verify internal links before opening or updating a pull request.
-- Open or update a PR rather than leaving work only on a branch. Do not merge it unless explicitly asked.
+- Open or update a PR rather than leaving work only on a branch. State validation performed and known limitations in the PR. Do not merge it unless explicitly asked.
 
 Keep detailed agent workflows and references in this directory. Use descriptive filenames for topic pages; this README is the single entry point. Do not create `SKILL.md` files.
