@@ -1,11 +1,14 @@
-# Service module development
+---
+name: service-module-development
+description: Use when developing NixOS service modules or multi-service compositions in this repository.
+---
 
-Use this workflow when developing NixOS service modules or multi-service compositions in this repository.
+# Service module development
 
 ## Workflow
 
 1. Read the relevant contributor reference before changing implementation or public options.
-2. Treat each named myOpt.* instance as a deployment contract. Names may determine units, sockets, containers, secrets, network namespaces, and persistent paths.
+2. Treat each named `myOpt.*` instance as a deployment contract. Names may determine units, sockets, containers, secrets, network namespaces, and persistent paths.
 3. Review ingress, egress, namespaces, cgroups, readiness, credentials, and persistence as one design.
 4. Make required packages, ports, state paths, SOPS values, hostnames, and pass-through options explicit.
 5. Register maintained modules in the active import graph; keep parked code inactive until it has been ported to current primitives.
