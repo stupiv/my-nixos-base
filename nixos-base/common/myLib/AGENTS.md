@@ -1,6 +1,6 @@
 # `pkgs.myLib` helpers
 
-This directory builds a small scoped library through Nixpkgs overlays. It is imported by [`nixos-base/common/`](../README.md), making the functions available as `pkgs.myLib` to the shared modules and their consumers.
+This directory builds a small scoped library through Nixpkgs overlays. It is imported by [`nixos-base/common/`](../AGENTS.md), making the functions available as `pkgs.myLib` to the shared modules and their consumers.
 
 The current helpers are:
 

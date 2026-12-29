@@ -1,6 +1,6 @@
 # Shared NixOS system layer
 
-`nixos-base/` provides the common system configuration imported by both exported flake modules. It brings in shared helpers, DNSCrypt, service modules, terminal tools, and system-wide policy. The inactive [`unmaintained/`](unmaintained/README.md) subtree is not part of the import graph.
+`nixos-base/` provides the common system configuration imported by both exported flake modules. It brings in shared helpers, DNSCrypt, service modules, terminal tools, and system-wide policy. The inactive [`unmaintained/`](unmaintained/AGENTS.md) subtree is not part of the import graph.
 
 ## Included configuration
 
@@ -26,15 +26,15 @@ Set the following in the consuming host:
 
 If `authorizedKeys` is non-null, SSH is enabled by default. Supply a usable key list and set `myOpt.openssh.port` whenever SSH is enabled; the port option defaults to `null`. SSH password authentication and root login are disabled by the shared settings.
 
-The shared layer declares `myPkgs` as an attribute set of packages but does not populate it. Provide `myPkgs.caddy` or `myPkgs.cloudflared` when enabling those respective services. See the [root guide](../README.md) for a host example.
+The shared layer declares `myPkgs` as an attribute set of packages but does not populate it. Provide `myPkgs.caddy` or `myPkgs.cloudflared` when enabling those respective services. See the [root guide](../AGENTS.md) for a host example.
 
 ## Service and helper directories
 
-- [`dnscrypt/`](dnscrypt/README.md) configures the encrypted local resolver and blocklist.
-- [`services/`](services/README.md) contains service instances and workload primitives.
-- [`terminal/`](terminal/README.md) configures system-wide command-line tools.
-- [`common/`](common/README.md) documents the shared package and helper options.
-- [`common/myLib/`](common/myLib/README.md) adds helper functions such as endpoint and IPv6 formatting to `pkgs.myLib`.
+- [`dnscrypt/`](dnscrypt/AGENTS.md) configures the encrypted local resolver and blocklist.
+- [`services/`](services/AGENTS.md) contains service instances and workload primitives.
+- [`terminal/`](terminal/AGENTS.md) configures system-wide command-line tools.
+- [`common/`](common/AGENTS.md) documents the shared package and helper options.
+- [`common/myLib/`](common/myLib/AGENTS.md) adds helper functions such as endpoint and IPv6 formatting to `pkgs.myLib`.
 - `common/myPkgs.nix` declares the `myPkgs` package-map option; host configurations supply its values.
 
-The [`install/`](../install/README.md) modules are not imported here. Add them separately only after completing their host-specific preparation steps.
+The [`install/`](../install/AGENTS.md) modules are not imported here. Add them separately only after completing their host-specific preparation steps.

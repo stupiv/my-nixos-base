@@ -23,7 +23,7 @@ in
       fileset = lib.fileset.unions [
         ./Cargo.lock
         ./Cargo.toml
-        (lib.fileset.fileFilter (file: file.name != "README.md") ./src)
+        (lib.fileset.fileFilter (file: file.name != "AGENTS.md") ./src)
       ];
     };
     cargoLock.lockFile = ./Cargo.lock;

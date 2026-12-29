@@ -24,4 +24,4 @@ The NixOS integration sets Home Manager's backup extension to `.backup` and curr
 
 GUI applications belong in `packages.nix` or in a dedicated profile module. Add system-wide services to the NixOS layers instead.
 
-The parked Zen Browser module is not imported. See [`unmaintained/`](unmaintained/README.md) before attempting to use it. The [laptop README](../README.md) documents the surrounding system configuration.
+The parked Zen Browser module is not imported. See [`unmaintained/`](unmaintained/AGENTS.md) before attempting to use it. The [laptop AGENTS.md](../AGENTS.md) documents the surrounding system configuration.

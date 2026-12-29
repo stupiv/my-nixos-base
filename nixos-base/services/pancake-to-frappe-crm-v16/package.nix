@@ -27,8 +27,8 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       ./Cargo.lock
       ./Cargo.toml
-      (lib.fileset.fileFilter (file: file.name != "README.md") ./src)
-      (lib.fileset.fileFilter (file: file.name != "README.md") ./tests)
+      (lib.fileset.fileFilter (file: file.name != "AGENTS.md") ./src)
+      (lib.fileset.fileFilter (file: file.name != "AGENTS.md") ./tests)
     ];
   };
   cargoLock.lockFile = ./Cargo.lock;

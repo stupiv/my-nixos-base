@@ -9,7 +9,7 @@ The flake exports two NixOS modules:
 - `nixosModules.laptop-base` combines the shared system layer with workstation, desktop, and Home Manager configuration.
 - `nixosModules.vps-base` imports the shared system layer without the laptop desktop profile.
 
-The modules do not import `install/` automatically. That directory contains optional, machine-specific installation configuration and currently includes deliberate evaluation tripwires; read its [README](install/README.md) before importing it.
+The modules do not import `install/` automatically. That directory contains optional, machine-specific installation configuration and currently includes deliberate evaluation tripwires; read its [AGENTS.md](install/AGENTS.md) before importing it.
 
 ## Use from a host flake
 
@@ -66,17 +66,17 @@ The shared system also sets defaults such as the `Asia/Ho_Chi_Minh` timezone, `e
 
 | Path | Purpose |
 | --- | --- |
-| [`nixos-base/`](nixos-base/README.md) | Shared NixOS settings, DNS, terminal tools, and services. |
-| [`laptop-base/`](laptop-base/README.md) | Desktop, laptop hardware, and Home Manager additions. |
-| [`vps-base/`](vps-base/README.md) | Minimal server entry point. |
-| [`install/`](install/README.md) | Optional disk layout, hardware detection, and installation reminders. |
-| [`nixos-base/services/`](nixos-base/services/README.md) | Service modules and shared workload primitives. |
-| [`nixos-base/services/message-to-matrix/`](nixos-base/services/message-to-matrix/README.md) | TOTP-gated Matrix messaging over a Unix socket, with Squid-restricted HTTPS egress. |
-| [`nixos-base/services/pancake-to-frappe-crm-v16/`](nixos-base/services/pancake-to-frappe-crm-v16/README.md) | Cloudflare Tunnel-published, source-IP-checked, Squid-restricted Pancake-to-Frappe CRM v16 sync with independently configurable webhook and repair units and Matrix error alerts. |
-| [`nixos-base/services/unmaintained/`](nixos-base/services/unmaintained/README.md) | Parked service modules. |
-| [`nixos-base/services/compose/`](nixos-base/services/compose/README.md) | Multi-service application configurations. |
-| [`nixos-base/terminal/`](nixos-base/terminal/README.md) | System-wide shell and command-line tools. |
-| [`laptop-base/home-manager/`](laptop-base/home-manager/README.md) | The laptop administrator's Home Manager profile. |
+| [`nixos-base/`](nixos-base/AGENTS.md) | Shared NixOS settings, DNS, terminal tools, and services. |
+| [`laptop-base/`](laptop-base/AGENTS.md) | Desktop, laptop hardware, and Home Manager additions. |
+| [`vps-base/`](vps-base/AGENTS.md) | Minimal server entry point. |
+| [`install/`](install/AGENTS.md) | Optional disk layout, hardware detection, and installation reminders. |
+| [`nixos-base/services/`](nixos-base/services/AGENTS.md) | Service modules and shared workload primitives. |
+| [`nixos-base/services/message-to-matrix/`](nixos-base/services/message-to-matrix/AGENTS.md) | TOTP-gated Matrix messaging over a Unix socket, with Squid-restricted HTTPS egress. |
+| [`nixos-base/services/pancake-to-frappe-crm-v16/`](nixos-base/services/pancake-to-frappe-crm-v16/AGENTS.md) | Cloudflare Tunnel-published, source-IP-checked, Squid-restricted Pancake-to-Frappe CRM v16 sync with independently configurable webhook and repair units and Matrix error alerts. |
+| [`nixos-base/services/unmaintained/`](nixos-base/services/unmaintained/AGENTS.md) | Parked service modules. |
+| [`nixos-base/services/compose/`](nixos-base/services/compose/AGENTS.md) | Multi-service application configurations. |
+| [`nixos-base/terminal/`](nixos-base/terminal/AGENTS.md) | System-wide shell and command-line tools. |
+| [`laptop-base/home-manager/`](laptop-base/home-manager/AGENTS.md) | The laptop administrator's Home Manager profile. |
 
 The shared layer also exposes helper functions through `pkgs.myLib`. Its `myPkgs` option only declares the package-map type; hosts provide the actual package values.
 
@@ -84,4 +84,4 @@ The shared layer also exposes helper functions through `pkgs.myLib`. Its `myPkgs
 
 Use `nix flake show` to inspect this flake's outputs. It exports modules rather than ready-to-build `nixosConfigurations`, so evaluate and build a host from the consuming flake, for example with `nixos-rebuild build --flake .#<host>`. The repository does not include a host-specific hardware profile or secrets.
 
-For encrypted secrets, the shared module imports `sops-nix` and expects the age key at `/var/lib/sops-nix/key.txt`. Define secret files and host-specific values in the consumer. See the [installation guide](install/README.md) before importing the optional installation modules.
+For encrypted secrets, the shared module imports `sops-nix` and expects the age key at `/var/lib/sops-nix/key.txt`. Define secret files and host-specific values in the consumer. See the [installation guide](install/AGENTS.md) before importing the optional installation modules.
