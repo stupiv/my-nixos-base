@@ -141,6 +141,10 @@ in {
         {
           assertion = (cfg.camofox-browser-oci-id == null) || (cfg.netns-id == cfg.camofox-browser-oci-cfg.netns-id);
         }
+        {
+          assertion = !cfg.tools.hyperframes.enable || cfg.tools.bun.enable;
+          message = "myOpt.hermes-agent.${name}.tools.hyperframes.enable requires tools.bun.enable.";
+        }
       ])
       instances);
 

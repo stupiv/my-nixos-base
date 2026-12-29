@@ -32,6 +32,6 @@ Trace the active imports and option definitions for the specific instance; do no
 
 ## General guidance
 
-- [Repository maintenance](repository-maintenance.md)
+- [Repository maintenance](README.md#repository-maintenance)
 - [Nix module development](nix-module-development.md)
 - [Validation](validation.md)
