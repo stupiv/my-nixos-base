@@ -1,6 +1,6 @@
 # Laptop profile
 
-`laptop-base/` is exported as `nixosModules.laptop-base`. It imports the shared [NixOS system layer](../shared-system/README.md), laptop-specific system modules, and a Home Manager profile for the administrator. Hardware configuration and machine identity still belong to the consuming host.
+`laptop-base/` is exported as `nixosModules.laptop-base`. It imports the shared [NixOS system layer](shared-system.md), laptop-specific system modules, and a Home Manager profile for the administrator. Hardware configuration and machine identity still belong to the consuming host.
 
 ## Desktop and hardware features
 
@@ -34,4 +34,4 @@ The following modules are not imported by the active profile:
 - The parked Zen Browser Home Manager module imports `inputs.zen-browser-flake.homeModules.default`, but the current flake does not declare that input. Restore a compatible input and pass it through module arguments before attempting to enable the module; review the upstream module and nixGL settings too.
 - `desktop-mic.nix` exposes an output monitor as a virtual microphone but hard-codes the sink name `alsa_output.pci-0000_00_1f.3.analog-stereo`. Identify the actual sink, make the value configurable if necessary, and test with target applications before reviving it.
 
-The consuming host still supplies hardware configuration, hostname, platform, `system.stateVersion`, and the required shared options. See [host integration](../../host/README.md) and [installation workflow](../../operations/README.md).
+The consuming host still supplies hardware configuration, hostname, platform, `system.stateVersion`, and the required shared options. See [host integration](host-integration.md) and [installation workflow](installation-maintenance.md).

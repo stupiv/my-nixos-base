@@ -34,8 +34,8 @@ The shared policy also applies timezone Asia/Ho_Chi_Minh, locale en_DK.UTF-8, 40
 
 ## Related implementation references
 
-- [Shared system layer](../platform/shared-system/README.md)
-- [Laptop profile](../platform/laptop/README.md)
-- [VPS profile](../platform/vps/README.md)
-- [Package scopes and helpers](../packages/helpers/README.md)
-- [Optional installation modules](../operations/install/README.md)
+- [Shared system layer](shared-system.md)
+- [Laptop profile](laptop-profile.md)
+- [VPS profile](vps-profile.md)
+- [Package scopes and helpers](package-scopes-and-helpers.md)
+- [Optional installation modules](installation-modules.md)

@@ -30,7 +30,7 @@ The hardware module consumes a Facter JSON report associated with the host confi
 
 The shared system layer expects the SOPS age key at /var/lib/sops-nix/key.txt. The reminder module makes that dependency visible during evaluation. Do not weaken or remove the check unless key provisioning is enforced elsewhere in the consuming configuration.
 
-The host also owns the initial system.stateVersion and the values listed in [host integration](../../host/README.md).
+The host also owns the initial system.stateVersion and the values listed in [host integration](host-integration.md).
 
 ## Maintenance guidance
 
