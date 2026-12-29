@@ -4,12 +4,13 @@ import sys
 from urllib.parse import unquote, urlsplit
 
 root = Path(__file__).resolve().parents[1]
-guidance = root / "AGENTS.md"
+guidance = root / "agents"
+documents = [root / "AGENTS.md", *sorted(guidance.glob("*.md"))]
 link_pattern = re.compile(r"(?<!!)\[[^\]]*\]\((?:<([^>]*)>|([^\s)]+))(?:\s+[^)]*)?\)")
 errors = []
 checked = 0
 
-for document in sorted(guidance.glob("*.md")):
+for document in documents:
     checked += 1
     content = document.read_text(encoding="utf-8")
 
@@ -29,4 +30,4 @@ if errors:
     print("\n".join(errors), file=sys.stderr)
     raise SystemExit(1)
 
-print(f"Validated local Markdown links in {checked} agent references.")
+print(f"Validated local Markdown links in {checked} agent instructions.")

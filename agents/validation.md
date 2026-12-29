@@ -41,7 +41,7 @@ Package builds should also be checked through the repository's Nix packaging whe
 
 ## Agent documentation
 
-From the repository root, check local Markdown links in `AGENTS.md/`:
+From the repository root, check local Markdown links in the root `AGENTS.md` and `agents/`:
 
 ```sh
 python3 scripts/check-agent-doc-links.py
