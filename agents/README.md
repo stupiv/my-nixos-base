@@ -2,6 +2,8 @@
 
 This directory is the single home for contributor references and agent workflows in this repository. Topic pages use descriptive filenames rather than nested `folder/README.md` files.
 
+Start with [AGENTS.md](AGENTS.md), then follow the workflow and technical reference relevant to the change.
+
 ## Repository and platform
 
 - [Host integration](host-integration.md): the boundary between reusable modules and consuming hosts.
@@ -27,4 +29,4 @@ This directory is the single home for contributor references and agent workflows
 - [Service module development](service-module-development.md): service composition, security, and lifecycle.
 - [Rust service development](rust-service-development.md): Rust implementation, testing, and packaging.
 
-Start with the root [AGENTS.md](../AGENTS.md), then follow the workflow and technical reference relevant to the change. Keep each technical contract in one canonical file and update its links when filenames change.
+Keep each technical contract in one canonical file and update its links when filenames change.

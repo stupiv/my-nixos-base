@@ -1,18 +1,18 @@
 # Contributor instructions
 
-This repository is a reusable NixOS module library. It does not contain a complete host configuration, and the root directory intentionally has no README.
+This repository is a reusable NixOS module library. It does not contain a complete host configuration, and the repository root intentionally has no README.
 
 ## Read before changing code
 
-1. Read the relevant workflow in [Nix module development](agents/nix-module-development.md), [service module development](agents/service-module-development.md), or [Rust service development](agents/rust-service-development.md).
-2. Read the relevant technical reference in [the agent guidance index](agents/README.md) before changing an exported option, service contract, package, helper, or composition.
+1. Read the relevant workflow in [Nix module development](nix-module-development.md), [service module development](service-module-development.md), or [Rust service development](rust-service-development.md).
+2. Read the relevant technical reference in the [agent guidance index](README.md) before changing an exported option, service contract, package, helper, or composition.
 3. Inspect the implementation and its active import graph; do not assume parked or unmaintained modules are maintained or imported.
 
 ## Guidance structure
 
-- [agents/](agents/README.md) contains contributor references and agent workflows.
+- This directory contains contributor references and agent workflows.
 - Use descriptive filenames for individual topics; keep technical contracts in their canonical reference and link workflows to them.
-- Keep this root file as the repository-wide entry point; do not create a root README.md or SKILL.md.
+- Keep this file as the entry point for contributor guidance; do not create a root README.md or SKILL.md.
 
 ## Change workflow
 
@@ -25,4 +25,4 @@ This repository is a reusable NixOS module library. It does not contain a comple
 - Review the complete diff and verify all internal links before opening or updating a pull request.
 - Open or update a PR rather than leaving work only on a branch. Do not merge it unless explicitly asked.
 
-For Nix and service-specific conventions, follow the relevant workflow and technical references under agents/.
+For Nix and service-specific conventions, follow the relevant workflow and technical references in this directory.
