@@ -38,7 +38,7 @@ The Matrix username, password, and TOTP secret are read from SOPS and passed thr
 
 ## Build
 
-`package.nix` builds with the pinned Fenix nightly toolchain and Cranelift codegen backend (`buildType = "debug"`, `doCheck = true`). The Rust package source fileset contains the Cargo manifests and implementation files under `src/`; service modules and human-facing documentation are outside the Rust source hash. Axum 0.8.9 remains the latest stable Axum release. Reqwest 0.13.5, HMAC 0.13.0, SHA-1 0.11.0, and Tokio 1.54.1 require Rust 1.85 or newer, which the pinned Fenix nightly satisfies. Reqwest uses Rustls' platform verifier and system-proxy support, relying on the host's system CA trust store. The package sets `dontCargoUseSystemLibs = true` because Nixpkgs 26.11 otherwise forces `aws-lc-sys` to link against its system AWS-LC package; the crate therefore compiles its bundled AWS-LC.
+`package.nix` builds with the pinned Fenix nightly toolchain and Cranelift codegen backend (`buildType = "debug"`, `doCheck = true`). The Rust package source fileset contains the Cargo manifests and implementation files under `src/`; service modules and agent reference files are outside the Rust source hash. Axum 0.8.9 remains the latest stable Axum release. Reqwest 0.13.5, HMAC 0.13.0, SHA-1 0.11.0, and Tokio 1.54.1 require Rust 1.85 or newer, which the pinned Fenix nightly satisfies. Reqwest uses Rustls' platform verifier and system-proxy support, relying on the host's system CA trust store. The package sets `dontCargoUseSystemLibs = true` because Nixpkgs 26.11 otherwise forces `aws-lc-sys` to link against its system AWS-LC package; the crate therefore compiles its bundled AWS-LC.
 
 
 ## Source layout

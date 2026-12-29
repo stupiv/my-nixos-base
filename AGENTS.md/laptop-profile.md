@@ -27,11 +27,4 @@ The integration currently derives `home.stateVersion` from `config.system.nixos.
 
 `laptop-base/common/` is imported by both the NixOS laptop module and the Home Manager profile. It currently imports only `nix.nix`, which adds the Hermes Agent Cachix substituter and trusted public key. It does not define overlays or populate `pkgs.pkgs-2605` / `pkgs.pkgs-2611`; the independent flake inputs do not create those package attributes automatically. If removing the cache, remove its substituter and trusted key together. The VPS module does not import this laptop-specific cache configuration.
 
-## Parked laptop modules
-
-The following modules are not imported by the active profile:
-
-- The parked Zen Browser Home Manager module imports `inputs.zen-browser-flake.homeModules.default`, but the current flake does not declare that input. Restore a compatible input and pass it through module arguments before attempting to enable the module; review the upstream module and nixGL settings too.
-- `desktop-mic.nix` exposes an output monitor as a virtual microphone but hard-codes the sink name `alsa_output.pci-0000_00_1f.3.analog-stereo`. Identify the actual sink, make the value configurable if necessary, and test with target applications before reviving it.
-
 The consuming host still supplies hardware configuration, hostname, platform, `system.stateVersion`, and the required shared options. See [host integration](host-integration.md) and [installation workflow](installation-maintenance.md).

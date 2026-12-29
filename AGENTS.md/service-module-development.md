@@ -7,14 +7,14 @@ description: Use when developing NixOS service modules or multi-service composit
 
 ## Workflow
 
-1. Read the relevant contributor reference before changing implementation or public options.
+1. Read the relevant agent reference before changing implementation or public options.
 2. Treat each named `myOpt.*` instance as a deployment contract. Names may determine units, sockets, containers, secrets, network namespaces, and persistent paths.
 3. Review ingress, egress, namespaces, cgroups, readiness, credentials, and persistence as one design.
 4. Make required packages, ports, state paths, SOPS values, hostnames, and pass-through options explicit.
-5. Register maintained modules in the active import graph; keep parked code inactive until it has been ported to current primitives.
+5. Register modules in the active import graph and verify that all required imports are wired.
 6. Use meaningful application-level readiness checks. A socket or process being present is not sufficient.
 7. Preserve upstream service unit settings unless the task explicitly requires a change.
-8. Test changes in a consuming host configuration and update the canonical contributor reference.
+8. Test changes in a consuming host configuration and update the canonical agent reference.
 
 ## Security and lifecycle constraints
 

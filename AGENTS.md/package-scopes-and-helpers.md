@@ -15,7 +15,6 @@ The laptop profile's separate `laptop-base/common/` directory adds a Hermes Agen
 
 The active Valkey Search 1.3 package extracts the precompiled `valkeysearch.so` module from the upstream `valkey/valkey-bundle` container image, runs `autoPatchelfHook` against OpenSSL, zlib, c-ares, and systemd, and packages it for `x86_64-linux` and `aarch64-linux`. The Frappe Helpdesk integration can use `pkgs.myPkgs.valkey-search-v1_3` as a package providing Redis Search when its cache server is Valkey. The package exports `minimumValkeyVersion`; the Frappe module asserts that the selected Valkey server version meets it. Valkey Search 1.3.0 requires Valkey 9.1.0 or newer.
 
-An inactive build attempt under the parked package modules builds from source with CMake and static protobuf, gtest, and abseil. It is retained for reference; the active package uses the precompiled upstream bundle.
 
 ## Helper overlay: `pkgs.myLib`
 

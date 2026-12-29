@@ -7,7 +7,7 @@ description: Use when changing or testing the Rust services in message-to-matrix
 
 ## Workflow
 
-1. Read the service's canonical contributor reference before changing Rust code, Nix packaging, credentials, or runtime behavior.
+1. Read the service's canonical service reference before changing Rust code, Nix packaging, credentials, or runtime behavior.
 2. Prefer maintained crates for protocol, cryptography, HTTP, and serialization work; avoid replacing mature crates with bespoke implementations.
 3. Keep credentials in the existing SOPS and systemd `LoadCredential` flow. Do not log secret values.
 4. Keep outbound HTTP traffic within the configured Squid-backed namespace; do not add direct public egress as a shortcut.
