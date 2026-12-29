@@ -9,7 +9,7 @@ description: Use when making repository changes, maintaining agent guidance, or 
 
 - `agents/` contains the repository's detailed instructions, technical references, and workflows for coding agents.
 - `agents/README.md` is the single entry point and task router; the root `AGENTS.md` provides discovery and repository-wide workflow instructions.
-- Files under `agents/` are self-maintained by coding agents. Update the relevant reference in the same change when implementation behavior, required options, defaults, or lifecycle assumptions change.
+- Files under `agents/` are self-maintained by coding agents. Persist new repository-specific user instructions, preferences, and conventions as instructions in `agents/`, choosing the applicable general or component-specific reference. Do not merely follow them in the current turn: apply them immediately and include their persistent guidance in the same change. Also update the relevant reference when implementation behavior, required options, defaults, or lifecycle assumptions change.
 - Use descriptive filenames for topic references and workflows. Keep component-specific contracts, options, defaults, and lifecycle details in dedicated topic references; keep overviews and workflows concise and link to those references. Avoid adding unrelated component details to broader guidance, which increases context loading and noise.
 - Keep one canonical explanation for each technical contract. Workflows should link to technical references rather than duplicate them.
 - Keep implementation paths in technical references so agents can verify documented behavior against source.
