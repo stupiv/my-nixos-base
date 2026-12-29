@@ -5,34 +5,28 @@ description: Use when developing NixOS service modules or multi-service composit
 
 # Service module development
 
-## Instance and dependency contracts
+## Workflow
 
-- Most workloads are configured as named instances under `myOpt.*`; treat instance names as persistent identifiers because they may determine unit names, sockets, container names, state paths, and secret identifiers.
-- Keep deployment-specific values explicit. Document required package values, ports, paths, SOPS keys, hostnames, and pass-through options.
-- Register active modules in the appropriate `default.nix`; keep parked modules outside active import lists.
-- Use read-only derived options for values repeated by other modules, especially in-container paths and generated unit names.
+1. Read the relevant service reference before changing its implementation or public options.
+2. Treat each named `myOpt.*` instance as a deployment contract. Names may determine units, sockets, containers, secrets, network namespaces, and persistent paths.
+3. Review ingress, egress, namespaces, cgroups, readiness, credentials, and persistence as one design.
+4. Make required packages, ports, state paths, SOPS values, hostnames, and pass-through options explicit.
+5. Register maintained modules in the active import graph; keep parked code inactive until it has been ported to current primitives.
+6. Use meaningful application-level readiness checks. A socket or process being present is not sufficient.
+7. Preserve upstream service unit settings unless the task explicitly requires a change.
+8. Test changes in a consuming host configuration and update the canonical human-facing reference.
 
-## Network namespaces and Squid
+## Security and lifecycle constraints
 
-- Treat namespace, proxy, egress, ingress, and cgroup configuration as one design; review them together.
-- For Squid-backed clients, compose through `cfg.modules.squid` and `clients.<service-instance>`. The client key is the service instance name, not necessarily `squid-id`.
-- Configure the host listener using `modules.squid.port` and the namespace listener using `squid.proxy-port`.
-- Keep the service's `squid-id` distinct when its default sleep-on-idle endpoint would otherwise overlap the application's endpoint.
-- Make dependent services require Squid's read-only `readyUnit`; do not invent or duplicate readiness-unit names.
-- Restrict each workload's egress to the required FQDNs. Keep secrets out of environment variables and Nix source; use SOPS and systemd credentials where the existing module pattern calls for them.
+Keep secrets out of Nix source, logs, and environment variables when the module's systemd credential pattern is available. Keep isolated workload egress restricted to the destinations actually required. Do not put readiness units inside the workload cgroup they must inspect. Consider that sleep-on-idle freezes processes without gracefully stopping them or closing database connections.
 
-## Readiness and sleep-on-idle
+## Canonical references
 
-- A socket being present is not proof that an application is ready. Use an application-level check appropriate to the workload, and cite an upstream source for externally defined health-check paths.
-- Configure at least one readiness mechanism for each sleep-on-idle endpoint. Keep readiness dependencies out of the cgroup membership lists they are responsible for checking.
-- Ensure readiness units thaw the target slice before probing it. The workload should be frozen only after activation is no longer needed.
-- Consider the impact of freezing stateful services and open database connections; sleep-on-idle pauses processes rather than gracefully stopping them.
-- Make backup and restore readiness meaningful: verify the service can perform the relevant local operation, not merely that a process or socket exists.
-
-## Container and application constraints
-
-- Preserve upstream service unit settings unless the task explicitly requires changing them. In particular, do not edit upstream systemd unit settings for Open WebUI.
-- For Open WebUI, check the current container, id-mapping, socket, and readiness limitations in the [service reference](../../docs/nixos-base/services/README.md) before changing integration behavior.
-- For PostgreSQL readiness, prefer its host-side Unix-socket check and explicit `postgres` role over a TCP listener or root process.
-- Keep persistent state, sockets, container names, unit names, and SOPS identifiers coordinated across compositions.
-- For detailed interfaces and current deployment assumptions, consult the human-facing [services guide](../../docs/nixos-base/services/README.md) and [compose guide](../../docs/nixos-base/services/compose/README.md).
+- [Service architecture index](../../docs/services/README.md)
+- [Shared service primitives](../../docs/services/primitives.md)
+- [Application compositions](../../docs/services/compositions.md)
+- [Sleep-on-idle lifecycle and readiness](../../docs/services/sleep-on-idle.md)
+- [Frappe v16](../../docs/services/frappe-v16.md)
+- [Message-to-Matrix](../../docs/services/message-to-matrix.md)
+- [Pancake-to-Frappe CRM v16](../../docs/services/pancake-to-frappe-crm-v16.md)
+- [Frappe CRM note fields](../../docs/services/frappe-crm-note-field.md)
