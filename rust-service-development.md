@@ -28,7 +28,7 @@ To run only repair tests, add `--test repair`. Webhook tests are a separate targ
 
 ## Canonical references
 
-- [Message-to-Matrix implementation](../../docs/services/message-to-matrix/README.md)
-- [Pancake-to-Frappe CRM implementation, behavior, and tests](../../docs/services/pancake-to-frappe-crm-v16/README.md)
-- [Frappe v16 composition](../../docs/services/frappe-v16/README.md)
-- [Frappe CRM note-field integration](../../docs/services/frappe-crm-note-field/README.md)
+- [Message-to-Matrix implementation](message-to-matrix.md)
+- [Pancake-to-Frappe CRM implementation, behavior, and tests](pancake-to-frappe-crm-v16.md)
+- [Frappe v16 composition](frappe-v16-composition.md)
+- [Frappe CRM note-field integration](frappe-crm-note-field.md)

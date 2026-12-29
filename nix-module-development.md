@@ -30,10 +30,10 @@ Prefer well-maintained Nixpkgs packages and libraries over bespoke implementatio
 
 ## Canonical references
 
-- [Host integration boundary](../../docs/host/README.md)
-- [Shared NixOS layer](../../docs/platform/shared-system/README.md)
-- [Laptop profile](../../docs/platform/laptop/README.md)
-- [VPS profile](../../docs/platform/vps/README.md)
-- [Package scopes and helper overlays](../../docs/packages/helpers/README.md)
+- [Host integration boundary](host-integration.md)
+- [Shared NixOS layer](shared-system.md)
+- [Laptop profile](laptop-profile.md)
+- [VPS profile](vps-profile.md)
+- [Package scopes and helper overlays](package-scopes-and-helpers.md)
 
 A bare `nix flake show` inspects outputs but does not evaluate a complete host; this repository does not define host-specific `nixosConfigurations`. Validate changes in a consuming host configuration.

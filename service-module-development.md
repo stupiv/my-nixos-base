@@ -22,11 +22,11 @@ Keep secrets out of Nix source, logs, and environment variables when the module'
 
 ## Canonical references
 
-- [Service architecture index](../../docs/services/README.md)
-- [Shared service primitives](../../docs/services/primitives/README.md)
-- [Application compositions](../../docs/services/compositions/README.md)
-- [Sleep-on-idle lifecycle and readiness](../../docs/services/sleep-on-idle/README.md)
-- [Frappe v16](../../docs/services/frappe-v16/README.md)
-- [Message-to-Matrix](../../docs/services/message-to-matrix/README.md)
-- [Pancake-to-Frappe CRM v16](../../docs/services/pancake-to-frappe-crm-v16/README.md)
-- [Frappe CRM note fields](../../docs/services/frappe-crm-note-field/README.md)
+- [Service architecture index](service-architecture.md)
+- [Shared service primitives](service-primitives.md)
+- [Application compositions](application-compositions.md)
+- [Sleep-on-idle lifecycle and readiness](sleep-on-idle.md)
+- [Frappe v16](frappe-v16-composition.md)
+- [Message-to-Matrix](message-to-matrix.md)
+- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md)
+- [Frappe CRM note fields](frappe-crm-note-field.md)
