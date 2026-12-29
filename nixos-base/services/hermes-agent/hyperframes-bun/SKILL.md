@@ -1,6 +1,6 @@
 ---
 name: hyperframes-bun
-description: Use HyperFrames with Bun commands and its upstream skill references.
+description: Create HTML-based videos and motion graphics.
 ---
 
 # HyperFrames with Bun

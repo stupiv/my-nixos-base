@@ -250,6 +250,9 @@ in {
                   };
                 }
               ];
+              systemd.services.hermes-agent.preStart = mkIf cfg.tools.hyperframes.enable ''
+                hermes curator lock hyperframes-bun
+              '';
             };
           }
         ];
