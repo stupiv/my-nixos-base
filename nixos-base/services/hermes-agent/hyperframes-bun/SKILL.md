@@ -1,6 +1,6 @@
 ---
 name: hyperframes-bun
-description: Create HTML-based videos and motion graphics.
+description: Render WebM videos from HTML compositions.
 ---
 
 # HyperFrames with Bun
