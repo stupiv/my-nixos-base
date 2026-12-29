@@ -65,6 +65,10 @@ in {
             else null;
           readOnly = true;
         };
+        cfg.CAMOFOX_UPLOADS_DIR = mkOption {
+          type = types.nullOr (types.strMatching "^/.+[^/]$");
+          default = null;
+        };
       };
     }));
   };
@@ -108,16 +112,14 @@ in {
       })
       instances);
 
-    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: let
-        inherit (cfg.oci-container-cfg.environment) CAMOFOX_UPLOADS_DIR;
-      in [
-        "d '${CAMOFOX_UPLOADS_DIR}' 0771 1000 0 - -"
-      ])
+    systemd.tmpfiles.rules = flatten (mapAttrsToList (name: cfg: (
+        optionals (cfg.CAMOFOX_UPLOADS_DIR != null) [
+          "d '${cfg.CAMOFOX_UPLOADS_DIR}' 0771 1000 0 - -"
+        ]
+      ))
       instances);
 
-    virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (name: cfg: let
-        inherit (cfg.modules.virtualisation.oci-containers.containers.environment) CAMOFOX_UPLOADS_DIR;
-      in {
+    virtualisation.oci-containers.containers = mkMerge (mapAttrsToList (name: cfg: {
         ${cfg.oci-container.name} = mkMerge [
           cfg.modules.virtualisation.oci-containers.containers
           {
@@ -125,11 +127,12 @@ in {
             autoRemoveOnStop = true;
             inherit (cfg.modules.virtualisation.oci-containers.containers) image;
             environment = {
-              inherit (cfg.modules.virtualisation.oci-containers.containers.environment) CAMOFOX_PORT CAMOFOX_UPLOADS_DIR;
+              inherit (cfg.modules.virtualisation.oci-containers.containers.environment) CAMOFOX_PORT;
+              CAMOFOX_UPLOADS_DIR = mkIf (cfg.CAMOFOX_UPLOADS_DIR != null) cfg.CAMOFOX_UPLOADS_DIR;
               CAMOFOX_BIND_HOST = mkDefault "::1";
             };
             environmentFiles = [outerCfg.sops.secrets.${cfg.sops.envFile.key}.path];
-            volumes = ["${CAMOFOX_UPLOADS_DIR}:${CAMOFOX_UPLOADS_DIR}"];
+            volumes = optionals (cfg.CAMOFOX_UPLOADS_DIR != null) ["${cfg.CAMOFOX_UPLOADS_DIR}:${cfg.CAMOFOX_UPLOADS_DIR}"];
             extraOptions =
               [
                 "--shm-size=2g"
