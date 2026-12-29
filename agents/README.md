@@ -2,7 +2,7 @@
 
 This directory contains the operating instructions and technical references for coding agents working in this repository. It is an agent-only instruction set.
 
-These files are self-maintained by coding agents. Agents are responsible for keeping the relevant workflows and technical references accurate as part of implementation work; human contributors are not expected to maintain this directory. Keep one canonical explanation for each technical contract and update it when implementation behavior, public contracts, defaults, or lifecycle assumptions change.
+These files are self-maintained by coding agents. Agents are responsible for keeping the relevant workflows and technical references accurate as part of implementation work; human contributors are not expected to maintain this directory. Keep one canonical explanation for each technical contract and update it when implementation behavior, public contracts, defaults, or lifecycle assumptions change. Treat `agents/` as an evolving knowledge base: improve its organization, accuracy, discoverability, and information density when doing so can reduce context loading, repeated investigation, unnecessary tool calls, or reasoning effort in future sessions. Preserve essential context; do not optimize for brevity at the expense of correctness or completeness.
 
 This repository is a reusable NixOS module library, not a complete host configuration. Keep machine-specific hardware, identity, secrets, and host configuration in the consuming system.
 
