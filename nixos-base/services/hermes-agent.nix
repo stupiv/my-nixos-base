@@ -87,6 +87,10 @@ in {
               default = "${cfg.stateDir}/BUN_INSTALL_CACHE_DIR";
             };
           };
+          hyperframes.enable = mkOption {
+            type = types.bool;
+            default = false;
+          };
         };
         soul-md = mkOption {
           type = types.anything;
@@ -211,6 +215,10 @@ in {
                 (optionalAttrs (cfg.tools.slides.enable) {
                   extraPackages = with pkgs; [libreoffice];
                   extraDependencyGroups = ["documents"];
+                })
+                (optionalAttrs (cfg.tools.hyperframes.enable) {
+                  hermesHomeFiles."skills/hyperframes-bun/SKILL.md" =
+                    ./hermes-agent/hyperframes-bun/SKILL.md;
                 })
                 (optionalAttrs (cfg.tools.bun.enable) {
                   extraPackages = with pkgs; [bun];
