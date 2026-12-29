@@ -4,17 +4,17 @@ This section is the contributor reference for nixos-base/services/. Service modu
 
 ## Architecture references
 
-- [Service primitives](primitives/README.md): namespaces, Squid egress, socket proxying, storage, and readiness interfaces.
-- [Sleep-on-idle](sleep-on-idle/README.md): socket activation, readiness dependencies, and cgroup freezing.
-- [Application compositions](compositions/README.md): composition imports and the contracts shared by multi-service applications.
-- [Retired and parked modules](retired/README.md): code outside the active import graph and constraints to check before porting it.
+- [Service primitives](service-primitives.md): namespaces, Squid egress, socket proxying, storage, and readiness interfaces.
+- [Sleep-on-idle](sleep-on-idle.md): socket activation, readiness dependencies, and cgroup freezing.
+- [Application compositions](application-compositions.md): composition imports and the contracts shared by multi-service applications.
+- [Retired and parked modules](retired-modules.md): code outside the active import graph and constraints to check before porting it.
 
 ## Service implementation references
 
-- [Frappe v16 composition](frappe-v16/README.md)
-- [Message-to-Matrix](message-to-matrix/README.md)
-- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16/README.md)
-- [Frappe CRM note field](frappe-crm-note-field/README.md)
+- [Frappe v16 composition](frappe-v16-composition.md)
+- [Message-to-Matrix](message-to-matrix.md)
+- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md)
+- [Frappe CRM note field](frappe-crm-note-field.md)
 
 ## Contribution checklist
 
