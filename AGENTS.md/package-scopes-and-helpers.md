@@ -28,3 +28,7 @@ The active Valkey Search 1.3 package extracts the precompiled `valkeysearch.so` 
 - `replaceModules`: build `disabledModules` entries and replacement module paths for a selected nixpkgs source.
 
 These helpers are used by service endpoint, proxy, and module-composition code. Keep their input and formatting behavior consistent when changing them; a small change can affect sockets and URLs across multiple services.
+
+## General guidance
+
+See [Nix module development](nix-module-development.md) and [Validation](validation.md) for the general module workflow and checks.

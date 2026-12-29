@@ -18,17 +18,39 @@ description: Use when changing or testing the Rust services in message-to-matrix
 
 ## Commands
 
-Run the complete Pancake service suite from the repository root:
+Run all Pancake integration tests from the repository root. Both feature flags are needed because each test target declares its own required feature:
 
 ```sh
-cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml
+cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml --features webhook,repair
 ```
 
-To run only repair tests, add `--test repair`. Webhook tests are a separate target.
+Run an individual integration target by selecting its corresponding feature:
 
-## Canonical references
+```sh
+cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml --features repair --test repair
+cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml --features webhook --test webhook
+```
 
-- [Message-to-Matrix implementation](message-to-matrix.md)
-- [Pancake-to-Frappe CRM implementation, behavior, and tests](pancake-to-frappe-crm-v16.md)
-- [Frappe v16 composition](frappe-v16-composition.md)
-- [Frappe CRM note-field integration](frappe-crm-note-field.md)
+The Message-to-Matrix crate currently has no dedicated Rust test targets; this command still checks that the crate compiles:
+
+```sh
+cargo test --manifest-path nixos-base/services/message-to-matrix/Cargo.toml
+```
+
+Run Rust formatting checks for either manifest with:
+
+```sh
+cargo fmt --manifest-path <path-to-Cargo.toml> -- --check
+```
+
+## Implementation map
+
+- Message-to-Matrix: `nixos-base/services/message-to-matrix/Cargo.toml`, `src/main.rs`, and `package.nix`.
+- Pancake-to-Frappe CRM: `nixos-base/services/pancake-to-frappe-crm-v16/Cargo.toml`, `src/`, `tests/`, and `package.nix`.
+- Nix service integration and systemd contracts are defined alongside each Rust package in its service directory.
+
+## General guidance
+
+- [Service module development](service-module-development.md)
+- [Nix module development](nix-module-development.md)
+- [Validation](validation.md)

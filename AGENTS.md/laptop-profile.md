@@ -27,4 +27,8 @@ The integration currently derives `home.stateVersion` from `config.system.nixos.
 
 `laptop-base/common/` is imported by both the NixOS laptop module and the Home Manager profile. It currently imports only `nix.nix`, which adds the Hermes Agent Cachix substituter and trusted public key. It does not define overlays or populate `pkgs.pkgs-2605` / `pkgs.pkgs-2611`; the independent flake inputs do not create those package attributes automatically. If removing the cache, remove its substituter and trusted key together. The VPS module does not import this laptop-specific cache configuration.
 
-The consuming host still supplies hardware configuration, hostname, platform, `system.stateVersion`, and the required shared options. See [host integration](host-integration.md) and [installation workflow](installation-maintenance.md).
+The consuming host still supplies hardware configuration, hostname, platform, `system.stateVersion`, and the required shared options.
+
+## General guidance
+
+See [Nix module development](nix-module-development.md), [Host integration](host-integration.md), and [Validation](validation.md) for the general module workflow and host boundary.

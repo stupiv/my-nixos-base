@@ -1,9 +1,7 @@
 # Platform module architecture
 
-The two exported profiles share the policy and services in nixos-base/. The profiles differ in their import graphs; hardware, identity, secrets, and host platform remain outside the reusable module library.
+The exported profiles share the policy and services in `nixos-base/`. The profiles differ in their import graphs; hardware, identity, secrets, and host platform remain outside the reusable module library.
 
-- [Shared NixOS layer](shared-system.md): common imports, defaults, assertions, and host-facing options.
-- [Laptop profile](laptop-profile.md): workstation modules, Home Manager integration, package-set assumptions.
-- [VPS profile](vps-profile.md): server entry point and its relation to the shared layer.
+The shared layer is imported through `nixos-base/default.nix`; the laptop and VPS entry points are `laptop-base/default.nix` and `vps-base/default.nix`.
 
-For the public module boundary and evaluation requirements, see [host integration](host-integration.md).
+For the public module boundary and evaluation requirements, see [Host integration](host-integration.md) and [Nix module development](nix-module-development.md).

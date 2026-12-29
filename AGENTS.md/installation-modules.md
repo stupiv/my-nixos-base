@@ -39,3 +39,7 @@ The host also owns the initial system.stateVersion and the values listed in [hos
 - Keep hardware reports and host-specific secrets outside generic reusable defaults.
 - Preserve deliberate evaluation failures until the associated host requirement is satisfied by another explicit mechanism.
 - Update this reference when the import list, layout, or evaluation guards change.
+
+## General guidance
+
+See [Nix module development](nix-module-development.md), [Host integration](host-integration.md), and [Validation](validation.md) for the general module workflow and host boundary.

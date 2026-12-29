@@ -72,3 +72,7 @@ visibility is more restrictive than access to CRM Leads or Deals.
 ## Legacy app retained for migration
 
 The `frappe_compose_crm_note_column` package remains only to uninstall existing legacy installations during migration. Its app source stays mounted for the pre-migration uninstall hook; the active field manager is implemented through Frappe Server Scripts and uses `myOpt.frappe-crm-note-field.<name>.field-name`.
+
+## General guidance
+
+See [Service module development](service-module-development.md), [Nix module development](nix-module-development.md), and [Validation](validation.md) for the general implementation workflow and checks.
