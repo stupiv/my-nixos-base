@@ -40,5 +40,18 @@ Containers run as `frappe` (uid 1000) with `--cap-drop=ALL`, `--security-opt=no-
 
 The state directories, container names, socket paths, and secret keys are part of the deployment contract. Coordinate changes to them across the NixOS container, Podman containers, proxy, and SOPS configuration.
 
+## Implementation map
+
+- Composition imports and module wiring: `nixos-base/services/compose/frappe-v16-compose/default.nix`.
+- Option declarations: `nixos-base/services/compose/frappe-v16-compose/options.nix`.
+- Frappe containers and bench lifecycle: `nixos-base/services/compose/frappe-v16-compose/frappe.nix`.
+- Supporting database, Valkey, container, network, proxy, and egress definitions are split across the other Nix modules in `nixos-base/services/compose/frappe-v16-compose/`.
+- The separate CRM note-field integration lives in `nixos-base/services/frappe-crm-note-field/`.
+
+Start at the composition import entry point and follow its imports before editing a behavior described above.
+
 See the [compose overview](application-compositions.md) for shared conventions, the [service primitives](service-primitives.md) for network and egress primitives, and the [sleep-on-idle guide](sleep-on-idle.md) for socket activation and cgroup freezing.
 
+## General guidance
+
+See [Service module development](service-module-development.md), [Nix module development](nix-module-development.md), and [Validation](validation.md) for the general implementation workflow and checks.

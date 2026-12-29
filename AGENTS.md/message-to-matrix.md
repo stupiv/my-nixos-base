@@ -44,3 +44,7 @@ The Matrix username, password, and TOTP secret are read from SOPS and passed thr
 ## Source layout
 
 `src/main.rs` contains the Axum Unix-socket server, TOTP verification, Matrix login and message requests, and RFC HOTP/TOTP tests. Outbound Reqwest requests use the system proxy environment injected by the service's Squid-backed network namespace. The server reads credentials from systemd's credential directory and exposes `/send` and `/healthz`.
+
+## General guidance
+
+See [Rust service development](rust-service-development.md), [Service module development](service-module-development.md), and [Validation](validation.md) for the general implementation workflow and checks.

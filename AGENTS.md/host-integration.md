@@ -32,10 +32,17 @@ The repository exports modules rather than host-specific nixosConfigurations. ni
 
 The shared policy also applies timezone Asia/Ho_Chi_Minh, locale en_DK.UTF-8, 400% zram, and a forced empty swapDevices list. Changes to these defaults affect consuming systems and must be treated as compatibility-sensitive.
 
-## Related implementation references
+## Implementation map
 
-- [Shared system layer](shared-system.md)
-- [Laptop profile](laptop-profile.md)
-- [VPS profile](vps-profile.md)
-- [Package scopes and helpers](package-scopes-and-helpers.md)
-- [Optional installation modules](installation-modules.md)
+- Flake exports and input wiring: `flake.nix`.
+- Laptop profile import graph: `laptop-base/default.nix`.
+- VPS profile import graph: `vps-base/default.nix`.
+- Shared system import graph: `nixos-base/default.nix`.
+- Shared service import graph: `nixos-base/services/default.nix`.
+
+Start with the appropriate entry point and follow imports to the option definitions; module behavior is not necessarily confined to one file.
+
+## General guidance
+
+- [Nix module development](nix-module-development.md)
+- [Validation](validation.md)

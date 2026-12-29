@@ -20,13 +20,18 @@ description: Use when developing NixOS service modules or multi-service composit
 
 Keep secrets out of Nix source, logs, and environment variables when the module's systemd credential pattern is available. Keep isolated workload egress restricted to the destinations actually required. Do not put readiness units inside the workload cgroup they must inspect. Consider that sleep-on-idle freezes processes without gracefully stopping them or closing database connections.
 
-## Canonical references
+## Implementation map
 
-- [Service architecture index](service-architecture.md)
-- [Shared service primitives](service-primitives.md)
-- [Application compositions](application-compositions.md)
-- [Sleep-on-idle lifecycle and readiness](sleep-on-idle.md)
-- [Frappe v16](frappe-v16-composition.md)
-- [Message-to-Matrix](message-to-matrix.md)
-- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md)
-- [Frappe CRM note fields](frappe-crm-note-field.md)
+- Service import entry point: `nixos-base/services/default.nix`.
+- Composition import entry point: `nixos-base/services/compose/default.nix`.
+- Shared composition primitives: `nixos-base/services/proxy-compose.nix`, `nixos-base/services/netns.nix`, `nixos-base/services/sleep-on-idle/`, and the service modules imported by the service entry point.
+- Frappe composition: `nixos-base/services/compose/frappe-v16-compose/`.
+- Standalone service integrations: `nixos-base/services/message-to-matrix/`, `nixos-base/services/pancake-to-frappe-crm-v16/`, and `nixos-base/services/frappe-crm-note-field/`.
+
+Trace the active imports and option definitions for the specific instance; do not assume every file in a module directory is imported.
+
+## General guidance
+
+- [Repository maintenance](repository-maintenance.md)
+- [Nix module development](nix-module-development.md)
+- [Validation](validation.md)

@@ -1,6 +1,6 @@
 # Application compositions
 
-`nixos-base/services/compose/` assembles complete applications from the service modules in the parent directory. The active import list contains Frappe v16, Hermes Agent, Keycloak, n8n, and Plausible. Depending on the application, a composition combines NixOS containers, Podman OCI containers, systemd units, sockets, secrets, and persistent host directories.
+`nixos-base/services/compose/` assembles complete applications from the service modules in the parent directory. The active composition import list is defined by `nixos-base/services/compose/default.nix` and currently includes Frappe v16, Hermes Agent, Keycloak, n8n, and Open WebUI. Depending on the application, a composition combines NixOS containers, Podman OCI containers, systemd units, sockets, secrets, and persistent host directories.
 
 ## Common contracts
 
@@ -10,17 +10,14 @@ Before enabling an instance, inspect required packages, ports, state paths, SOPS
 
 ## Active compositions
 
-- **Frappe v16** runs a multi-container Frappe/ERPNext stack with readiness-gated startup and active health checks. See [Frappe v16](frappe-v16-composition.md) for its build, runtime, storage, readiness, and read-only deployment behavior.
-- **Hermes Agent** wires the agent to supporting services and an on-demand endpoint. Its sleep-on-idle endpoint inherits the agent container's `netns-id`, keeping the activation socket and proxy service in the same network namespace. Review required options in `hermes-agent-compose.nix` and `hermes-agent.nix`.
-- **Keycloak** composes Keycloak and PostgreSQL in a NixOS container and can publish the service through the shared proxy modules.
-- **n8n** runs an OCI container with persistent data directories, a SOPS environment file, readiness checking, and proxy configuration. Its instance options include a required schedule workaround setting; configure the image, hostname, port, paths, and secret explicitly.
-- **Plausible** runs Plausible, PostgreSQL, and ClickHouse in a NixOS container with `privateNetwork = true` and `privateUsers = "pick"`. The `myOpt.plausible` wrapper, PostgreSQL, and ClickHouse use shared service modules, inherit the composition's sleep-on-idle and network-namespace identifiers, and use id-mapped persistent paths; the read-only `netns-id` defaults to `null`. An in-container `myOpt.systemd-socket-proxyd` exposes Plausible through an id-mapped Unix socket on the host, and the secret key uses a configurable systemd credential. Configure each wrapper's required package and `stateDir` through its `modules.plausible`, `modules.postgresql`, or `modules.clickhouse` pass-through attribute; set PostgreSQL's port explicitly in its pass-through. The composition enables Plausible's PostgreSQL and ClickHouse setup flags.
+- **Frappe v16** runs a multi-container Frappe/ERPNext stack with readiness-gated startup and active health checks. Its implementation is under `nixos-base/services/compose/frappe-v16-compose/`.
+- **Hermes Agent** wires the agent to supporting services and an on-demand endpoint. Its sleep-on-idle endpoint inherits the agent container's `netns-id`, keeping the activation socket and proxy service in the same network namespace. Review required options in `nixos-base/services/compose/hermes-agent-compose.nix` and `nixos-base/services/hermes-agent.nix`.
+- **Keycloak** composes Keycloak and PostgreSQL in a NixOS container and can publish the service through the shared proxy modules. Its entry point is `nixos-base/services/compose/keycloak-compose.nix`.
+- **n8n** runs an OCI container with persistent data directories, a SOPS environment file, readiness checking, and proxy configuration. Its instance options include a required schedule workaround setting; configure the image, hostname, port, paths, and secret explicitly. Its entry point is `nixos-base/services/compose/n8n-oci-compose.nix`.
+- **Open WebUI** is configured by `nixos-base/services/compose/open-webui-compose.nix` and integrates the shared Open WebUI service module.
 
 ## Related service modules
 
-Some services are standalone modules rather than full compositions:
+Standalone service integrations are imported from `nixos-base/services/default.nix`; inspect that file and the relevant module directory to identify active implementations.
 
-- [Message-to-Matrix](message-to-matrix.md) provides a TOTP-gated Matrix notification socket.
-- [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md) provides a webhook and scheduled repair pipeline.
-- [Frappe CRM note field](frappe-crm-note-field.md) extends a selected Frappe migration container.
-- [Service primitives](service-primitives.md) documents PostgreSQL, MariaDB, Open WebUI, ingress, egress, and shared readiness behavior.
+Inspect the corresponding composition's options and imports before relying on this overview; the source is authoritative. For general development procedures, see [Service module development](service-module-development.md).

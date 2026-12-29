@@ -33,3 +33,7 @@ The system-wide terminal profile installs Bat, eza, Fish, Micro, wl-clipboard, t
 Fish is the default user shell. Its greeting runs `uuidgen -r` and prints the date; interactive hooks show command start/end times and elapsed duration. Ensure `uuidgen` is available if the greeting fails. Micro is `EDITOR`, Nano is disabled, and interactive aliases include `cat` → `bat -p`, `ls`/`ll`/`lt` → eza, and `clear` → `clear && date`. Non-interactive scripts do not use interactive aliases.
 
 The `trash-empty` systemd timer runs persistently on the second day of odd-numbered months by default and removes items older than 56 days from all users' trash. Override `myOpt.trash-empty.frequency` or `myOpt.trash-empty.age` to change this policy. The `comma` integration can locate and run commands from nixpkgs; review whether this is appropriate on restricted or production hosts.
+
+## General guidance
+
+See [Nix module development](nix-module-development.md) and [Validation](validation.md) for the general module workflow and checks.

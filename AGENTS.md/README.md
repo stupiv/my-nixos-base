@@ -4,11 +4,27 @@ This directory contains the operating instructions and technical references for 
 
 This repository is a reusable NixOS module library, not a complete host configuration. Keep machine-specific hardware, identity, secrets, and host configuration in the consuming system.
 
+## Start here
+
+Use the task map to load the general workflow that applies to the change. If a task crosses domains, read each applicable workflow.
+
+| Task | Read first | Implementation entry points |
+| --- | --- | --- |
+| Change exported profiles or host contracts | [Nix module development](nix-module-development.md), [Validation](validation.md) | `flake.nix`, `laptop-base/default.nix`, `vps-base/default.nix` |
+| Change shared system policy, Nix options, assertions, helpers, or packages | [Nix module development](nix-module-development.md), [Validation](validation.md) | `nixos-base/default.nix`, `nixos-base/common/`, and the relevant module |
+| Change a service module, shared primitive, or application composition | [Service module development](service-module-development.md), [Validation](validation.md) | `nixos-base/services/default.nix`, `nixos-base/services/compose/default.nix`, and the relevant service |
+| Change Rust service behavior or packaging | [Rust service development](rust-service-development.md), [Validation](validation.md) | `nixos-base/services/message-to-matrix/` or `nixos-base/services/pancake-to-frappe-crm-v16/` |
+| Change optional host-preparation modules | [Nix module development](nix-module-development.md), [Validation](validation.md) | `install/` |
+| Change repository guidance or its validation | [Repository maintenance](repository-maintenance.md), [Validation](validation.md) | `AGENTS.md/`, `scripts/check-agent-doc-links.py` |
+
+For component-specific contracts, open the topic reference whose filename matches the implementation being changed. These specific references link back to the applicable general workflows. The listed paths are navigation aids, not substitutes for inspecting the current active import graph and option definitions.
+
 ## Before changing code
 
-1. Read the relevant workflow in [Nix module development](nix-module-development.md), [service module development](service-module-development.md), or [Rust service development](rust-service-development.md).
-2. Read the relevant technical reference below before changing an exported option, service contract, package, helper, or composition.
-3. Inspect the implementation and active import graph; verify assumptions against the current code.
+1. Read the workflow named in the task map.
+2. Read the canonical technical reference for the option, service contract, package, helper, or composition being changed.
+3. Inspect the implementation and active import graph; verify assumptions against current code.
+4. Identify the relevant validation in [Validation](validation.md) before editing.
 
 ## Agent workflow
 
@@ -22,27 +38,3 @@ This repository is a reusable NixOS module library, not a complete host configur
 - Open or update a PR rather than leaving work only on a branch. Do not merge it unless explicitly asked.
 
 Keep all repository agent instructions and references in this directory. Use descriptive filenames for topic pages; this README is the single entry point. Do not create root-level `AGENTS.md` or `README.md` files, or `SKILL.md` files.
-
-## Repository and platform references
-
-- [Host integration](host-integration.md): the boundary between reusable modules and consuming hosts.
-- [Platform architecture](platform-architecture.md): exported profiles and their shared layer.
-- [Shared system](shared-system.md), [laptop profile](laptop-profile.md), and [VPS profile](vps-profile.md): profile-specific contracts.
-- [Installation maintenance](installation-maintenance.md) and [installation modules](installation-modules.md): optional host-preparation code and its safety constraints.
-- [Package architecture](package-architecture.md) and [package scopes and helpers](package-scopes-and-helpers.md): package ownership, overlays, and shared library functions.
-
-## Service references
-
-- [Service architecture](service-architecture.md): module boundaries and the agent checklist.
-- [Service primitives](service-primitives.md): namespaces, proxying, readiness, persistence, and common service building blocks.
-- [Application compositions](application-compositions.md): multi-service workload contracts.
-- [Sleep-on-idle](sleep-on-idle.md): activation, readiness dependencies, and cgroup lifecycle.
-- [Frappe v16 composition](frappe-v16-composition.md) and [Frappe CRM note field](frappe-crm-note-field.md): Frappe deployment and note-field integration.
-- [Message-to-Matrix](message-to-matrix.md) and [Pancake-to-Frappe CRM v16](pancake-to-frappe-crm-v16.md): Rust-backed service implementations.
-
-## Agent workflows
-
-- [Repository maintenance](repository-maintenance.md): change workflow and guidance maintenance.
-- [Nix module development](nix-module-development.md): NixOS module design, style, and evaluation.
-- [Service module development](service-module-development.md): service composition, security, and lifecycle.
-- [Rust service development](rust-service-development.md): Rust implementation, testing, and packaging.

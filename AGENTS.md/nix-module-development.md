@@ -28,12 +28,18 @@ description: Use when adding, changing, reviewing, or debugging NixOS modules in
 
 Prefer well-maintained Nixpkgs packages and libraries over bespoke implementations. Dependency maintenance and security posture matter, and mature libraries reduce the amount of code that needs review.
 
-## Canonical references
+## Implementation map
+
+- Exported module entry points: `flake.nix`, `laptop-base/default.nix`, and `vps-base/default.nix`.
+- Shared module entry point and import graph: `nixos-base/default.nix`.
+- Shared option helpers and package scopes: `nixos-base/common/`.
+- Service entry point: `nixos-base/services/default.nix`.
+
+Start at the relevant entry point, follow its imports, and inspect the option declaration and assertions that define the contract. The map is not an exhaustive file list.
+
+## General guidance
 
 - [Host integration boundary](host-integration.md)
-- [Shared NixOS layer](shared-system.md)
-- [Laptop profile](laptop-profile.md)
-- [VPS profile](vps-profile.md)
-- [Package scopes and helper overlays](package-scopes-and-helpers.md)
+- [Validation](validation.md)
 
 A bare `nix flake show` inspects outputs but does not evaluate a complete host; this repository does not define host-specific `nixosConfigurations`. Validate changes in a consuming host configuration.

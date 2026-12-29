@@ -184,4 +184,8 @@ cargo test --manifest-path nixos-base/services/pancake-to-frappe-crm-v16/Cargo.t
 
 To run only repair tests, add `--test repair`; webhook tests are a separate target. The Nix package also builds one binary per invocation through its `bin` argument, so each unit builds and tests only its own entry point and test target.
 
-For broader implementation and development procedures, see the [Rust service development skill](rust-service-development.md).
+
+
+## General guidance
+
+See [Rust service development](rust-service-development.md), [Service module development](service-module-development.md), and [Validation](validation.md) for the general implementation workflow and checks.

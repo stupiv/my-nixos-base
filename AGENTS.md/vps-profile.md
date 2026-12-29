@@ -14,4 +14,8 @@ Service workloads are configured as instances under their respective `myOpt.*` o
 
 The shared layer applies opinionated time and memory policies, including timezone `Asia/Ho_Chi_Minh`, time locale `en_DK.UTF-8`, zram at 400%, and a forced empty disk-swap list. Override deliberately when these do not suit the server.
 
-Start with [host integration](host-integration.md), then consult the [shared system layer](shared-system.md) and [service architecture](service-architecture.md).
+
+
+## General guidance
+
+See [Nix module development](nix-module-development.md), [Host integration](host-integration.md), and [Validation](validation.md) for the general module workflow and host boundary.
