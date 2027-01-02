@@ -1,6 +1,9 @@
 ---
 name: hyperframes-bun
 description: Render WebM videos from HTML compositions.
+metadata:
+  hermes:
+    tags: [video]
 ---
 
 # HyperFrames with Bun
